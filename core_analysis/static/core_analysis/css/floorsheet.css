@@ -1419,3 +1419,35 @@ a.hd-csv { display: inline-flex; align-items: center; text-decoration: none; }
 /* Hydropower view pills: make the map easy to find */
 .hd-map-pill { font-weight: 800; }
 .hd-map-pill:not(.active) { border-color: rgba(34,197,94,.55); color: #22c55e; }
+
+/* ── Daily checklist (Fundamentals → Daily Checklist) ───────────────────── */
+#ck-table th.ck-th, #ck-table td.ck-td { text-align: center; }
+.ck-mark { display: inline-block; width: 1.5em; line-height: 1.5em; border-radius: 50%; font-weight: 700; cursor: help; }
+.ck-pass { color: var(--up, #22c55e); background: rgba(34, 197, 94, .14); }
+.ck-fail { color: var(--down, #ef4444); background: rgba(239, 68, 68, .12); }
+.ck-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78em; font-weight: 700; letter-spacing: .02em; }
+.ck-selected { color: #fff; background: #15803d; }
+.ck-watch { color: #92400e; background: #fde68a; }
+#ck-table th:not(.num):not(.ck-th), #ck-table td:not(.num):not(.ck-td) { text-align: left; }
+#ck-table .hd-sub { max-width: 220px; }
+.ck-best { color: #1a1300; background: linear-gradient(90deg, #fbbf24, #f59e0b); }
+.ck-strength { display: inline-block; width: 46px; height: 6px; margin-right: 6px; vertical-align: middle;
+  border-radius: 3px; background: rgba(148, 163, 184, .25); overflow: hidden; }
+.ck-strength i { display: block; height: 100%; background: var(--up, #22c55e); }
+.ck-top-names { font-size: .62em; line-height: 1.35; display: inline-block; }
+.ck-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 12px;
+  padding: 10px 14px; border-radius: 10px; border: 1px solid; font-size: 13px; }
+.ck-banner b { font-size: 14px; }
+.ck-banner-healthy { border-color: rgba(34, 197, 94, .45); background: rgba(34, 197, 94, .10); }
+.ck-banner-mixed { border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .10); }
+.ck-banner-weak { border-color: rgba(239, 68, 68, .5); background: rgba(239, 68, 68, .10); }
+.ck-ok { color: var(--up, #22c55e); }
+.ck-no { color: var(--down, #ef4444); }
+.ck-regime { color: var(--ink-3, #8b93a7); }
+.ck-wa-row { display: inline-flex; gap: 6px; }
+.ck-wa { width: 130px; }
+.ck-wa-btn { color: #fff !important; background: #1fa855 !important; border-color: #1fa855 !important; cursor: pointer; }
+.ck-track-h { margin: 14px 0 6px; font-weight: 800; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2, #c3c9d6); }
+#ck-track { padding: 4px 14px 10px; }
+#ck-track th:first-child, #ck-track td:first-child, .ck-track-list td:nth-child(2), .ck-track-list td:nth-child(3),
+.ck-track-list th:nth-child(2), .ck-track-list th:nth-child(3) { text-align: left; }

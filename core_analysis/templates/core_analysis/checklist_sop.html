@@ -1,0 +1,167 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Checklist SOP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/insights.css' %}?v={{ asset_version }}">
+  <style>
+    html, body { margin: 0; min-height: 100%; }
+    .sop-main { max-width: 900px; margin: 0 auto; padding: 18px 16px 56px; }
+    .sop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+    .sop-head h1 { margin: 0 0 4px; font-size: 24px; font-weight: 800; color: var(--ink-1); }
+    .sop-head p { margin: 0; max-width: 70ch; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); opacity: .82; }
+    .sop-back {
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px;
+      color: inherit; text-decoration: none; font-size: 13px; background: var(--surface);
+    }
+    .sop-back:hover { color: var(--accent); border-color: var(--accent); text-decoration: none; }
+    .sop-sec { border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-bottom: 12px; background: var(--surface); }
+    .sop-sec h2 { margin: 0 0 7px; font-size: 16px; font-weight: 800; color: var(--ink-1); }
+    .sop-sec p, .sop-sec li { color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
+    .sop-sec p { margin: 6px 0; }
+    .sop-sec ol, .sop-sec ul { margin: 6px 0 0; padding-left: 20px; }
+    .sop-sec li { margin: 3px 0; }
+    .sop-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+    .sop-table th, .sop-table td { padding: 6px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; color: var(--ink-2); }
+    .sop-table th { color: var(--ink-1); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; opacity: .72; }
+    .sop-table td:first-child { color: var(--ink-1); font-weight: 700; white-space: nowrap; }
+    .sop-note { margin-top: 10px; padding: 8px 11px; border-left: 3px solid var(--accent); background: var(--surface-2); color: var(--ink-2); font-size: 12.5px; line-height: 1.55; }
+    @media (max-width: 720px) { .sop-head { flex-direction: column; } .sop-table td:first-child { white-space: normal; } }
+    @media print {
+      html, body { background: #fff !important; color: #111 !important; }
+      .sop-back { display: none; }
+      .sop-main { padding: 0; max-width: none; }
+      .sop-sec { background: #fff !important; border-color: #ccc; break-inside: avoid; padding: 8px 12px; margin-bottom: 8px; }
+      .sop-head h1, .sop-sec h2, .sop-table td:first-child, .sop-table th { color: #111 !important; }
+      .sop-head p, .sop-sec p, .sop-sec li, .sop-table td, .sop-note { color: #333 !important; font-size: 11.5px; }
+      .sop-note { background: #f4f6f8 !important; }
+    }
+  </style>
+</head>
+<body>
+<main class="sop-main">
+  <div class="sop-head">
+    <div>
+      <h1>Daily Checklist SOP</h1>
+      <p>Fundamentals → Daily Checklist. Every trading day it checks about 285 ordinary listed stocks against 7 rules
+        and shows only the strongest few. Analysis only: a short list to research, not a buy signal, and it never places orders.</p>
+    </div>
+    <a href="{% url 'fundamental_analysis' %}?tab=checklist" class="sop-back" title="Back to the Daily Checklist">Back to desk</a>
+  </div>
+
+  <section class="sop-sec">
+    <h2>1. Daily routine (5 minutes)</h2>
+    <ol>
+      <li><b>After about 16:00</b> on a trading day (once the daily sync has run), open <b>Fundamentals → Daily Checklist</b>.
+        Check the <b>Session</b> card shows today's date. If it shows an old date, the day's data has not synced yet.</li>
+      <li>Read the <b>market banner</b> first. <b>Healthy</b> (green): normal. <b>Mixed</b> (amber): be selective.
+        <b>Weak</b> (red): most stocks fall with the market — buy less or wait.</li>
+      <li>Read the <b>★ Top 5 picks</b>, the default view. Start with these and ignore the rest.
+        Press <b>Send Top 5</b> to open WhatsApp with the list ready, then press send in WhatsApp.</li>
+      <li>Hover any ✓ or ✗ to see the number behind it. Click a symbol to open Stock 360.</li>
+      <li>Before the next session, check each name you plan to trade: chart, news, and the Floor Sheet / Broker Flow desk.</li>
+    </ol>
+  </section>
+
+  <section class="sop-sec">
+    <h2>2. The three lists</h2>
+    <table class="sop-table">
+      <thead><tr><th>List</th><th>Rule</th><th>Use it for</th></tr></thead>
+      <tbody>
+        <tr><td>★ Top 5 picks</td><td>The 5 Selected stocks with the highest Strength</td><td>Your daily short list — start here</td></tr>
+        <tr><td>Selected</td><td>All 7 checks passed</td><td>A wider pool when you want more ideas</td></tr>
+        <tr><td>Watch</td><td>6 of 7 passed, with liquidity</td><td>Names one step away; they may become Selected</td></tr>
+      </tbody>
+    </table>
+    <p><b>Strength (0–100)</b> ranks the Selected stocks against each other: the average of their rank on smart-money buying,
+      5-day return, turnover and P/E discount to the sector median. Higher is better. It compares only within that day's Selected group.</p>
+  </section>
+
+  <section class="sop-sec">
+    <h2>3. The 7 checks</h2>
+    <table class="sop-table">
+      <thead><tr><th>Check</th><th>Passes when</th></tr></thead>
+      <tbody>
+        <tr><td>1 Trend</td><td>Close is above its 20-session average</td></tr>
+        <tr><td>2 Momentum</td><td>5-session return is above 0</td></tr>
+        <tr><td>3 Smart money</td><td>Shares bought by the top-3 buying brokers minus shares sold by the top-3 selling brokers ≥ 10% of all shares traded (last 5 sessions)</td></tr>
+        <tr><td>4 Liquidity</td><td>Average turnover ≥ Rs 1 crore over 20 sessions</td></tr>
+        <tr><td>5 Clean book</td><td>Broker concentration (HHI, 5 sessions) is not "high" — the same band as the Broker Flow desk</td></tr>
+        <tr><td>6 Valuation</td><td>P/E above 0 and at most 1.2 × the sector's median P/E (from Sector Grading)</td></tr>
+        <tr><td>7 No lock-in</td><td>No promoter lock-in ends within 90 days</td></tr>
+      </tbody>
+    </table>
+    <p>Mutual funds, debentures and promoter shares are left out. Prices are adjusted with NEPSE's own previous close,
+      so a bonus ex-date is not read as a price fall.</p>
+  </section>
+
+  <section class="sop-sec">
+    <h2>4. Buttons</h2>
+    <ul>
+      <li><b>Show</b>: switch between Top 5, Selected, Watch and All stocks. <b>Sector</b> and <b>Search</b> filter the table.</li>
+      <li><b>Refresh</b>: re-runs the checks now (results are otherwise cached for 15 minutes).</li>
+      <li><b>Download CSV</b>: every stock with every check, Strength and Top-pick rank — for Excel or to share.</li>
+      <li><b>WhatsApp → Send Top 5</b>: opens WhatsApp (phone or WhatsApp Web) with today's market line and Top 5.
+        The default number comes from <code>CHECKLIST_WHATSAPP</code> in <code>.env</code>; type another 98XXXXXXXX to send elsewhere.
+        WhatsApp cannot send by itself from a link — you press send.</li>
+      <li><b>📈 Track record</b>: how past picks did 5, 10 and 20 sessions later, against the NEPSE index.</li>
+    </ul>
+  </section>
+
+  <section class="sop-sec">
+    <h2>5. Market banner and track record</h2>
+    <p><b>Banner</b> = 3 points: NEPSE above its 20-day average, above its 50-day average, and at least half of all
+      stocks above their own 20-day average. 3 = Healthy, 2 = Mixed, 0–1 = Weak. The grey line adds the long-term
+      bull/bear reading from the market-cycle model.</p>
+    <p><b>Track record</b>: every Selected stock is saved each trading day at 16:20 (task "NEPSE Checklist Snapshot 1620").
+      <b>Avg</b> = average return; <b>vs NEPSE</b> = return minus the index; <b>Beat</b> = share of picks that did better
+      than the index. Rows marked <i>estimate</i> were re-run later (backfill) with today's P/E and lock-in data.
+      Judge the checklist by <b>vs NEPSE</b> and <b>Beat</b> over many weeks, not by one day.</p>
+  </section>
+
+  <section class="sop-sec">
+    <h2>6. Data it depends on</h2>
+    <table class="sop-table">
+      <thead><tr><th>Data</th><th>Updated by</th></tr></thead>
+      <tbody>
+        <tr><td>Daily prices &amp; floorsheet</td><td>Daily scheduled sync at 15:15, 15:30 and 16:00 (<code>market_close_sync</code>)</td></tr>
+        <tr><td>P/E by sector</td><td>Financial statements (<code>sync_funda</code>) via Sector Grading</td></tr>
+        <tr><td>Promoter lock-ins</td><td>Weekly task, Monday 10:00 (<code>sync_lockins</code>)</td></tr>
+        <tr><td>Track record</td><td>Daily task at 16:20 (<code>checklist_snapshot</code>); once: <code>checklist_snapshot --backfill 120</code></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sop-sec">
+    <h2>7. If something looks wrong</h2>
+    <table class="sop-table">
+      <thead><tr><th>You see</th><th>Do this</th></tr></thead>
+      <tbody>
+        <tr><td>Session date is old</td><td>The daily sync has not finished. Wait, or check <code>logs\market_close_sync.log</code>, then press Refresh.</td></tr>
+        <tr><td>"Smart-money window" card in red</td><td>Floorsheet for those days is missing: every stock fails Smart money. Re-run the floorsheet sync.</td></tr>
+        <tr><td>No Top picks today</td><td>Normal on weak days: no stock passed all 7. Look at the Watch list instead.</td></tr>
+        <tr><td>P/E shows "—"</td><td>No graded financial statements for that company yet; the Valuation check fails.</td></tr>
+        <tr><td>Page looks old</td><td>Press Ctrl + F5.</td></tr>
+      </tbody>
+    </table>
+    <div class="sop-note"><b>Not included yet</b> (compared with the evening report): the 1-month outlook model and the
+      "fake wall" market-depth check. The checklist describes today's data; it does not predict prices. Always do your own
+      research before trading.</div>
+  </section>
+</main>
+
+<script>
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('mi-theme'); } catch (e) {}
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  })();
+</script>
+</body>
+</html>

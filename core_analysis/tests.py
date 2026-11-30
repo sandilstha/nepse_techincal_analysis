@@ -3538,3 +3538,151 @@ class CompanyDetailsTests(TestCase):
         new = CompanyProfile.objects.get(symbol="SANFLF")
         self.assertEqual((new.security_name, new.nepse_code, new.is_trading), ("Some New Fund", None, False))
         self.assertEqual(CompanyProfile.objects.filter(symbol__iexact="ACEDBL").count(), 1)   # no duplicate row
+
+
+class DailyChecklistTests(SimpleTestCase):
+    def test_bonus_ex_date_is_not_a_crash(self):
+        from datetime import date
+        from core_analysis.services.daily_checklist import adjusted_closes
+        # 10% bonus on day 3: price 550 -> 500, NEPSE adjusts previous_close to 500
+        obs = [(date(2026, 11, 1), 540, 530), (date(2026, 11, 2), 550, 540), (date(2026, 11, 3), 505, 500)]
+        adj = adjusted_closes(obs)
+        self.assertEqual(adj[-1], 505.0)
+        self.assertAlmostEqual(adj[1], 500.0, places=2)          # 550 / 1.1
+        self.assertAlmostEqual(adj[0], 540 * 500 / 550, places=2)
+        self.assertGreater(adj[-1], adj[1])                      # +1% day, not -8%
+
+    def test_smart_money_and_concentration(self):
+        from core_analysis.services.daily_checklist import concentration, smart_money_pct
+        buy = {1: (500, 0), 2: (200, 0), 3: (100, 0), 4: (200, 0)}      # 1000 shares
+        sell = {5: (100, 0), 6: (100, 0), 7: (100, 0), 8: (700, 0)}
+        self.assertAlmostEqual(smart_money_pct(buy, sell), 0.0)              # top-3 900 vs 900
+        buy2 = {1: (600, 0), 2: (200, 0), 3: (100, 0), 4: (100, 0)}
+        self.assertAlmostEqual(smart_money_pct(buy2, sell), 100 * (900 - 900) / 1000)
+        sell2 = {b: (100, 0) for b in range(5, 15)}                             # spread selling
+        self.assertAlmostEqual(smart_money_pct(buy2, sell2), 100 * (900 - 300) / 1000)
+        self.assertIsNone(smart_money_pct({}, {}))
+        hhi, risk = concentration({1: (1000, 0)}, {2: (1000, 0)})
+        self.assertEqual((round(hhi), risk), (10000, "high"))
+        hhi, risk = concentration({b: (10, 0) for b in range(20)}, {})
+        self.assertEqual((round(hhi), risk), (500, "low"))
+
+    def test_verdict_rules(self):
+        from core_analysis.services.daily_checklist import verdict
+        allp = {k: True for k in ("trend", "momentum", "smart", "liquidity", "clean", "valuation", "lockin")}
+        self.assertEqual(verdict(allp), "Selected")                                   # 7/7 only
+        self.assertEqual(verdict({**allp, "trend": False}), "Watch")                  # 6/7, liquid
+        self.assertEqual(verdict({**allp, "liquidity": False}), "")                   # 6/7 but illiquid
+        self.assertEqual(verdict({**allp, "trend": False, "smart": False}), "")       # 5/7
+
+    def test_top_picks_ranked_by_strength(self):
+        from core_analysis.services.daily_checklist import rank_strength
+
+        def row(sym, verdict, smart, ret5, to, pe, spe=20.0):
+            return {"symbol": sym, "verdict": verdict, "smart": smart, "ret5": ret5,
+                    "turnover_cr": to, "pe": pe, "sector_pe": spe}
+        rows = [row("A", "Selected", 30, 5, 9, 10),      # best on every part
+                row("B", "Selected", 20, 3, 5, 15),
+                row("C", "Selected", 10, 1, 1, 19),      # worst on every part
+                row("W", "Watch", 99, 99, 99, 1)]        # not Selected -> never ranked
+        best = rank_strength(rows, best_n=2)
+        self.assertEqual([r["symbol"] for r in best], ["A", "B"])
+        self.assertEqual([r["best_rank"] for r in best], [1, 2])
+        by = {r["symbol"]: r for r in rows}
+        self.assertEqual(by["A"]["strength"], 100.0)
+        self.assertFalse(by["C"]["best"])
+        self.assertIsNone(by["W"]["strength"])
+        self.assertNotIn("pe_discount", by["A"])
+        self.assertEqual(rank_strength([row("W", "Watch", 1, 1, 1, 1)]), [])
+
+    def test_api_json_and_csv(self):
+        payload = {"ok": True, "as_of": "2026-11-27", "checks": [{"key": "trend", "label": "Trend", "rule": "x"}],
+                   "rows": [{"verdict": "Selected", "score": 7, "symbol": "NABIL", "name": "Nabil", "sector": "Commercial Banks",
+                             "close": 557.0, "chg": -0.4, "sma20": 550.3, "ret5": 1.3, "turnover_cr": 2.9, "smart": 23.1,
+                             "hhi": 600, "risk": "low", "pe": 18.2, "sector_pe": 18.3, "lockin_till": None,
+                             "checks": {"trend": True}}]}
+        with patch("core_analysis.services.daily_checklist.build_checklist", return_value=payload):
+            r = self.client.get("/fundamentals/checklist/")
+            self.assertEqual(r.json()["rows"][0]["symbol"], "NABIL")
+            resp = self.client.get("/fundamentals/checklist/?format=csv")
+        self.assertIn("daily_checklist_2026-11-27.csv", resp["Content-Disposition"])
+        c = resp.content.decode()
+        lines = c.strip().splitlines()
+        self.assertIn("Selected,7,NABIL", lines[1])
+        self.assertTrue(lines[0].startswith("Top pick,Strength,Verdict"))
+        self.assertTrue(lines[1].endswith("pass"))
+
+
+class ChecklistSopTests(TestCase):
+    def test_sop_page_renders(self):
+        r = self.client.get("/fundamentals/checklist/sop/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Daily Checklist SOP")
+        self.assertContains(r, "Top 5 picks")
+
+
+class ChecklistTrackTests(TestCase):
+    def _payload(self, session, picks):
+        rows = [{"symbol": sym, "verdict": "Selected", "best_rank": rank, "strength": 80.0, "score": 7,
+                 "close": 100.0, "sector": "Hydro Power"} for sym, rank in picks]
+        rows.append({"symbol": "WWW", "verdict": "Watch", "best_rank": None, "strength": None, "score": 6,
+                     "close": 50.0, "sector": "Others"})
+        return {"as_of": session, "rows": rows}
+
+    def test_snapshot_upserts_and_backfill_never_overwrites_live(self):
+        from core_analysis.models import ChecklistPick
+        from core_analysis.services import daily_checklist as dc
+        self.assertEqual(dc.save_snapshot(self._payload("2026-11-27", [("AAA", 1), ("BBB", None)])), 2)
+        self.assertEqual(set(ChecklistPick.objects.values_list("symbol", flat=True)), {"AAA", "BBB"})  # no Watch
+        dc.save_snapshot(self._payload("2026-11-27", [("AAA", 1)]))            # BBB dropped on re-run
+        self.assertEqual(list(ChecklistPick.objects.values_list("symbol", flat=True)), ["AAA"])
+        self.assertEqual(dc.save_snapshot(self._payload("2026-11-27", [("ZZZ", 1)]), source="backfill"), 0)
+        self.assertEqual(list(ChecklistPick.objects.values_list("symbol", flat=True)), ["AAA"])
+
+    def test_forward_returns_vs_index(self):
+        from datetime import date, timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from core_analysis.models import NepseDailyStockPrice, NepseMarketIndex
+        from core_analysis.services import daily_checklist as dc
+        start = date(2026, 1, 1)
+        for i in range(7):
+            d = start + timedelta(days=i)
+            c = 100 + 2 * i                                     # stock +2/day
+            NepseDailyStockPrice.objects.create(
+                api_id=i + 1, business_date=d, security_id="1", symbol="AAA", security_name="A",
+                open_price=c, high_price=c, low_price=c, close_price=c, previous_close=c - 2,
+                average_traded_price=c, total_traded_quantity=1, total_traded_value=c, total_trades=1,
+                market_capitalization=0, fifty_two_week_high=c, fifty_two_week_low=c,
+                last_updated_time=timezone.now())
+            NepseMarketIndex.objects.create(api_id=i + 1, business_date=d, sector_name="NEPSE INDEX",
+                                            open_index=0, high_index=0, low_index=0,
+                                            close_index=Decimal(1000 + 10 * i), absolute_change=0,
+                                            percentage_change=0, turnover_values=0, turnover_volume=0,
+                                            total_transaction=0, number_52_weeks_high=0, number_52_weeks_low=0,
+                                            created_at=timezone.now())
+        picks = dc.forward_returns([{"session": start, "symbol": "AAA"}], horizons=(5, 10))
+        self.assertAlmostEqual(picks[0]["r5"], 10.0)            # 100 -> 110
+        self.assertAlmostEqual(picks[0]["x5"], 5.0)             # index 1000 -> 1050 = +5%
+        self.assertIsNone(picks[0]["r10"])                      # not reached yet
+
+    def test_market_state_levels(self):
+        from datetime import date
+        from core_analysis.services import daily_checklist as dc
+        up = [(date(2026, 1, 1), 1000.0 + i) for i in range(50)]
+        with patch.object(dc, "_index_closes", return_value=up):
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 60, with_regime=False)["level"], "healthy")
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 30, with_regime=False)["level"], "mixed")
+        down = [(date(2026, 1, 1), 1000.0 - i) for i in range(50)]
+        with patch.object(dc, "_index_closes", return_value=down):
+            m = dc.market_state(date(2026, 3, 1), 20, with_regime=False)
+        self.assertEqual((m["level"], m["points"]), ("weak", 0))
+        with patch.object(dc, "_index_closes", return_value=down[:10]):
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 20, with_regime=False)["level"], "unknown")
+
+    def test_track_api_empty(self):
+        from django.core.cache import cache
+        cache.clear()
+        r = self.client.get("/fundamentals/checklist/track/")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["ok"])

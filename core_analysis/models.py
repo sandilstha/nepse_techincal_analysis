@@ -1526,3 +1526,30 @@ class PromoterLockIn(models.Model):
 
     def __str__(self):
         return f"{self.symbol} lock-in till {self.promoter_lockin_till or '-'}"
+
+
+class ChecklistPick(models.Model):
+    """One Daily Checklist pick (Selected or Top 5) on one session — the track record.
+
+    Written by daily_checklist.save_snapshot (daily task + whenever the tab rebuilds) and by
+    backfill_checklist (source="backfill": past sessions re-run with today's P/E and lock-in
+    data, so an estimate). Forward returns are computed on read from daily prices.
+    """
+    session = models.DateField(db_index=True)
+    symbol = models.CharField(max_length=20)
+    best_rank = models.PositiveSmallIntegerField(null=True, blank=True)   # 1-5 = Top pick
+    verdict = models.CharField(max_length=10)                             # Selected
+    strength = models.FloatField(null=True, blank=True)
+    score = models.PositiveSmallIntegerField()
+    close = models.FloatField()
+    sector = models.CharField(max_length=100, blank=True, default="")
+    source = models.CharField(max_length=10, default="live")              # live / backfill
+    created_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "daily_checklist_picks"
+        unique_together = ("session", "symbol")
+        ordering = ["-session", "best_rank", "symbol"]
+
+    def __str__(self):
+        return f"{self.session} {self.symbol} {'Top ' + str(self.best_rank) if self.best_rank else self.verdict}"

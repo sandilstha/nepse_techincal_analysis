@@ -422,3 +422,7 @@ OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '').strip()
 OPENROUTER_MODEL = os.environ.get(
     'OPENROUTER_MODEL', 'nvidia/nemotron-3-super-120b-a12b:free'
 ).strip()
+
+# Daily Checklist "Send to WhatsApp" button: default recipient (Nepal mobile, e.g. 98XXXXXXXX).
+# Personal data, so it lives in .env only; the button still lets you type any number.
+CHECKLIST_WHATSAPP = os.environ.get('CHECKLIST_WHATSAPP', '').strip()

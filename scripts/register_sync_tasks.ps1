@@ -44,6 +44,19 @@ foreach ($j in $jobs) {
     Write-Host "registered $($j.Time)  $($j.Name)"
 }
 
+# Daily Checklist snapshot at 16:20, after the 16:00 verify sweep: saves the session's
+# picks for the track record even on days nobody opens the tab.
+$snap    = Join-Path $root 'scripts\checklist_snapshot.bat'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$snap`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days -At '16:20'
+$set     = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+               -ExecutionTimeLimit (New-TimeSpan -Minutes 15) `
+               -MultipleInstances IgnoreNew -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE Checklist Snapshot 1620' -TaskPath $path -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'Saves Daily Checklist picks for the track record. Log: logs\checklist_snapshot.log' | Out-Null
+Write-Host "registered 16:20  NEPSE Checklist Snapshot 1620"
+
 # Weekly reference data: company details (NEPSE code / trading / listing date) and
 # promoter lock-ins. Monday 10:00, before the session; StartWhenAvailable runs it
 # on the next start-up if the PC was off. Separate from the daily sync on purpose.

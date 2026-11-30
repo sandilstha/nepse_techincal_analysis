@@ -49,6 +49,7 @@
     <button class="dsx-tab" data-tab="morningstar" role="tab">Morning Star</button>
     <button class="dsx-tab" data-tab="grading" role="tab">Sector Grading</button>
     <button class="dsx-tab" data-tab="hydro" role="tab">Hydropower</button>
+    <button class="dsx-tab" data-tab="checklist" role="tab">Daily Checklist</button>
     {% if bonds %}<button class="dsx-tab" data-tab="bonds" role="tab">Bonds &amp; Debentures</button>{% endif %}
   </div>
 
@@ -273,6 +274,86 @@
       </div>
     </section>
 
+  <!-- ── Daily checklist (Selected / Watch from our own data) ───────────── -->
+  <section class="dsx-panel" id="panel-checklist">
+      <div class="dsx-controls">
+        <div class="dsx-field">Show
+          <div class="dsx-seg" id="ck-view" data-group="ck-view">
+            <button type="button" class="dsx-pill active" data-val="best">★ Top 5 picks</button>
+            <button type="button" class="dsx-pill" data-val="Selected">Selected (all 7)</button>
+            <button type="button" class="dsx-pill" data-val="Watch">Watch (6 of 7)</button>
+            <button type="button" class="dsx-pill" data-val="all">All stocks</button>
+            <button type="button" class="dsx-pill" data-val="track">📈 Track record</button>
+          </div>
+        </div>
+        <div class="dsx-field">Sector
+          <select id="ck-sector" class="dsx-select"><option value="">All sectors</option></select>
+        </div>
+        <div class="dsx-field">Search
+          <input id="ck-search" class="dsx-select hd-search" type="search" placeholder="Symbol or company">
+        </div>
+        <button type="button" id="ck-refresh" class="dsx-analyze">Refresh</button>
+        <a id="ck-csv" class="dsx-csv hd-csv" href="{% url 'daily_checklist_api' %}?format=csv"
+           title="Download every stock with all checks">Download CSV</a>
+        <div class="dsx-field">WhatsApp
+          <span class="ck-wa-row">
+            <input id="ck-wa" class="dsx-select ck-wa" type="tel" inputmode="numeric" placeholder="98XXXXXXXX"
+                   title="Nepal mobile number; WhatsApp opens with the Top 5 message ready — press send there">
+            <button type="button" id="ck-wa-send" class="dsx-csv ck-wa-btn">Send Top 5</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="ck-banner" id="ck-banner" hidden></div>
+      <div class="dsx-kpis" id="ck-kpis"></div>
+
+      <div class="dsx-card" id="ck-table-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="ck-title">TOP 5 PICKS</span>
+          <span class="dsx-ad-sub">
+            <span id="ck-sub"></span>
+            <a class="dsx-ad-sop" href="{% url 'checklist_sop' %}" target="_blank" rel="noopener"
+               title="How to use the Daily Checklist — short SOP">SOP</a>
+          </span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="ck-table">
+          <tbody><tr><td class="dsx-empty">Loading checklist…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note" id="ck-note">
+          Seven checks per ordinary listed stock (mutual funds, debentures and promoter shares left out).
+          <b>★ Top 5 picks</b> = the five strongest of the Selected stocks — start here.
+          <b>Selected</b> = all 7 checks passed; <b>Watch</b> = 6 of 7 passed, liquidity among them.
+          <b>Strength</b> (0–100) ranks the Selected stocks against each other: the average of their rank on
+          smart-money buying, 5-day return, turnover and P/E discount to the sector median.
+          <b>Trend</b>: close above its 20-session average. <b>Momentum</b>: 5-session return above 0.
+          <b>Smart money</b>: shares bought by the top-3 buying brokers minus shares sold by the top-3 selling
+          brokers ≥ 10% of all shares traded over the last 5 sessions (floorsheet).
+          <b>Liquidity</b>: average turnover ≥ Rs 1 crore over 20 sessions. <b>Clean book</b>: broker concentration
+          (HHI over 5 sessions) is not "high" — the same band as the Broker Flow desk.
+          <b>Valuation</b>: P/E above 0 and at most 1.2 × the sector's median P/E (from Sector Grading).
+          <b>No lock-in</b>: no promoter lock-in ending within 90 days (synced weekly).
+          Prices are adjusted with NEPSE's own previous close, so a bonus ex-date is not read as a fall.
+          Not yet included from the evening report: the 1-month outlook model and the "fake wall" market-depth check.
+          A short list to research — not a buy signal. Click a column to sort; hover ✓ / ✗ for the numbers.
+        </div>
+      </div>
+
+      <div class="dsx-card" id="ck-track-card" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span>TRACK RECORD — HOW PAST PICKS DID</span>
+          <span class="dsx-ad-sub"><span id="ck-track-sub"></span></span>
+        </div>
+        <div id="ck-track"><div class="dsx-empty">Loading track record…</div></div>
+        <div class="dsx-ad-note">
+          Every trading day the Selected stocks (and the Top 5 among them) are saved. Their return is then measured
+          5, 10 and 20 sessions later from that day's close, adjusted for bonus shares, and compared with the NEPSE index
+          over the same days. <b>vs NEPSE</b> = pick return minus index return; <b>Beat NEPSE</b> = share of picks that did better
+          than the index. Equal weight, no costs or taxes. Sessions marked <i>estimate</i> were re-run afterwards with today's
+          P/E and lock-in data (backfill), so they are a rough guide; live sessions are recorded on the day.
+        </div>
+      </div>
+  </section>
+
   {% if bonds %}
   <!-- ── Bonds & Debentures (valuation sheet, grouped by issuer) ───────── -->
   <section class="dsx-panel" id="panel-bonds">
@@ -357,6 +438,7 @@
     stockUrl: "/stock/",
     districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}"
   };
+  window.CK_CONFIG = { api: "{% url 'daily_checklist_api' %}", track: "{% url 'checklist_track_api' %}", stockUrl: "/stock/" };
   window.IA_CONFIG = {
     matrixUrl: "{% url 'industry_matrix_api' %}",
     periodsUrl: "{% url 'industry_periods_api' %}"
@@ -368,6 +450,7 @@
 <script defer src="{% static 'core_analysis/js/sector-grading.js' %}?v={{ asset_version }}"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/daily-checklist.js' %}?v={{ asset_version }}"></script>
 <script>
   /* Bonds tab: client-side filter by issuer and valuation call. */
   document.addEventListener("DOMContentLoaded", function () {
