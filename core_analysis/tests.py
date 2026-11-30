@@ -3441,3 +3441,100 @@ class DoedRoyaltyTests(TestCase):
         self.assertTrue(c["royalty_arrears"])
         self.assertEqual(c["flag"], "Royalty arrears Rs 47.6M (FY 082/83)")
         self.assertEqual(d["kpis"]["arrears"], 1)
+
+
+_LOCKIN_HTML = """<table class="table" id="lockInTable"><thead class="table-light"><tr>
+<th>Symbol</th><th>Listed In NEPSE</th><th>LTP</th><th>Share Outstanding</th><th>Shares Floated</th>
+<th>Promoter Shares</th><th>Promoter Lock-In Till</th><th>Locked Share</th><th>MF &amp; Others Lock-In Till</th>
+</tr></thead><tbody>
+<tr><td>APHL</td><td>2026-06-08 (2083-02-25)</td><td class="text-end">577.00</td><td>4,700,000</td><td>921,294</td>
+<td>3,290,000</td><td>2029-04-23 (2086-01-10)</td><td>3,778,706</td><td>2026-10-23 (2083-07-07)</td></tr>
+<tr><td>NABIL</td><td>1984-11-08</td><td>557.00</td><td>270,569,316</td><td>-</td><td>-</td><td>-</td><td>-1</td><td>-</td></tr>
+<tr><td>MKCL</td><td>2023-12-04 (2080-08-18)</td><td>900.00</td><td>7,560,000</td><td>1,466,640</td>
+<td>6,093,360</td><td>2026-12-04 (2083-08-19)</td><td>6,093,360</td><td>-</td></tr>
+</tbody></table>"""
+
+
+class LockInTests(TestCase):
+    def test_parse_dates_numbers_and_unknowns(self):
+        from datetime import date
+        from core_analysis.services import lockins
+        rows = {r["symbol"]: r for r in lockins.parse_lockins(_LOCKIN_HTML)}
+        a = rows["APHL"]
+        self.assertEqual((a["listed_date"], a["listed_date_bs"]), (date(2026, 6, 8), "2083-02-25"))
+        self.assertEqual((a["promoter_lockin_till"], a["promoter_lockin_till_bs"]), (date(2029, 4, 23), "2086-01-10"))
+        self.assertEqual((a["ltp"], a["shares_outstanding"], a["locked_shares"]), (577.0, 4700000, 3778706))
+        n = rows["NABIL"]                                   # old AD-only date, "-" and "-1"
+        self.assertEqual((n["listed_date"], n["listed_date_bs"]), (date(1984, 11, 8), ""))
+        self.assertIsNone(n["promoter_lockin_till"])
+        self.assertIsNone(n["locked_shares"])
+        self.assertIsNone(n["shares_floated"])
+
+    def test_layout_change_is_an_error_not_silent(self):
+        from core_analysis.services import lockins
+        with self.assertRaises(ValueError):
+            lockins.parse_lockins("<html><p>maintenance</p></html>")
+        with self.assertRaises(ValueError):
+            lockins.parse_lockins(_LOCKIN_HTML.replace("Locked Share", "Locked Qty"))
+
+    def test_sync_and_upcoming_window(self):
+        from datetime import date
+        from core_analysis.models import PromoterLockIn
+        from core_analysis.services import lockins
+        res = lockins.sync(page=_LOCKIN_HTML, log=lambda *_: None)
+        self.assertEqual(res, {"rows": 3, "new": 3})
+        self.assertEqual(lockins.sync(page=_LOCKIN_HTML, log=lambda *_: None)["new"], 0)   # re-run = update
+        self.assertEqual(PromoterLockIn.objects.count(), 3)
+        up = lockins.upcoming(days=90, today=date(2026, 11, 30))
+        self.assertEqual([(r["symbol"], r["days_left"], r["locked_pct"]) for r in up], [("MKCL", 4, 80.6)])
+        self.assertTrue(lockins.lockin_expiring("mkcl", today=date(2026, 11, 30)))
+        self.assertFalse(lockins.lockin_expiring("APHL", today=date(2026, 11, 30)))    # ends 2029
+        self.assertFalse(lockins.lockin_expiring("NABIL", today=date(2026, 11, 30)))   # no lock-in
+        mf = lockins.upcoming(days=90, today=date(2026, 10, 1), kind="mf")
+        self.assertEqual([r["symbol"] for r in mf], ["APHL"])
+
+
+_COMPANIES_HTML = """<table id="companiesTable" class="table"><thead><tr><th>NEPSE Code</th><th>Script / Ticker</th>
+<th>Company Name</th><th>Sector</th><th>Trading?</th><th>Status</th><th>Listing Date</th><th>Actions</th></tr></thead>
+<tbody>
+<tr><td>131</td><td>NABIL</td><td>Nabil Bank Limited</td><td>Commercial Banks</td>
+<td> <span class="badge bg-success">Yes</span> </td><td><span class="badge">Active</span></td><td>1985-11-24</td><td></td></tr>
+<tr><td>9206</td><td>RSML</td><td>Reliance Spinning Mills</td><td>Manufacturing And Processing</td>
+<td><span>Yes</span></td><td>Active</td><td>2026-02-13</td><td></td></tr>
+<tr><td>216</td><td>ACEDBL</td><td>Ace Development Bank Ltd.</td><td>Development Banks</td>
+<td><span>No</span></td><td>Delisted</td><td>1996-11-20</td><td></td></tr>
+<tr><td>0001_no_listed</td><td>SANFLF</td><td>Some New Fund</td><td>Mutual Fund</td>
+<td><span>No</span></td><td>Active</td><td>2026-11-01</td><td></td></tr>
+</tbody></table>"""
+
+
+class CompanyDetailsTests(TestCase):
+    def test_parse(self):
+        from datetime import date
+        from core_analysis.services import company_details as cd
+        rows = {r["symbol"]: r for r in cd.parse_companies(_COMPANIES_HTML)}
+        self.assertEqual((rows["NABIL"]["nepse_code"], rows["NABIL"]["is_trading"], rows["NABIL"]["listing_date"]),
+                         (131, True, date(1985, 11, 24)))
+        self.assertFalse(rows["ACEDBL"]["is_trading"])
+        self.assertIsNone(rows["SANFLF"]["nepse_code"])          # placeholder code
+        with self.assertRaises(ValueError):
+            cd.parse_companies(_COMPANIES_HTML.replace("Trading?", "Tradable"))
+
+    def test_sync_fills_details_keeps_names_and_prefers_feed_id(self):
+        from core_analysis.models import CompanyProfile
+        from core_analysis.services import company_details as cd
+        CompanyProfile.objects.create(symbol="NABIL", security_name="Our Nabil name", sector_name="Commercial Banks")
+        CompanyProfile.objects.create(symbol="RSML", security_name="RSML", sector_name="Manufacturing And Processing")
+        CompanyProfile.objects.create(symbol="AceDBL", security_name="Ace", sector_name="Development Banks",
+                                      status="Delisted")                       # mixed-case legacy key
+        with patch.object(cd, "_feed_security_ids", return_value={"RSML": 9306}):   # official feed id
+            res = cd.sync(page=_COMPANIES_HTML, log=lambda *_: None)
+        self.assertEqual((res["updated"], res["created"]), (3, 1))
+        self.assertEqual(res["mismatches"], ["RSML page 9206 -> feed 9306"])
+        n = CompanyProfile.objects.get(symbol="NABIL")
+        self.assertEqual((n.nepse_code, n.is_trading, n.security_name), (131, True, "Our Nabil name"))
+        self.assertEqual(CompanyProfile.objects.get(symbol="RSML").nepse_code, 9306)
+        self.assertEqual(CompanyProfile.objects.get(symbol="AceDBL").nepse_code, 216)
+        new = CompanyProfile.objects.get(symbol="SANFLF")
+        self.assertEqual((new.security_name, new.nepse_code, new.is_trading), ("Some New Fund", None, False))
+        self.assertEqual(CompanyProfile.objects.filter(symbol__iexact="ACEDBL").count(), 1)   # no duplicate row

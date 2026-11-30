@@ -1,4 +1,5 @@
-# Registers the three daily post-close sync tasks with Windows Task Scheduler.
+# Registers the three daily post-close sync tasks and the weekly reference sync
+# with Windows Task Scheduler.
 # Run once, from an ordinary (non-admin) PowerShell:
 #     powershell -ExecutionPolicy Bypass -File scripts\register_sync_tasks.ps1
 # Re-running is safe: existing tasks of the same name are replaced.
@@ -42,5 +43,19 @@ foreach ($j in $jobs) {
         -Trigger $trigger -Settings $set -Description $j.Desc -Force | Out-Null
     Write-Host "registered $($j.Time)  $($j.Name)"
 }
+
+# Weekly reference data: company details (NEPSE code / trading / listing date) and
+# promoter lock-ins. Monday 10:00, before the session; StartWhenAvailable runs it
+# on the next start-up if the PC was off. Separate from the daily sync on purpose.
+$weekly  = Join-Path $root 'scripts\weekly_reference_sync.bat'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$weekly`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '10:00'
+$set     = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+               -ExecutionTimeLimit (New-TimeSpan -Minutes 15) `
+               -MultipleInstances IgnoreNew -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE Weekly Reference Sync' -TaskPath $path -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'Company details + promoter lock-ins (Hathway Stock pages). Log: logs\weekly_reference_sync.log' | Out-Null
+Write-Host "registered Mon 10:00  NEPSE Weekly Reference Sync"
 
 Get-ScheduledTask -TaskPath $path | Select-Object TaskName, State

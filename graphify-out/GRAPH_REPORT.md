@@ -1,16 +1,16 @@
-# Graph Report - nepse_analytics_platform  (2026-11-27)
+# Graph Report - nepse_analytics_platform  (2026-11-30)
 
 ## Corpus Check
-- 512 files · ~1,162,716 words
+- 519 files · ~1,165,170 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 11672 nodes · 28488 edges · 596 communities (488 shown, 108 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 1185 edges (avg confidence: 0.51)
+- 11724 nodes · 28647 edges · 611 communities (500 shown, 111 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 1273 edges (avg confidence: 0.51)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `baadfd7d`
+- Built from commit: `f7b69df6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -443,6 +443,17 @@
 - [[_COMMUNITY_Community 593|Community 593]]
 - [[_COMMUNITY_Community 594|Community 594]]
 - [[_COMMUNITY_Community 595|Community 595]]
+- [[_COMMUNITY_Community 596|Community 596]]
+- [[_COMMUNITY_Community 597|Community 597]]
+- [[_COMMUNITY_Community 599|Community 599]]
+- [[_COMMUNITY_Community 600|Community 600]]
+- [[_COMMUNITY_Community 601|Community 601]]
+- [[_COMMUNITY_Community 602|Community 602]]
+- [[_COMMUNITY_Community 604|Community 604]]
+- [[_COMMUNITY_Community 605|Community 605]]
+- [[_COMMUNITY_Community 606|Community 606]]
+- [[_COMMUNITY_Community 607|Community 607]]
+- [[_COMMUNITY_Community 610|Community 610]]
 
 ## God Nodes (most connected - your core abstractions)
 1. `_()` - 162 edges
@@ -451,9 +462,9 @@
 4. `vn` - 114 edges
 5. `vn` - 114 edges
 6. `vn` - 114 edges
-7. `CompanyProfile` - 97 edges
-8. `NepseMarketIndex` - 84 edges
-9. `c()` - 83 edges
+7. `CompanyProfile` - 100 edges
+8. `NepseMarketIndex` - 86 edges
+9. `FinancialStatement` - 84 edges
 10. `c()` - 83 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -471,19 +482,19 @@
 ## Import Cycles
 - None detected.
 
-## Communities (596 total, 108 thin omitted)
+## Communities (611 total, 111 thin omitted)
 
 ### Community 0 - "Community 0"
-Cohesion: 0.05
-Nodes (78): BaseCommand, backfill_missing_company_profiles(), Command, Safety-net backfill for the company list.  The dropdown reads from ``CompanyProf, Create CompanyProfile rows for recently-traded symbols that have none.      Retu, Command, _date(), _dec() (+70 more)
+Cohesion: 0.06
+Nodes (78): Command, Safety-net backfill for the company list.  The dropdown reads from ``CompanyProf, Post-close sync for the Raw Inventory Manager, driven by a scheduler.  Data land, Command, Sync latest published fundamentals from funda.aurasrp.com.np into our DB.  Usa, api_urls.py — router for the read-only Data API (mounted at /api/v1/).  Kept sep, CompanyProfileViewSet, _DateRangeFilterMixin (+70 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.07
 Nodes (54): DataFrame, Series, _add_level(), _add_retracements(), _add_window_extremes(), _bollinger_headline(), _build_bollinger_headline_levels(), _build_confluence_ladder() (+46 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.10
-Nodes (5): ie(), ve(), zi, zn(), zt
+Cohesion: 0.13
+Nodes (17): Command, sync_lockins - store promoter / MF lock-in periods in the promoter_lockins table, _cells(), _date(), fetch(), _float(), _int(), lockin_expiring() (+9 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.07
@@ -503,7 +514,7 @@ Nodes (8): an(), es(), hn(), ln(), N, rn(), tn(), vn
 
 ### Community 7 - "Community 7"
 Cohesion: 0.04
-Nodes (11): E(), fi(), fs(), ki(), ni, pi(), Rs, si (+3 more)
+Nodes (12): At, E(), fi(), fs(), ki(), ni, pi(), Rs (+4 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.06
@@ -522,12 +533,12 @@ Cohesion: 0.11
 Nodes (41): accumulation_api(), accumulation_ask_api(), accumulation_sop_view(), _asset_version(), _boolean(), broker_concentration_api(), broker_favorites_api(), broker_flow_map_api() (+33 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.05
+Cohesion: 0.07
 Nodes (5): ht(), ke, pn, st, un()
 
 ### Community 13 - "Community 13"
-Cohesion: 0.10
-Nodes (5): ie(), ve(), zi, zn(), zt
+Cohesion: 0.17
+Nodes (19): _annualised_sharpe(), _current_signal(), _daily_equity(), _indicator_state(), _max_drawdown_pct(), _metrics(), _min_bars(), SOP multi-indicator backtest engine for the Strategy Simulator.  Implements the (+11 more)
 
 ### Community 14 - "Community 14"
 Cohesion: 0.03
@@ -546,12 +557,16 @@ Cohesion: 0.15
 Nodes (26): DataFrame, Series, _build_position_signals(), _build_position_signals_with_atr_stop(), _calculate_atr_trailing_stop(), calculate_relative_strength(), calculate_technical_score(), calculate_volume_greed() (+18 more)
 
 ### Community 18 - "Community 18"
-Cohesion: 0.07
-Nodes (50): Any, Any, accumulation_detail(), accumulation_scan(), _band(), _is_promoter_share(), _non_equity_symbols(), accumulation.py — stock-first Accumulation / Distribution radar.  The rest of th (+42 more)
+Cohesion: 0.16
+Nodes (21): accumulation_detail(), accumulation_scan(), _band(), _is_promoter_share(), _non_equity_symbols(), accumulation.py — stock-first Accumulation / Distribution radar.  The rest of th, {key: z-score} for a {key: value} map; empty when the spread is degenerate., {symbol: last close on or before ``as_of``} — the price floor needs a level. (+13 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.04
-Nodes (6): bn, gn, mn, sn(), vt(), wn()
+Cohesion: 0.05
+Nodes (5): bn, mn, sn(), vt(), wn()
+
+### Community 20 - "Community 20"
+Cohesion: 0.06
+Nodes (3): date, MarketInsightsHeadlineTests, PortfolioStressAnalyticsTests
 
 ### Community 21 - "Community 21"
 Cohesion: 0.22
@@ -559,7 +574,7 @@ Nodes (5): Any, DataFrame, Series, ndarray, AdvancedMarketStructureAnalyzer
 
 ### Community 22 - "Community 22"
 Cohesion: 0.19
-Nodes (16): build_portfolio_payload(), _f(), _latest_prices(), _latest_session(), _liquidity(), _load_returns(), _metric_reliability(), _nepse_index_level() (+8 more)
+Nodes (16): build_portfolio_payload(), _f(), _latest_prices(), _latest_session(), _liquidity(), _load_returns(), _nepse_index_level(), normalize_participation_rate() (+8 more)
 
 ### Community 23 - "Community 23"
 Cohesion: 0.11
@@ -567,7 +582,7 @@ Nodes (24): Command, _dec(), _level_list(), sync_market_depth — pull TMS top-5
 
 ### Community 24 - "Community 24"
 Cohesion: 0.05
-Nodes (6): bn, gn, mn, sn(), vt(), wn()
+Nodes (5): bn, mn, sn(), vt(), wn()
 
 ### Community 25 - "Community 25"
 Cohesion: 0.06
@@ -575,15 +590,15 @@ Nodes (91): activateTab(), adBandTag(), adScoreBar(), applyDeepLink(), askScopeL
 
 ### Community 26 - "Community 26"
 Cohesion: 0.08
-Nodes (27): _borrowings(), build_sector_grading(), company_inputs(), _compute(), _fy_start(), _grade(), _is_aggregate(), _latest_dividends() (+19 more)
+Nodes (26): _borrowings(), company_inputs(), _compute(), _fy_start(), _grade(), _is_aggregate(), _latest_dividends(), _latest_npl() (+18 more)
 
 ### Community 27 - "Community 27"
 Cohesion: 0.12
 Nodes (57): applyTheme(), baseChartOpts(), clamp(), clampZoom(), computeGreed(), cssVar(), deferNonCritical(), destroyCharts() (+49 more)
 
 ### Community 28 - "Community 28"
-Cohesion: 0.14
-Nodes (24): _alternate(), build_market_regimes(), _closures(), _compute(), _current_phase(), _current_state(), _monthly(), _months_between() (+16 more)
+Cohesion: 0.15
+Nodes (22): _alternate(), _closures(), _compute(), _current_phase(), _current_state(), _monthly(), _months_between(), _phase() (+14 more)
 
 ### Community 29 - "Community 29"
 Cohesion: 0.06
@@ -594,8 +609,8 @@ Cohesion: 0.06
 Nodes (91): activateTab(), adBandTag(), adScoreBar(), applyDeepLink(), askScopeLabel(), asOf(), assignColors(), brokerCell() (+83 more)
 
 ### Community 31 - "Community 31"
-Cohesion: 0.06
-Nodes (45): Command, _d(), _i(), Pull whole-market capitalisation totals from the upstream NEPSE relay.  The pe, NepseMarketCapDaily, Table: nepse_market_cap_daily      Whole-market capitalisation per session, st, build(), _datewise_indices() (+37 more)
+Cohesion: 0.09
+Nodes (37): build(), _datewise_indices(), _f(), _floor_sheet(), floor_sheet_export_rows(), latest_floorsheet_date(), latest_index_date(), latest_mcap_date() (+29 more)
 
 ### Community 32 - "Community 32"
 Cohesion: 0.11
@@ -630,8 +645,8 @@ Cohesion: 0.21
 Nodes (14): Refresh contributors off-thread so page/API responses never wait on it., _refresh_contributors_async(), _clean_text(), fetch_contributors(), _first(), _num(), _parse(), _parse_sector_movers() (+6 more)
 
 ### Community 41 - "Community 41"
-Cohesion: 0.07
-Nodes (50): activateTab(), applyDeepLink(), askScopeLabel(), assignColors(), brokerChip(), brokerColor(), brokerLabel(), brokerName() (+42 more)
+Cohesion: 0.09
+Nodes (40): activateTab(), adScoreBar(), applyDeepLink(), askScopeLabel(), assignColors(), brokerColor(), buildBrokerMulti(), csrfToken() (+32 more)
 
 ### Community 43 - "Community 43"
 Cohesion: 0.06
@@ -643,7 +658,7 @@ Nodes (5): ie(), ve(), zi, zn(), zt
 
 ### Community 45 - "Community 45"
 Cohesion: 0.10
-Nodes (46): buildFairValue(), buildPeerRanks(), buildScatter(), buildSummary(), cagr(), closeCompanyMenu(), el(), filterCompanies() (+38 more)
+Nodes (47): attachZoom(), buildFairValue(), buildPeerRanks(), buildScatter(), buildSummary(), cagr(), closeCompanyMenu(), el() (+39 more)
 
 ### Community 46 - "Community 46"
 Cohesion: 0.20
@@ -651,7 +666,7 @@ Nodes (13): _build_url(), _clean_date(), _clean_decimal(), _clean_int(), _clean_
 
 ### Community 47 - "Community 47"
 Cohesion: 0.10
-Nodes (46): buildFairValue(), buildPeerRanks(), buildScatter(), buildSummary(), cagr(), closeCompanyMenu(), el(), filterCompanies() (+38 more)
+Nodes (47): attachZoom(), buildFairValue(), buildPeerRanks(), buildScatter(), buildSummary(), cagr(), closeCompanyMenu(), el() (+39 more)
 
 ### Community 48 - "Community 48"
 Cohesion: 0.12
@@ -662,8 +677,8 @@ Cohesion: 0.15
 Nodes (24): bname(), cagr3(), dropFlowChips(), el(), esc(), flushRO(), getJSON(), kvRow() (+16 more)
 
 ### Community 50 - "Community 50"
-Cohesion: 0.14
-Nodes (7): ee(), gi(), he, le(), ne(), qn(), se()
+Cohesion: 0.22
+Nodes (27): adBandTag(), brokerCell(), brokerChip(), buildAdTable(), buildBrokerTable(), buildConcTable(), buildFavTable(), buildFlowLinkTable() (+19 more)
 
 ### Community 51 - "Community 51"
 Cohesion: 0.12
@@ -683,11 +698,11 @@ Nodes (24): _arrayLikeToArray(), augment(), buildAstral(), cacheAstral(), cacheI
 
 ### Community 55 - "Community 55"
 Cohesion: 0.03
-Nodes (11): Be, c(), d(), ds(), f(), hs(), jn(), re() (+3 more)
+Nodes (10): Be, c(), d(), ds(), f(), hs(), jn(), re() (+2 more)
 
 ### Community 56 - "Community 56"
 Cohesion: 0.11
-Nodes (4): AllowClear(), CloseOnSelect(), SelectOnClose(), StopPropagation()
+Nodes (5): AllowClear(), CloseOnSelect(), EventRelay(), SelectOnClose(), StopPropagation()
 
 ### Community 57 - "Community 57"
 Cohesion: 0.33
@@ -695,23 +710,19 @@ Nodes (10): _f(), _fetch(), fetch_top_active(), fetch_top_gainers(), fetch_top_l
 
 ### Community 58 - "Community 58"
 Cohesion: 0.04
-Nodes (12): E(), fi(), fs(), I, ki(), ni, pi(), Rs (+4 more)
+Nodes (12): At, E(), fi(), fs(), ki(), ni, pi(), Rs (+4 more)
 
 ### Community 59 - "Community 59"
 Cohesion: 0.15
 Nodes (24): bname(), cagr3(), dropFlowChips(), el(), esc(), flushRO(), getJSON(), kvRow() (+16 more)
 
 ### Community 60 - "Community 60"
-Cohesion: 0.09
-Nodes (24): Command, Sector helper for the Workbench sync panel.      Without ``?sector=``: the dis, stock360_funda_sector(), _build_trend(), _fetch(), _fybs_for(), latest_keystats(), _latest_saved_period() (+16 more)
+Cohesion: 0.12
+Nodes (23): Sector helper for the Workbench sync panel.      Without ``?sector=``: the dis, stock360_funda_sector(), _build_trend(), _fetch(), _fybs_for(), latest_keystats(), _latest_saved_period(), _num() (+15 more)
 
 ### Community 61 - "Community 61"
 Cohesion: 0.17
 Nodes (6): gs(), ks(), ls(), Ss(), ws, xs()
-
-### Community 62 - "Community 62"
-Cohesion: 0.09
-Nodes (3): rt, xn(), yn
 
 ### Community 63 - "Community 63"
 Cohesion: 0.03
@@ -722,8 +733,8 @@ Cohesion: 0.29
 Nodes (16): bindFilters(), draw(), drawBarometer(), drawScatter(), drawTable(), el(), esc(), factorRows() (+8 more)
 
 ### Community 65 - "Community 65"
-Cohesion: 0.07
-Nodes (15): BaseAdapter(), callDep(), ContainerCSS(), countResults(), DropdownCSS(), EventRelay(), handler(), hasProp() (+7 more)
+Cohesion: 0.09
+Nodes (14): AttachContainer(), callDep(), ContainerCSS(), countResults(), DropdownCSS(), handler(), hasProp(), makeNormalize() (+6 more)
 
 ### Community 66 - "Community 66"
 Cohesion: 0.06
@@ -734,8 +745,8 @@ Cohesion: 0.02
 Nodes (56): _(), A(), ae(), b(), bi(), bs(), ce(), ci() (+48 more)
 
 ### Community 68 - "Community 68"
-Cohesion: 0.19
-Nodes (4): PortfolioBrokerLedgerTests, Two genuinely distinct rows that look identical (same day, blank         vouche, build_ledger_dashboard(), Build FY accounting, realized P/L, and snapshot reconciliation.
+Cohesion: 0.10
+Nodes (5): ie(), ve(), zi, zn(), zt
 
 ### Community 69 - "Community 69"
 Cohesion: 0.07
@@ -746,12 +757,12 @@ Cohesion: 0.10
 Nodes (12): _arrayLikeToArray(), augment(), cacheInvertedBmp(), charCode(), clipDuplicates(), copyRegex(), _createForOfIteratorHelper(), isType() (+4 more)
 
 ### Community 71 - "Community 71"
-Cohesion: 0.12
-Nodes (20): _annualise(), _beta_stress_scenarios(), _compounded_windows(), _max_drawdown(), _percentile(), _performance_block(), _portfolio_returns(), Linear-interpolated quantile of an already-sorted list (q in 0..1). (+12 more)
+Cohesion: 0.20
+Nodes (10): _annualise(), _compounded_windows(), _performance_block(), _portfolio_returns(), Current-weights historical return series: rₜ = Σ wᵢ·rᵢ,ₜ.      A held name with, Worst compounded return over any k consecutive sessions (≤ 0), or None., Return overlapping compounded historical returns for a horizon., (geometric annual return, annualised stdev) from a period return list. (+2 more)
 
 ### Community 72 - "Community 72"
-Cohesion: 0.21
-Nodes (20): _allocate_trade_deductions(), _classify(), _clean(), _compact_identifier(), _decimal(), _fingerprint(), fiscal_year_from_dates(), _identity_parts() (+12 more)
+Cohesion: 0.10
+Nodes (26): PortfolioBrokerLedgerTests, Two genuinely distinct rows that look identical (same day, blank         vouche, _allocate_trade_deductions(), _as_float(), build_ledger_dashboard(), _classify(), _clean(), _compact_identifier() (+18 more)
 
 ### Community 73 - "Community 73"
 Cohesion: 0.07
@@ -766,8 +777,8 @@ Cohesion: 0.13
 Nodes (28): _after_market_close(), _breadth(), _build_eod_payload(), build_payload(), _cached_contributors(), _contributors_block(), _gainers(), _heatmap() (+20 more)
 
 ### Community 76 - "Community 76"
-Cohesion: 0.14
-Nodes (7): ee(), gi(), he, le(), ne(), qn(), se()
+Cohesion: 0.10
+Nodes (5): ie(), ve(), zi, zn(), zt
 
 ### Community 77 - "Community 77"
 Cohesion: 0.33
@@ -775,7 +786,7 @@ Nodes (12): cls(), collectFilters(), download(), el(), esc(), fmt(), load(), nf(
 
 ### Community 78 - "Community 78"
 Cohesion: 0.04
-Nodes (12): E(), fi(), fs(), I, ki(), ni, pi(), Rs (+4 more)
+Nodes (12): At, E(), fi(), fs(), ki(), ni, pi(), Rs (+4 more)
 
 ### Community 79 - "Community 79"
 Cohesion: 0.14
@@ -785,25 +796,17 @@ Nodes (25): _fiscal_year_start(), Nepali fiscal-year start (≈ Shrawan 1) on or
 Cohesion: 0.07
 Nodes (77): activateTab(), adBandTag(), adScoreBar(), applyDeepLink(), assignColors(), brokerCell(), brokerChip(), brokerColor() (+69 more)
 
-### Community 81 - "Community 81"
-Cohesion: 0.14
-Nodes (3): AttachContainer(), InfiniteScroll(), Results()
-
 ### Community 82 - "Community 82"
-Cohesion: 0.06
-Nodes (61): _blank(), _close_matrix(), _closes_table(), _filter_closes(), _num(), Seasonal Return — month-to-month data export (CSV / Excel).  The RRG → Seasona, Wide sheet: one row per month (oldest first), one Close column per index., Keep only the picked indices (case-insensitive label match), preserving     the (+53 more)
+Cohesion: 0.08
+Nodes (42): _abbr(), build_market_cycle(), _build_strategy(), _cell_bg(), _classify_cycle_stage(), _color(), _compound_window(), _compute() (+34 more)
 
 ### Community 83 - "Community 83"
-Cohesion: 0.11
-Nodes (9): dateRange(), attachZoom(), AjaxAdapter(), DecoratedClass(), Defaults(), makeRequire(), Options(), Translation() (+1 more)
+Cohesion: 0.13
+Nodes (6): AjaxAdapter(), DecoratedClass(), Defaults(), makeRequire(), Options(), Translation()
 
 ### Community 84 - "Community 84"
-Cohesion: 0.04
-Nodes (6): bn, gn, mn, sn(), vt(), wn()
-
-### Community 85 - "Community 85"
-Cohesion: 0.20
-Nodes (16): _build_url(), _can_stop_after_page(), _clean_date(), _clean_datetime(), _clean_decimal(), _clean_int(), _clean_text(), Command (+8 more)
+Cohesion: 0.05
+Nodes (5): bn, mn, sn(), vt(), wn()
 
 ### Community 86 - "Community 86"
 Cohesion: 0.50
@@ -818,16 +821,16 @@ Cohesion: 0.21
 Nodes (16): a(), c(), d(), e(), f(), g(), h(), i() (+8 more)
 
 ### Community 89 - "Community 89"
-Cohesion: 0.04
-Nodes (102): Command, AccountApprovalAdmin, BondValuationAdmin, BrokerLedgerImportAdmin, BrokerLedgerTransactionAdmin, BrokerTradeAdmin, _bust_margin_cache(), HoldingAdmin (+94 more)
+Cohesion: 0.05
+Nodes (100): Command, AccountApprovalAdmin, BondValuationAdmin, BrokerLedgerImportAdmin, BrokerLedgerTransactionAdmin, BrokerTradeAdmin, HoldingAdmin, HoldingCostInline (+92 more)
 
 ### Community 93 - "Community 93"
 Cohesion: 0.33
 Nodes (6): _beta_precision(), _holding_quality(), _parametric_var(), (beta, standard error, n) for one holding — how much to trust the beta.      A w, 95% parametric VaR as a positive loss *fraction* over ``sessions`` sessions., Attach a per-holding data-quality grade, and return the book-level roll-up.
 
 ### Community 94 - "Community 94"
-Cohesion: 0.05
-Nodes (63): Command, _bs_label(), bs_to_ad(), build_hydro_desk(), _centroids(), district_at(), district_from_text(), _district_polys() (+55 more)
+Cohesion: 0.16
+Nodes (21): _bs_label(), bs_to_ad(), build_hydro_desk(), _flag(), _market_context(), month_finished(), monthly_series(), parse_bs_date() (+13 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.18
@@ -846,8 +849,8 @@ Cohesion: 0.26
 Nodes (16): $(), applyColors(), buildSeries(), chartOptions(), cssVar(), deferInitialFetch(), DrawingLayer(), fetchBars() (+8 more)
 
 ### Community 110 - "Community 110"
-Cohesion: 0.06
-Nodes (62): _check_table_shape(), _coerce_id(), _ensure_portfolio_defaults(), _extract_holdings_owner(), _get_mutation_portfolio(), _get_selected_portfolio(), _locked_active_portfolio(), _map_columns() (+54 more)
+Cohesion: 0.04
+Nodes (84): AdminApprovalRegistrationForm, mf_import_api(), Import one fund's monthly portfolio from an uploaded CSV / Excel / PDF.      For, _approval_json(), approval_pending_view(), _asset_version(), _check_table_shape(), _coerce_id() (+76 more)
 
 ### Community 111 - "Community 111"
 Cohesion: 0.18
@@ -894,8 +897,8 @@ Cohesion: 0.06
 Nodes (4): as(), os(), us, ys()
 
 ### Community 128 - "Community 128"
-Cohesion: 0.05
-Nodes (57): _fmt_for(), fundamental_data_api(), fundamental_matrix_api(), fundamental_model_api(), fundamental_sop_view(), _fundamental_tickers(), _gv_cap_segments(), _gv_clamp() (+49 more)
+Cohesion: 0.07
+Nodes (49): _fmt_for(), fundamental_data_api(), fundamental_matrix_api(), fundamental_model_api(), _gv_cap_segments(), _gv_clamp(), _gv_dir(), _gv_final() (+41 more)
 
 ### Community 129 - "Community 129"
 Cohesion: 0.30
@@ -930,8 +933,8 @@ Cohesion: 0.15
 Nodes (24): bname(), cagr3(), dropFlowChips(), el(), esc(), flushRO(), getJSON(), kvRow() (+16 more)
 
 ### Community 140 - "Community 140"
-Cohesion: 0.15
-Nodes (3): ArrayAdapter(), InputData(), SelectAdapter()
+Cohesion: 0.09
+Nodes (5): ArrayAdapter(), BaseAdapter(), InputData(), MaximumSelectionLength(), SelectAdapter()
 
 ### Community 142 - "Community 142"
 Cohesion: 0.12
@@ -954,8 +957,8 @@ Cohesion: 0.29
 Nodes (7): boxModelAdjustment(), createButtonPseudo(), createInputPseudo(), curCSS(), getWidthOrHeight(), manipulationTarget(), nodeName()
 
 ### Community 149 - "Community 149"
-Cohesion: 0.04
-Nodes (88): fundamental_analysis_view(), Fundamental Analysis desk — CROSS-SECTIONAL views only.      The per-company blo, _asset_version(), Latest mtime across the dashboard's static assets (cache-bust token)., _adjusted_df(), _avg60(), _beta5y(), bond_desk_view() (+80 more)
+Cohesion: 0.06
+Nodes (60): _adjusted_df(), _avg60(), _beta5y(), bond_desk_view(), _bond_groups(), _default_symbol(), _f(), _freshness() (+52 more)
 
 ### Community 150 - "Community 150"
 Cohesion: 0.53
@@ -970,16 +973,16 @@ Cohesion: 0.30
 Nodes (12): cls(), collectFilters(), download(), el(), esc(), fmt(), load(), nf() (+4 more)
 
 ### Community 153 - "Community 153"
-Cohesion: 0.28
-Nodes (5): _clean(), Command, load_brokers — seed / refresh the ``nepse_brokers`` reference table from the bun, Broker, Table: nepse_brokers     Reference list of NEPSE stock brokers (and stock deale
+Cohesion: 0.05
+Nodes (27): BaseCommand, Command, grant_staff — give (or revoke) a My Portfolio account access to the Workbench., Command, _date(), _dec(), load_bond_valuations — seed / refresh the ``bond_valuations`` table from the bun, Return (CompanyProfile | None, note) for a bond security name. (+19 more)
 
 ### Community 154 - "Community 154"
 Cohesion: 0.40
 Nodes (5): Animation(), camelCase(), createFxNow(), propFilter(), Tween()
 
 ### Community 156 - "Community 156"
-Cohesion: 0.22
-Nodes (27): adBandTag(), adScoreBar(), brokerCell(), buildAdTable(), buildBrokerTable(), buildConcTable(), buildFavTable(), buildFlowLinkTable() (+19 more)
+Cohesion: 0.16
+Nodes (19): _blank(), _close_matrix(), _closes_table(), _filter_closes(), _num(), Seasonal Return — month-to-month data export (CSV / Excel).  The RRG → Seasona, Wide sheet: one row per month (oldest first), one Close column per index., Keep only the picked indices (case-insensitive label match), preserving     the (+11 more)
 
 ### Community 160 - "Community 160"
 Cohesion: 0.83
@@ -1001,9 +1004,13 @@ Nodes (58): applyTheme(), baseChartOpts(), clamp(), clampZoom(), computeGreed(),
 Cohesion: 0.33
 Nodes (12): esc(), flushRO(), getJSON(), load(), mcard(), num(), reconcile(), relTone() (+4 more)
 
+### Community 246 - "Community 246"
+Cohesion: 0.05
+Nodes (9): ee(), gi(), gn, he, le(), lt, ne(), qn() (+1 more)
+
 ### Community 247 - "Community 247"
-Cohesion: 0.10
-Nodes (23): LifeInsuranceIndicator, Table: life_insurance_indicators — the "Other Indicators" block of an     insur, LifeInsuranceIndicator, bump_revision(), _code(), form_spec(), life_tickers(), matrix_rows() (+15 more)
+Cohesion: 0.15
+Nodes (16): _asset_version(), _clean(), _export_name(), nepse_data_api(), nepse_data_export(), nepse_data_symbols_api(), nepse_data_view(), NEPSE Data — raw exchange report pages.  One generic page view and one generic J (+8 more)
 
 ### Community 249 - "Community 249"
 Cohesion: 0.08
@@ -1021,6 +1028,10 @@ Nodes (12): cls(), collectFilters(), download(), el(), esc(), fmt(), load(), nf(
 Cohesion: 0.12
 Nodes (58): applyTheme(), baseChartOpts(), clamp(), clampZoom(), computeGreed(), cssVar(), deferNonCritical(), destroyCharts() (+50 more)
 
+### Community 256 - "Community 256"
+Cohesion: 0.08
+Nodes (3): c(), droppable(), isDroppable()
+
 ### Community 259 - "Community 259"
 Cohesion: 0.12
 Nodes (57): applyTheme(), baseChartOpts(), clamp(), clampZoom(), computeGreed(), cssVar(), deferNonCritical(), destroyCharts() (+49 more)
@@ -1035,7 +1046,11 @@ Nodes (5): Guide, how_to_use(), module1(), module2(), Break the page if the next
 
 ### Community 262 - "Community 262"
 Cohesion: 0.04
-Nodes (68): industry_matrix_api(), industry_periods_api(), morningstar_scan_api(), Morning Star Growth/Value/Quality scan for one sector (JSON).      Backed by ser, Sector-wide statement matrix: line items x companies for one period., Reporting periods available for a sector + statement type., _csv(), Sector Grading desk — JSON + CSV for the Fundamental Analysis "Sector Grading" t (+60 more)
+Nodes (75): _classify_agent(), _device(), analytics_views.py — self-hosted visit-analytics dashboard (/stats/).  Rolls up, Coarse browser/OS bucket from a User-Agent string (best-effort)., site_stats_view(), _asset_version(), canslim_scan_api(), canslim_sop_view() (+67 more)
+
+### Community 265 - "Community 265"
+Cohesion: 0.05
+Nodes (9): ee(), gi(), gn, he, le(), lt, ne(), qn() (+1 more)
 
 ### Community 266 - "Community 266"
 Cohesion: 0.24
@@ -1055,7 +1070,7 @@ Nodes (4): build_compliance(), _check_max(), A 'must stay below' limit (concentr
 
 ### Community 271 - "Community 271"
 Cohesion: 0.24
-Nodes (11): _company_meta(), _days_to_liquidate_value(), _liquidation_scenarios(), _liquidity_risk(), _liquidity_risk_label(), normalize_liquidation_target(), portfolio_analytics.py — valuation + risk roll-ups for a user's Portfolio.  Ever, Clamp a user liquidation target to a meaningful portfolio percentage. (+3 more)
+Nodes (11): _days_to_liquidate_value(), _liquidation_scenarios(), _liquidity_risk(), _liquidity_risk_label(), normalize_liquidation_target(), portfolio_analytics.py — valuation + risk roll-ups for a user's Portfolio.  Ever, Clamp a user liquidation target to a meaningful portfolio percentage., Continuous days needed to sell a target share of portfolio market value. (+3 more)
 
 ### Community 273 - "Community 273"
 Cohesion: 0.12
@@ -1074,12 +1089,8 @@ Cohesion: 0.10
 Nodes (47): attachZoom(), buildFairValue(), buildPeerRanks(), buildScatter(), buildSummary(), cagr(), closeCompanyMenu(), el() (+39 more)
 
 ### Community 280 - "Community 280"
-Cohesion: 0.06
-Nodes (49): Any, annual_earnings(), _closes(), current_earnings(), earnings_series(), _fy_sort_key(), _growth_status(), _ladder() (+41 more)
-
-### Community 281 - "Community 281"
-Cohesion: 0.14
-Nodes (7): ee(), gi(), he, le(), ne(), qn(), se()
+Cohesion: 0.10
+Nodes (36): Any, annual_earnings(), _closes(), current_earnings(), earnings_series(), _fy_sort_key(), _growth_status(), _ladder() (+28 more)
 
 ### Community 282 - "Community 282"
 Cohesion: 0.05
@@ -1138,8 +1149,8 @@ Cohesion: 0.16
 Nodes (22): bname(), cagr3(), dropFlowChips(), el(), esc(), flushRO(), getJSON(), kvRow() (+14 more)
 
 ### Community 297 - "Community 297"
-Cohesion: 0.15
-Nodes (22): Command, Sync board-proposed dividends (bonus + cash) from ShareSansar.  The upstream fee, ProposedDividend, Table: proposed_dividends      Board-proposed dividends (bonus + cash) per com, RuntimeError, _date(), fetch_year(), fiscal_years() (+14 more)
+Cohesion: 0.08
+Nodes (40): backfill_missing_company_profiles(), Create CompanyProfile rows for recently-traded symbols that have none.      Retu, _build_url(), _can_stop_after_page(), _clean_date(), _clean_datetime(), _clean_decimal(), _clean_int() (+32 more)
 
 ### Community 298 - "Community 298"
 Cohesion: 0.13
@@ -1148,10 +1159,6 @@ Nodes (5): cover(), Guide, make_table(), Shared engine for the plain-language CF
 ### Community 299 - "Community 299"
 Cohesion: 0.13
 Nodes (6): AjaxAdapter(), DecoratedClass(), Defaults(), makeRequire(), Options(), Translation()
-
-### Community 300 - "Community 300"
-Cohesion: 0.09
-Nodes (3): rt, xn(), yn
 
 ### Community 301 - "Community 301"
 Cohesion: 0.13
@@ -1234,8 +1241,8 @@ Cohesion: 0.32
 Nodes (10): cls(), el(), esc(), fmt(), load(), nf(), render(), rs() (+2 more)
 
 ### Community 322 - "Community 322"
-Cohesion: 0.03
-Nodes (111): MutualFundProfile, MutualFundStatementItem, Table: mutual_fund_profile      Scheme-level facts for one fund: who runs it,, Table: mutual_fund_statement_item      One line of a fund's Balance Sheet or I, _balance_sheets(), coverage(), _dec(), FeedError (+103 more)
+Cohesion: 0.04
+Nodes (96): MutualFundProfile, MutualFundStatementItem, Table: mutual_fund_profile      Scheme-level facts for one fund: who runs it,, Table: mutual_fund_statement_item      One line of a fund's Balance Sheet or I, _balance_sheets(), coverage(), _dec(), FeedError (+88 more)
 
 ### Community 324 - "Community 324"
 Cohesion: 0.30
@@ -1329,6 +1336,10 @@ Nodes (16): _custom_trading_dates(), get_custom_range_aggregate(), get_range_agg
 Cohesion: 0.28
 Nodes (19): bindFilters(), draw(), drawBarometer(), drawScatter(), drawTable(), el(), esc(), factorRows() (+11 more)
 
+### Community 439 - "Community 439"
+Cohesion: 0.05
+Nodes (9): ee(), gi(), gn, he, le(), lt, ne(), qn() (+1 more)
+
 ### Community 440 - "Community 440"
 Cohesion: 0.30
 Nodes (12): cls(), collectFilters(), download(), el(), esc(), fmt(), load(), nf() (+4 more)
@@ -1378,8 +1389,8 @@ Cohesion: 0.37
 Nodes (13): draw(), drawBarometer(), drawScatter(), el(), esc(), factorRows(), fillSectors(), fmtRaw() (+5 more)
 
 ### Community 458 - "Community 458"
-Cohesion: 0.08
-Nodes (15): _, a(), d(), dragIn(), droppable(), g(), _getDDElements(), h (+7 more)
+Cohesion: 0.11
+Nodes (13): _, a(), d(), dragIn(), g(), _getDDElements(), h, m() (+5 more)
 
 ### Community 462 - "Community 462"
 Cohesion: 0.25
@@ -1406,8 +1417,8 @@ Cohesion: 0.15
 Nodes (24): bname(), cagr3(), dropFlowChips(), el(), esc(), flushRO(), getJSON(), kvRow() (+16 more)
 
 ### Community 469 - "Community 469"
-Cohesion: 0.08
-Nodes (60): _prev_fy(), 2025/26' → '2024/25' (one fiscal year earlier)., _assign_quadrants(), _attach_life_extras(), _attach_live_prices(), available_sectors(), _bank_specs(), _barometer() (+52 more)
+Cohesion: 0.07
+Nodes (63): _prev_fy(), 2025/26' → '2024/25' (one fiscal year earlier)., LifeInsuranceIndicator, Table: life_insurance_indicators — the "Other Indicators" block of an     insur, latest_prices(), _assign_quadrants(), _attach_life_extras(), _attach_live_prices() (+55 more)
 
 ### Community 470 - "Community 470"
 Cohesion: 0.09
@@ -1499,7 +1510,7 @@ Nodes (16): bindFilters(), draw(), drawBarometer(), drawScatter(), drawTable(), 
 
 ### Community 504 - "Community 504"
 Cohesion: 0.08
-Nodes (8): Dropdown(), InitSelection(), MaximumInputLength(), MaximumSelectionLength(), MinimumInputLength(), Query(), Tags(), Tokenizer()
+Nodes (7): Dropdown(), InitSelection(), MaximumInputLength(), MinimumInputLength(), Query(), Tags(), Tokenizer()
 
 ### Community 505 - "Community 505"
 Cohesion: 0.29
@@ -1514,8 +1525,8 @@ Cohesion: 0.22
 Nodes (4): build(), cover(), Guide, Build the printable PDF: moving the NEPSE Analytics Platform to another PC.
 
 ### Community 508 - "Community 508"
-Cohesion: 0.17
-Nodes (14): _empty_payload(), market_insights_api(), market_insights_view(), insights_views.py — view layer for the Market Insights dashboard.  Two endpoints, Render the dashboard shell instantly.      The payload is embedded ONLY if it is, JSON multi-series feed for the sub-index comparison chart.      Accepts ?days=<s, JSON snapshot used by the front-end auto-refresh poller., True if the licensed TradingView Advanced Charts bundle is present.      Result (+6 more)
+Cohesion: 0.23
+Nodes (17): Any, _advanced(), build_sr_brief(), _build_user_text(), call_llm(), generate_sr_ai_analysis(), _inline(), _institutional() (+9 more)
 
 ### Community 509 - "Community 509"
 Cohesion: 0.30
@@ -1534,8 +1545,8 @@ Cohesion: 0.28
 Nodes (17): bindFilters(), draw(), drawBarometer(), drawScatter(), drawTable(), el(), esc(), factorRows() (+9 more)
 
 ### Community 513 - "Community 513"
-Cohesion: 0.10
-Nodes (19): AdminApprovalRegistrationForm, _approval_json(), approval_pending_view(), _asset_version(), _is_approver(), portfolio_approval_action(), portfolio_approvals_api(), _portfolio_rows() (+11 more)
+Cohesion: 0.17
+Nodes (14): _empty_payload(), market_insights_api(), market_insights_view(), insights_views.py — view layer for the Market Insights dashboard.  Two endpoints, Render the dashboard shell instantly.      The payload is embedded ONLY if it is, JSON multi-series feed for the sub-index comparison chart.      Accepts ?days=<s, JSON snapshot used by the front-end auto-refresh poller., True if the licensed TradingView Advanced Charts bundle is present.      Result (+6 more)
 
 ### Community 514 - "Community 514"
 Cohesion: 0.18
@@ -1556,10 +1567,6 @@ Nodes (18): broker_concentration(), broker_favorites(), broker_flow_radar(), hot
 ### Community 519 - "Community 519"
 Cohesion: 0.26
 Nodes (22): Any, build_institutional_analysis_rows(), _build_institutional_context(), _dir_from_text(), _pack(), _premium_discount(), _price_text(), Where price sits inside its dealing range (Bollinger %B).      >0.55 = premium ( (+14 more)
-
-### Community 521 - "Community 521"
-Cohesion: 0.14
-Nodes (17): coverage(), _date(), _dec(), _fetch_type(), latest_for(), nav_table(), parse_row(), mutual_fund_nav.py — scraper for ShareSansar's mutual-fund NAV table.  WHY: mutu (+9 more)
 
 ### Community 522 - "Community 522"
 Cohesion: 0.32
@@ -1645,10 +1652,6 @@ Nodes (3): build(), how_to_use(), Plain-language study guide for     CFA Program
 Cohesion: 0.43
 Nodes (12): drawChart(), drawMonths(), el(), esc(), licenseCell(), load(), num(), openDetail() (+4 more)
 
-### Community 552 - "Community 552"
-Cohesion: 0.29
-Nodes (11): asOf(), drawCell(), fmtQtyShort(), fmtRsCompact(), kpiTile(), nf(), renderFavKpis(), renderFlowTiles() (+3 more)
-
 ### Community 553 - "Community 553"
 Cohesion: 0.29
 Nodes (8): db_settings(), find_mysqldump(), main(), Export the NEPSE database to a compressed .sql.gz file for moving to another PC., Stream one mysqldump invocation into the already-open gzip handle., run_dump(), main(), Full backup for moving the platform to another PC: both MySQL databases + projec
@@ -1658,12 +1661,16 @@ Cohesion: 0.42
 Nodes (12): drawChart(), drawMonths(), el(), esc(), licenseCell(), load(), num(), openDetail() (+4 more)
 
 ### Community 555 - "Community 555"
-Cohesion: 0.67
-Nodes (3): _as_float(), ledger_payload(), Compact, JSON-safe accounting block for the main portfolio payload.
+Cohesion: 0.17
+Nodes (16): asOf(), drawCell(), drawPersistence(), _drawTable(), fmtQtyShort(), fmtRsCompact(), kpiTile(), nf() (+8 more)
 
 ### Community 556 - "Community 556"
-Cohesion: 0.17
-Nodes (20): _f(), justified_pb(), _median(), _peer_rank(), _percentile(), _quartile_label(), Stock 360 analytics — technicals, intrinsic valuation, peer rank, dividends., P/B from book value per share and the freshest price we hold. (+12 more)
+Cohesion: 0.12
+Nodes (30): _bs_fy_to_ad(), _current_dividend(), dividends(), _f(), _fy_start(), justified_pb(), _median(), _peer_rank() (+22 more)
+
+### Community 557 - "Community 557"
+Cohesion: 0.23
+Nodes (10): sync_company_details - fill NEPSE code, trading flag and listing date in nepse_c, _cells(), _feed_security_ids(), fetch(), parse_companies(), NEPSE code, trading flag and listing date for every company, from the Hathway St, Rows of #companiesTable. Raises ValueError if the table or its columns changed., symbol (upper) -> security_id from the newest daily-price row of each symbol. (+2 more)
 
 ### Community 558 - "Community 558"
 Cohesion: 0.18
@@ -1671,7 +1678,7 @@ Nodes (14): broker_names(), broker_profile(), _broker_totals(), market_summary()
 
 ### Community 559 - "Community 559"
 Cohesion: 0.03
-Nodes (77): global_assets(), nepse_data_menu(), Template context shared by every page.  The primary nav is included from many, Cache-bust token for the stylesheets base.html loads on EVERY page.      base., The NEPSE Data dropdown items, in the exchange's own menu order.      Built fr, DataFrame, Series, Series (+69 more)
+Nodes (84): DataFrame, Series, Series, Series, _build_benchmark_sparkline(), build_dashboard_context(), _build_index_dataframes(), _build_rrg_index_choices() (+76 more)
 
 ### Community 560 - "Community 560"
 Cohesion: 0.53
@@ -1686,8 +1693,12 @@ Cohesion: 0.39
 Nodes (3): generate_dummy_ohlcv(), MarketStructureConfig, run_advanced_market_structure_analysis()
 
 ### Community 563 - "Community 563"
-Cohesion: 0.47
-Nodes (5): _classify_agent(), _device(), analytics_views.py — self-hosted visit-analytics dashboard (/stats/).  Rolls up, Coarse browser/OS bucket from a User-Agent string (best-effort)., site_stats_view()
+Cohesion: 0.22
+Nodes (10): _beta_stress_scenarios(), _max_drawdown(), _percentile(), Linear-interpolated quantile of an already-sorted list (q in 0..1)., Worst peak-to-trough on the current-holdings equity curve (≤ 0)., Return positive historical VaR and Expected Shortfall fractions., Build standard market shocks and explicit NEPSE target scenarios., Historical/parametric VaR, Expected Shortfall, and beta stress scenarios.      H (+2 more)
+
+### Community 564 - "Community 564"
+Cohesion: 0.28
+Nodes (5): _clean(), Command, load_brokers — seed / refresh the ``nepse_brokers`` reference table from the bun, Broker, Table: nepse_brokers     Reference list of NEPSE stock brokers (and stock deale
 
 ### Community 565 - "Community 565"
 Cohesion: 0.40
@@ -1709,6 +1720,10 @@ Nodes (18): drawChart(), drawMonths(), el(), esc(), initMap(), licenseCell(), lo
 Cohesion: 0.18
 Nodes (12): broker_persistence(), broker_signals(), _is_mutual_fund(), net_holding(), Multi-day persistence + concentration for a desk (Broker Flow headline).      Wa, % price change over the window for each symbol (first vs last close in it)., Four research-desk signals for a broker selection, one window pass.      All der, Match the dropdown's string broker against int keys in the aggregate. (+4 more)
 
+### Community 570 - "Community 570"
+Cohesion: 0.24
+Nodes (3): MutualFundFlowsTests, Month-over-month holding-change engine (services/mutual_fund_flows)., Closed-end schemes read as "Mutual Fund", whether the register         mislabel
+
 ### Community 571 - "Community 571"
 Cohesion: 0.46
 Nodes (11): drawChart(), drawMonths(), el(), esc(), load(), num(), openDetail(), pct() (+3 more)
@@ -1717,13 +1732,25 @@ Nodes (11): drawChart(), drawMonths(), el(), esc(), load(), num(), openDetail(),
 Cohesion: 0.36
 Nodes (17): drawChart(), drawMonths(), el(), esc(), initMap(), licenseCell(), load(), num() (+9 more)
 
+### Community 573 - "Community 573"
+Cohesion: 0.22
+Nodes (9): JSON feed for the Sector Turnover card's period selector.      ?period=1D|1W|1M|, sector_turnover_api(), _parse_date(), Distinct business dates that have sector sub-index rows, newest first., {sector_name: turnover} summed over [start, end] inclusive., Sector turnover aggregated over a preset window or a custom date range.      Ret, _sector_sessions(), _sector_turnover_rows() (+1 more)
+
 ### Community 574 - "Community 574"
 Cohesion: 0.50
 Nodes (3): backfill(), Migration, Fill the new field from the statements already saved.      Raw SQL because Finan
 
+### Community 575 - "Community 575"
+Cohesion: 0.23
+Nodes (15): FeedError, fund_detail(), fund_list(), _get(), _month_labels(), _num(), _parse_date(), Mutual-fund holdings & profiles from the PUBLIC funda.aurasrp.com.np feed.  Repl (+7 more)
+
 ### Community 576 - "Community 576"
-Cohesion: 0.15
-Nodes (16): _asset_version(), _clean(), _export_name(), nepse_data_api(), nepse_data_export(), nepse_data_symbols_api(), nepse_data_view(), NEPSE Data — raw exchange report pages.  One generic page view and one generic J (+8 more)
+Cohesion: 0.07
+Nodes (34): Any, LifeInsuranceIndicator, best_period(), matrix(), periods(), industry.py — sector-wise statement comparison for the Fundamental Analysis desk, Replace the FILED share price with the latest close, in place.      The feed fil, (fiscal_year, quarter) to score a sector on: the newest period, unless it     ha (+26 more)
+
+### Community 577 - "Community 577"
+Cohesion: 0.16
+Nodes (13): global_assets(), nepse_data_menu(), Template context shared by every page.  The primary nav is included from many, Cache-bust token for the stylesheets base.html loads on EVERY page.      base., The NEPSE Data dropdown items, in the exchange's own menu order.      Built fr, _dashboard_asset_version(), market_cycle_sop_view(), Cache-bust token for dashboard assets so changed UI files load fresh. (+5 more)
 
 ### Community 579 - "Community 579"
 Cohesion: 0.29
@@ -1737,41 +1764,57 @@ Nodes (12): draw(), el(), esc(), fillSectors(), fmt(), fmtMetric(), gradeChip(),
 Cohesion: 0.41
 Nodes (12): draw(), el(), esc(), fillSectors(), fmt(), fmtMetric(), gradeChip(), gradeNum() (+4 more)
 
+### Community 584 - "Community 584"
+Cohesion: 0.18
+Nodes (14): _centroids(), district_from_text(), locate(), match_district(), parse_coords(), parse_plant_detail(), _parse_points(), DoED district label -> canonical district name in the boundary file. (+6 more)
+
 ### Community 585 - "Community 585"
-Cohesion: 0.22
-Nodes (10): _asset_version(), canslim_scan_api(), canslim_sop_view(), canslim_stock_api(), canslim_view(), canslim_views.py — page + JSON endpoints for the CAN SLIM screen.  Thin by desig, Render the screener shell; the table itself is fetched by JS., Market-wide ranked screen. Public: read-only, derived from public data. (+2 more)
+Cohesion: 0.23
+Nodes (12): Any, ask(), build_brief(), check_quota(), consume_quota(), _quota_key(), desk_assistant.py — grounded natural-language Q&A over the A/D Radar payload., Answer one question about the current A/D scan. Never raises. (+4 more)
 
 ### Community 586 - "Community 586"
-Cohesion: 0.29
-Nodes (10): _bs_fy_to_ad(), _current_dividend(), dividends(), _fy_start(), proposed_dividends(), Board-proposed dividends for one symbol, newest announcement first.      Disti, 2078/2079' (Bikram Sambat, the proposed-dividend feed) -> '2021/22'     (the st, 2021/22' -> 2021, for ordering; 0 when unparseable. (+2 more)
+Cohesion: 0.20
+Nodes (12): _get(), _hydro_profiles(), match_symbols(), _norm_tokens(), parse_fiscal_years(), Map DoED promoter names to NEPSE symbols.      ``profiles`` is an iterable of, Fetch the plant register and monthly energy for the latest ``years`` FYs., Store each plant's royalty account (receivable / received / due) per fiscal year (+4 more)
 
 ### Community 587 - "Community 587"
-Cohesion: 0.22
-Nodes (9): JSON feed for the Sector Turnover card's period selector.      ?period=1D|1W|1M|, sector_turnover_api(), _parse_date(), Distinct business dates that have sector sub-index rows, newest first., {sector_name: turnover} summed over [start, end] inclusive., Sector turnover aggregated over a preset window or a custom date range.      Ret, _sector_sessions(), _sector_turnover_rows() (+1 more)
+Cohesion: 0.24
+Nodes (11): label_to_month(), _num(), parse_energy(), parse_plant_list(), parse_royalty_plantwise(), Monthly rows of DoED's Energy Generation Detail page for one plant/FY., Rows of DoED's RoyaltyReceivedPlantWise page (one fiscal year).      Each row, Yield (raw_cells, text_cells) for every <tr> in the page. (+3 more)
 
-### Community 591 - "Community 591"
+### Community 590 - "Community 590"
+Cohesion: 0.33
+Nodes (6): brokerLabel(), brokerName(), fillBrokers(), fmFull(), ribbonPath(), updateSankey()
+
+### Community 596 - "Community 596"
+Cohesion: 0.25
+Nodes (5): _fmt_for(), _is_top_level(), Sector-aware key financials: one company, every reported quarter.  Stock 360 s, Client formatting hint from the source unit (name breaks unit ties)., True for a statement's own headline rows (no decimal sub-numbering).
+
+### Community 597 - "Community 597"
+Cohesion: 0.33
+Nodes (3): _bust_margin_cache(), mark_margin_eligible(), mark_margin_ineligible()
+
+### Community 600 - "Community 600"
 Cohesion: 0.40
-Nodes (3): _clean(), Command, load_margin_eligible — seed / refresh the ``margin_eligible_companies`` table fr
+Nodes (5): district_at(), _district_polys(), _in_ring(), District polygons from the simplified boundary file shipped for the map., District containing a point, or "" outside Nepal.
 
 ## Knowledge Gaps
-- **44 isolated node(s):** `Migration`, `Migration`, `Migration`, `Migration`, `Migration` (+39 more)
+- **47 isolated node(s):** `Migration`, `Migration`, `Migration`, `Migration`, `Migration` (+42 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **108 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **111 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `_()` connect `Community 5` to `Community 162`, `Community 573`, `Community 2`, `Community 580`, `Community 6`, `Community 7`, `Community 40`, `Community 9`, `Community 265`, `Community 590`, `Community 14`, `Community 50`, `Community 19`, `Community 61`, `Community 531`, `Community 29`, `Community 63`?**
+- **Why does `_()` connect `Community 67` to `Community 550`, `Community 8`, `Community 552`, `Community 10`, `Community 12`, `Community 300`, `Community 78`, `Community 44`, `Community 16`, `Community 52`, `Community 85`, `Community 246`, `Community 55`, `Community 24`, `Community 249`?**
+  _High betweenness centrality (0.010) - this node is a cross-community bridge._
+- **Why does `_()` connect `Community 5` to `Community 162`, `Community 580`, `Community 6`, `Community 7`, `Community 40`, `Community 265`, `Community 9`, `Community 76`, `Community 14`, `Community 19`, `Community 61`, `Community 531`, `Community 281`, `Community 29`, `Community 63`?**
+  _High betweenness centrality (0.007) - this node is a cross-community bridge._
+- **Why does `NepseMarketIndex` connect `Community 0` to `Community 89`, `Community 32`, `Community 72`, `Community 297`, `Community 75`, `Community 559`, `Community 271`, `Community 82`, `Community 20`, `Community 149`, `Community 116`, `Community 535`, `Community 280`, `Community 153`, `Community 570`, `Community 28`, `Community 31`?**
   _High betweenness centrality (0.006) - this node is a cross-community bridge._
-- **Why does `_()` connect `Community 67` to `Community 577`, `Community 550`, `Community 8`, `Community 10`, `Community 76`, `Community 12`, `Community 78`, `Community 44`, `Community 16`, `Community 300`, `Community 52`, `Community 246`, `Community 55`, `Community 24`, `Community 249`?**
-  _High betweenness centrality (0.006) - this node is a cross-community bridge._
-- **Why does `_()` connect `Community 15` to `Community 288`, `Community 66`, `Community 578`, `Community 132`, `Community 37`, `Community 454`, `Community 584`, `Community 13`, `Community 303`, `Community 84`, `Community 439`, `Community 62`, `Community 281`, `Community 58`, `Community 126`, `Community 286`?**
-  _High betweenness centrality (0.005) - this node is a cross-community bridge._
 - **What connects `The uploaded positions (from the Meroshare 'My Shares' CSV).`, `The uploaded cost basis (from the broker 'My WACC' report).`, `Every user's uploaded portfolio — the answer to 'who uploaded a portfolio'.` to the rest of the system?**
-  _791 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _808 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.05049580472921434 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05675877520537715 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.07207792207792207 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
-  _Cohesion score 0.09581646423751687 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.12554112554112554 - nodes in this community are weakly interconnected._

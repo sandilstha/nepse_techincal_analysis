@@ -95,13 +95,13 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "core_analysis/models.py": {
-    "mtime": 1795760505.4268694,
-    "ast_hash": "3d525123f1c65f6a1c83582423bfccd2",
+    "mtime": 1796016349.0225382,
+    "ast_hash": "12dd9776a04046de358cabc684d08b8b",
     "semantic_hash": ""
   },
   "core_analysis/serializers.py": {
-    "mtime": 1782467974.7199776,
-    "ast_hash": "aed2ef763384d135195d2715069cb08b",
+    "mtime": 1796016349.076967,
+    "ast_hash": "4d4215a23c51fcdd52525b407c3d3aad",
     "semantic_hash": ""
   },
   "core_analysis/services/CCI.py": {
@@ -250,8 +250,8 @@
     "semantic_hash": "bb318371ce8811435f42f4a6ba8d64a7"
   },
   "core_analysis/tests.py": {
-    "mtime": 1795760629.983043,
-    "ast_hash": "4e00e76fbce516c8ad3fa4f9f9adfce2",
+    "mtime": 1796016446.0261016,
+    "ast_hash": "f7de1b07067fb0161dd665d2ab5a0ecd",
     "semantic_hash": ""
   },
   "core_analysis/udf_views.py": {
@@ -1270,8 +1270,8 @@
     "semantic_hash": ""
   },
   "scripts/register_sync_tasks.ps1": {
-    "mtime": 1787025677.1744597,
-    "ast_hash": "9e3b3db9f1904cd9b237a1633b2393dc",
+    "mtime": 1796022215.4800842,
+    "ast_hash": "3566d60ea8c18d00ee12fe894e08ba23",
     "semantic_hash": ""
   },
   "core_analysis/services/accumulation.py": {
@@ -2730,7 +2730,7 @@
     "semantic_hash": ""
   },
   "core_analysis/hydro_views.py": {
-    "mtime": 1795760672.104964,
+    "mtime": 1796023406.9273593,
     "ast_hash": "165f0cd029bea338eae2c5916e003340",
     "semantic_hash": ""
   },
@@ -2837,6 +2837,41 @@
   "staticfiles/core_analysis/js/sector-grading.9044fb203974.js": {
     "mtime": 1795760630.6753154,
     "ast_hash": "9044fb2039742ab079f7f5762b9eb5da",
+    "semantic_hash": ""
+  },
+  "core_analysis/management/commands/sync_lockins.py": {
+    "mtime": 1796015779.2444599,
+    "ast_hash": "b9131403afa77c41e8c1f7cec16c76b4",
+    "semantic_hash": ""
+  },
+  "core_analysis/migrations/0033_promoter_lockins.py": {
+    "mtime": 1796015794.5839858,
+    "ast_hash": "be10df8414246e264fbaad7955964937",
+    "semantic_hash": ""
+  },
+  "core_analysis/services/lockins.py": {
+    "mtime": 1796015779.2149267,
+    "ast_hash": "7de5bc8dbfb271db66b6e618766bb790",
+    "semantic_hash": ""
+  },
+  "core_analysis/management/commands/sync_company_details.py": {
+    "mtime": 1796016349.1373034,
+    "ast_hash": "91ee39ecbbbd32601a2721b56c09d85d",
+    "semantic_hash": ""
+  },
+  "core_analysis/migrations/0034_company_profile_details.py": {
+    "mtime": 1796016358.2533174,
+    "ast_hash": "84d041e574fc4b26e93e6732c3437f3c",
+    "semantic_hash": ""
+  },
+  "core_analysis/services/company_details.py": {
+    "mtime": 1796016349.1059997,
+    "ast_hash": "08fa831af9519e7c5424df1958680647",
+    "semantic_hash": ""
+  },
+  "core_analysis/migrations/0035_uppercase_index_names.py": {
+    "mtime": 1796023331.4432504,
+    "ast_hash": "2bb767809b188ef6966fa89f606448b9",
     "semantic_hash": ""
   }
 }

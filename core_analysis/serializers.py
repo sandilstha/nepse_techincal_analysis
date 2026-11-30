@@ -23,7 +23,7 @@ from core_analysis.models import (
 class CompanyProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanyProfile
-        fields = ["symbol", "security_name", "sector_name", "status"]
+        fields = ["symbol", "security_name", "sector_name", "status", "nepse_code", "is_trading", "listing_date"]
 
 
 class StockPriceAdjustmentSerializer(serializers.ModelSerializer):

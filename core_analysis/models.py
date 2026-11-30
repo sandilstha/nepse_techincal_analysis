@@ -39,6 +39,12 @@ class CompanyProfile(models.Model):
     security_name = models.CharField(max_length=255, help_text="Maps to company_name")
     sector_name = models.CharField(max_length=100, null=True, blank=True, help_text="Maps to sector")
     status = models.CharField(max_length=50, default="Active")
+    # Filled by sync_company_details (Hathway Stock companies page); NULL until synced.
+    nepse_code = models.IntegerField(null=True, blank=True, db_index=True,
+                                     help_text="NEPSE security id (official daily-price feed wins over the page)")
+    is_trading = models.BooleanField(null=True, blank=True, help_text="Currently trading on NEPSE (Yes/No)")
+    listing_date = models.DateField(null=True, blank=True, help_text="Listing date on NEPSE (AD)")
+    details_synced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'nepse_company_profiles'
@@ -1489,3 +1495,34 @@ class HydroRoyaltyYear(models.Model):
     class Meta:
         db_table = "doed_hydro_royalty_years"
         unique_together = ("plant", "fiscal_year")
+
+
+class PromoterLockIn(models.Model):
+    """Promoter / MF lock-in periods per listed company (one row per symbol).
+
+    Source: analytics.hathwaystock.com.np/companies/lock-ins/ (sync_lockins).
+    When a promoter lock-in ends, a large block of shares may become sellable,
+    so an expiry within ~90 days is a supply-overhang warning. BS dates are
+    kept as text exactly as published; NULL means "-" (none / not published).
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    listed_date = models.DateField(null=True, blank=True)
+    listed_date_bs = models.CharField(max_length=10, blank=True, default="")
+    ltp = models.FloatField(null=True, blank=True)
+    shares_outstanding = models.BigIntegerField(null=True, blank=True)
+    shares_floated = models.BigIntegerField(null=True, blank=True)
+    promoter_shares = models.BigIntegerField(null=True, blank=True)
+    promoter_lockin_till = models.DateField(null=True, blank=True, db_index=True)
+    promoter_lockin_till_bs = models.CharField(max_length=10, blank=True, default="")
+    locked_shares = models.BigIntegerField(null=True, blank=True)  # source "-1" = unknown -> NULL
+    mf_lockin_till = models.DateField(null=True, blank=True, db_index=True)
+    mf_lockin_till_bs = models.CharField(max_length=10, blank=True, default="")
+    source = models.CharField(max_length=40, default="hathwaystock")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "promoter_lockins"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} lock-in till {self.promoter_lockin_till or '-'}"
