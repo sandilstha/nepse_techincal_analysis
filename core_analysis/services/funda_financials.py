@@ -14,6 +14,7 @@ local fundamentals exist.
 """
 
 import logging
+import re
 
 import requests
 from django.core.cache import cache
@@ -154,15 +155,38 @@ _STMT_MAP = (
 )
 
 
+_FY_RE = re.compile(r"^\d{4}/\d{2}$")
+
+
 def _fybs_for(fy):
-    """The fiscal_year_bs FK id an existing row already uses for ``fy`` (or None)."""
+    """The fiscal_year_bs FK id for ``fy`` (or None if it can't be established).
+
+    Reused from an existing row when there is one. A brand-new year has none, and
+    insisting on one meant its first row could never be written, so 2026/27 was
+    skipped for every company. The ids run in sequence with the year (2010/11=84
+    ... 2025/26=99), so the next year is worked out from the newest stored one.
+    Only one or two years ahead is accepted: a garbage year from the source must
+    not mint an id.
+    """
     from core_analysis.models import FinancialStatement as FS
 
-    return (
+    existing = (
         FS.objects.filter(fiscal_year_ad=fy)
         .values_list("fiscal_year_bs", flat=True)
         .first()
     )
+    if existing is not None:
+        return existing
+
+    newest = (
+        FS.objects.order_by("-fiscal_year_ad")
+        .values_list("fiscal_year_ad", "fiscal_year_bs")
+        .first()
+    )
+    if not newest or not _FY_RE.match(fy or "") or not _FY_RE.match(newest[0] or ""):
+        return None
+    gap = int(fy[:4]) - int(newest[0][:4])
+    return newest[1] + gap if 1 <= gap <= 2 else None
 
 
 def _upsert_one_statement(sym, sector, fs_type, columns, entry):
@@ -347,6 +371,19 @@ def sector_symbols(sector):
     return symbols
 
 
+def _latest_saved_period(sym):
+    """Newest quarter stored for ``sym`` on any statement, e.g. '2026/27 Q1'."""
+    from django.db.models import Max
+
+    from core_analysis.models import FinancialStatement as FS
+
+    rows = FS.objects.filter(ticker=sym)
+    fy = rows.aggregate(m=Max("fiscal_year_ad"))["m"]
+    if not fy:
+        return ""
+    return f"{fy} Q{rows.filter(fiscal_year_ad=fy).aggregate(m=Max('quarter'))['m']}"
+
+
 def sync_symbol(symbol):
     """Pull ``symbol``'s latest published report and persist it in our DB.
 
@@ -421,9 +458,9 @@ def sync_symbol(symbol):
     fs_written, fs_note = _upsert_financial_statements(
         sym, snap.sector, statements, (data or {}).get("spec") or {}
     )
-    if snap.fs_written != fs_written:
-        snap.fs_written = fs_written
-        snap.save(update_fields=["fs_written"])
+    snap.fs_written = fs_written
+    snap.latest_period = _latest_saved_period(sym)
+    snap.save(update_fields=["fs_written", "latest_period"])
 
     # Refresh the read cache so the page reflects the sync immediately.
     cache.delete(f"funda:ks:v1:{sym}")

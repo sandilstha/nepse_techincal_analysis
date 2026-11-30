@@ -470,6 +470,152 @@ def _build_strategy(order, monthly_ret, opp_ret, month_timing, current_period):
     }
 
 
+# ── Next-months outlook (NEPSE) ──────────────────────────────────────────────
+# The seasonality matrix averages every year together. Whether NEPSE starts a
+# month above or below its 200-day average changes that month's history a lot
+# (e.g. November: median ≈ −1.9% when below vs ≈ +2.9% when above), so the
+# forward card splits each month's history by that regime and highlights the
+# half that matches today.
+_FWD_HORIZON = 3
+
+
+def _phase_of(pos):
+    return "early" if pos <= 0.35 else ("mid" if pos <= 0.65 else "late")
+
+
+def forward_outlook(daily, horizon=_FWD_HORIZON):
+    """Display-ready outlook for the current month and the next ``horizon-1``.
+
+    ``daily`` is a DataFrame of one index's sessions with columns
+    date / close / high / low. Pure (no DB) so it is unit-testable. For each
+    month: all-years and regime-matched median return, share of years up,
+    typical dip (month low vs the prior month-end close) and where in the month
+    the low usually printed; for the month in progress, the return and dip so
+    far. Returns None when there is not enough history for a 200-day average.
+    """
+    import pandas as pd
+
+    d = (daily.dropna(subset=["date", "close"]).sort_values("date")
+         .drop_duplicates("date").set_index("date"))
+    if len(d) < 260:
+        return None
+    close = d["close"].astype(float)
+    low = d["low"].astype(float).where(d["low"].notna(), close)
+    sma = close.rolling(200).mean()
+    per = close.index.to_period("M")
+    full = pd.period_range(per.min(), per.max(), freq="M")
+    me = close.groupby(per).last().reindex(full)          # month-end close
+    me_sma = sma.groupby(per).last().reindex(full)        # 200-day avg at month end
+    mlow = low.groupby(per).min().reindex(full)           # month's lowest low
+
+    # Where in the month the low printed (0 = first session, 1 = last); ties
+    # take the middle tied session so flat bars don't bias it to "early".
+    low_pos = {}
+    for p, g in low.groupby(per):
+        if len(g) < 3:
+            continue
+        hits = [i for i, v in enumerate(g.values) if v == g.min()]
+        low_pos[p] = hits[len(hits) // 2] / (len(g) - 1)
+
+    cur = full[-1]                                        # month in progress
+    last_close, last_sma = float(close.iloc[-1]), sma.iloc[-1]
+    if pd.isna(last_sma):
+        return None
+    below_now = last_close < float(last_sma)
+
+    def regime_below(p):
+        """Regime a month STARTED in: prior month-end close vs its 200-day avg."""
+        prev = p - 1
+        if prev not in me.index or pd.isna(me[prev]) or pd.isna(me_sma[prev]):
+            return None
+        return bool(me[prev] < me_sma[prev])
+
+    def _stats(periods):
+        rets = [(me[q] / me[q - 1] - 1) * 100 for q in periods]
+        dips = [(mlow[q] / me[q - 1] - 1) * 100 for q in periods]
+        phases = [_phase_of(low_pos[q]) for q in periods if q in low_pos]
+        if not rets:
+            return None
+        s = sorted(rets)
+        med = s[len(s) // 2] if len(s) % 2 else (s[len(s) // 2 - 1] + s[len(s) // 2]) / 2
+        sd = sorted(dips)
+        dip = sd[len(sd) // 2] if len(sd) % 2 else (sd[len(sd) // 2 - 1] + sd[len(sd) // 2]) / 2
+        counts = {k: phases.count(k) for k in ("early", "mid", "late")}
+        top = max(counts, key=counts.get) if phases else None
+        clear = bool(phases) and counts[top] / len(phases) >= 0.5
+        return {"n": len(rets), "median": med, "up": sum(r > 0 for r in rets) / len(rets) * 100,
+                "dip": dip, "timing": (f"usually {top}" if clear else "no clear pattern") if phases else "—",
+                "timing_counts": counts}
+
+    rows = []
+    for k in range(horizon):
+        p = cur + k
+        hist = [q for q in full if q.month == p.month and q != cur and q - 1 in me.index
+                and not pd.isna(me[q]) and not pd.isna(me[q - 1]) and not pd.isna(mlow[q])]
+        tagged = [(q, regime_below(q)) for q in hist]
+        # The month in progress uses the regime it actually started in; future
+        # months use today's regime (the best estimate of where they'll start).
+        reg = regime_below(p) if k == 0 else below_now
+        if reg is None:
+            reg = below_now
+        allst = _stats(hist)
+        match = _stats([q for q, b in tagged if b is reg])
+        other = _stats([q for q, b in tagged if b is not None and b is not reg])
+        if not allst:
+            continue
+        row = {
+            "month": calendar.month_name[p.month], "year": p.year,
+            "month_np": NEPALI_MONTHS.get(p.month, ""),
+            "label_en": f"{calendar.month_name[p.month]} {p.year}",
+            "label_np": f"{NEPALI_MONTHS.get(p.month, '')} {p.year}",
+            "in_progress": k == 0,
+            "regime": "Below 200-day" if reg else "Above 200-day",
+            "regime_below": reg,
+            "all_med_str": _fmt(allst["median"]), "all_med_color": _color(allst["median"]),
+            "all_up_str": f"{allst['up']:.0f}%", "all_n": allst["n"],
+        }
+        for tag, st in (("match", match), ("other", other)):
+            row[tag + "_ok"] = bool(st)
+            if st:
+                row.update({
+                    f"{tag}_med": round(st["median"], 2),
+                    f"{tag}_med_str": _fmt(st["median"]), f"{tag}_med_color": _color(st["median"]),
+                    f"{tag}_up_str": f"{st['up']:.0f}%", f"{tag}_n": st["n"],
+                })
+        if match:
+            row["dip_str"] = _fmt(match["dip"])
+            row["dip_level"] = f"{me[p - 1] * (1 + match['dip'] / 100):,.0f}" if k == 0 and not pd.isna(me[p - 1]) else ""
+            row["timing"] = match["timing"]
+        if k == 0 and not pd.isna(me[p - 1]):
+            mtd = (last_close / me[p - 1] - 1) * 100
+            dip_sofar = (mlow[p] / me[p - 1] - 1) * 100 if not pd.isna(mlow[p]) else None
+            row.update({"mtd_str": _fmt(mtd), "mtd_color": _color(mtd),
+                        "dip_sofar_str": _fmt(dip_sofar), "base_close": f"{me[p - 1]:,.2f}",
+                        # The month has already fallen as far as its typical
+                        # regime dip — historically the low is often in.
+                        "dip_reached": bool(match and dip_sofar is not None and dip_sofar <= match["dip"])})
+        rows.append(row)
+    if not rows:
+        return None
+
+    gap = (last_close / float(last_sma) - 1) * 100
+    if below_now:
+        m0 = rows[0]
+        warn = (f"NEPSE is below its 200-day average ({last_close:,.2f} vs {float(last_sma):,.2f}, {_fmt(gap)}). "
+                f"In this regime the coming months have historically been weaker than the all-years average"
+                + (f" — {m0['month']}: median {m0.get('match_med_str', '—')} (up in {m0.get('match_up_str', '—')} of years) "
+                   f"vs {m0['all_med_str']} overall" if m0.get("match_ok") else "")
+                + ". Treat seasonal strength as conditional until the index reclaims the 200-day average.")
+    else:
+        warn = (f"NEPSE is above its 200-day average ({last_close:,.2f} vs {float(last_sma):,.2f}, {_fmt(gap)}) — "
+                "the historically stronger regime for the months ahead.")
+    return {
+        "as_of": close.index[-1].strftime("%Y-%m-%d"),
+        "close": f"{last_close:,.2f}", "sma200": f"{float(last_sma):,.2f}", "gap_str": _fmt(gap),
+        "below": below_now, "warning": warn, "rows": rows,
+    }
+
+
 def _compute():
     import pandas as pd
 
@@ -726,10 +872,19 @@ def _compute():
     # monthly returns above, so it refreshes automatically with new history.
     strategy = _build_strategy(order, monthly_ret, opp_ret, month_timing, current_period)
 
+    # Next-months outlook for the NEPSE headline, split by trend regime.
+    try:
+        nep = df[df["index"] == _NEPSE_INDEX_KEY][["date", "close", "high", "low"]]
+        forward = forward_outlook(nep)
+    except Exception:  # pragma: no cover - the card is optional, never break the tab
+        logger.exception("seasonal forward outlook failed")
+        forward = None
+
     return {
         "ok": True,
         "coverage": coverage,
         "strategy": strategy,
+        "forward": forward,
         "indices_count": len(present),
         "rows_processed": rows_processed,
         "rows_processed_str": f"{rows_processed:,}",
@@ -739,6 +894,94 @@ def _compute():
         "matrix_rows": matrix_rows,
         "total_row": total_row,
     }
+
+
+# ── Raw month-end closing data (the inputs behind the seasonality matrix) ────
+# Flags that mark a month as suspect so the desk can spot and clean outliers
+# before they feed the seasonal averages.
+_EXTREME_MOVE = 25.0   # |monthly return| at/above this % is flagged "extreme move"
+_THIN_SESSIONS = 5     # fewer trading sessions than this is flagged "few sessions"
+
+
+def build_monthly_closes():
+    """Every index's month-end close history — one row per (index, month).
+
+    Uses the exact same cleaning as the seasonal engine (upper-cased names,
+    excluded broad gauges dropped, non-positive closes dropped), so the numbers
+    here are precisely what the "Monthly Seasonality by Index" matrix averages.
+    Each row carries the month's last session date, close, high, low, session
+    count, month-over-month return and any irregularity flags.
+
+    Returns {"ok": True, "indices": [...labels], "rows": [...]} or
+    {"ok": False, "reason": ...}.
+    """
+    import pandas as pd
+
+    from core_analysis.models import NepseMarketIndex
+
+    recs = NepseMarketIndex.objects.values_list(
+        "sector_name", "business_date", "close_index", "high_index", "low_index")
+    df = pd.DataFrame.from_records(list(recs), columns=["index", "date", "close", "high", "low"])
+    if df.empty:
+        return {"ok": False, "reason": "No index history available."}
+    for c in ("close", "high", "low"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df["index"] = df["index"].astype(str).str.strip().str.upper()
+    df = df.dropna(subset=["date", "close"])
+    df = df[(df["index"] != "") & (df["close"] > 0)]
+    df = df[~df["index"].isin(EXCLUDED_INDICES)]
+    if df.empty:
+        return {"ok": False, "reason": "No usable index closes."}
+
+    current_period = df["date"].max().to_period("M")
+    order = _ordered_indices(set(df["index"]))
+    grouped = dict(tuple(df.groupby("index")))
+
+    def _r(v):
+        return None if _is_missing(v) else round(float(v), 2)
+
+    out = []
+    for idx in order:
+        g = grouped[idx].sort_values("date")
+        by_period = g.groupby(g["date"].dt.to_period("M"))
+        agg = by_period.agg(
+            last_date=("date", "max"), close=("close", "last"),
+            high=("high", "max"), low=("low", "min"), sessions=("close", "size"),
+        )
+        prev_period, prev_close = None, None
+        for period, a in agg.iterrows():
+            ret = None
+            flags = []
+            if prev_period is not None:
+                if period == prev_period + 1 and prev_close:
+                    ret = (float(a["close"]) - prev_close) / prev_close * 100.0
+                else:
+                    flags.append("gap before (missing month)")
+            if ret is not None and abs(ret) >= _EXTREME_MOVE:
+                flags.append("extreme move")
+            if int(a["sessions"]) < _THIN_SESSIONS:
+                flags.append("few sessions")
+            if period == current_period:
+                flags.append("in-progress month")
+            out.append({
+                "index": _label(idx),
+                "year": period.year,
+                "month_no": period.month,
+                "month": calendar.month_name[period.month],
+                "month_np": NEPALI_MONTHS.get(period.month, ""),
+                "period": f"{period.year}-{period.month:02d}",
+                "last_date": f"{a['last_date']:%Y-%m-%d}",
+                "close": _r(a["close"]),
+                "high": _r(a["high"]),
+                "low": _r(a["low"]),
+                "sessions": int(a["sessions"]),
+                "return_pct": _r(ret),
+                "flags": "; ".join(flags),
+            })
+            prev_period, prev_close = period, float(a["close"])
+
+    return {"ok": True, "indices": [_label(i) for i in order], "rows": out}
 
 
 def build_seasonal_payload():
@@ -752,7 +995,7 @@ def build_seasonal_payload():
     )
     # v5: bump the version whenever the payload SHAPE changes so a deploy never
     # serves a stale-schema payload from a still-warm cache entry.
-    ck = f"seasonal_returns_v6_{latest}"
+    ck = f"seasonal_returns_v7_{latest}"
     cached = cache.get(ck)
     if cached is not None:
         return cached

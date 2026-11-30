@@ -58,6 +58,10 @@ FLOOR_COVERAGE_OK = 0.995
 # count — catches a sync that died halfway, which an "any rows?" test misses.
 PRICE_ROWS_OK = 0.90
 
+# Adjusted prices older than this (calendar days) relative to the synced
+# session mean the upstream adjustments feed has stopped, not a quiet day.
+ADJ_STALE_DAYS = 5
+
 
 class Command(BaseCommand):
     help = "Post-close price + floorsheet sync with verification; run from a scheduler."
@@ -92,9 +96,14 @@ class Command(BaseCommand):
     def _status(self, day):
         """What actually landed for ``day``, and whether it looks complete."""
         from core_analysis.models import (NepseDailyStockPrice as P,
-                                          NepseFloorsheet as F)
+                                          NepseFloorsheet as F,
+                                          NepseMarketIndex as I)
 
         price_rows = P.objects.filter(business_date=day).count()
+        # Indices ride along with the prices step, so a day whose prices came in
+        # from a stocks-only sync (e.g. the Workbench) would otherwise never get
+        # its indices — the price check alone calls it complete.
+        index_rows = I.objects.filter(business_date=day).count()
 
         prev = (P.objects.filter(business_date__lt=day)
                 .aggregate(m=Max("business_date"))["m"])
@@ -115,6 +124,7 @@ class Command(BaseCommand):
             "price_rows": price_rows, "prev_rows": prev_rows, "price_ok": price_ok,
             "expected": expected, "floor_rows": floor_rows,
             "coverage": coverage, "floor_ok": floor_ok,
+            "index_rows": index_rows, "index_ok": index_rows > 0,
         }
 
     # ── main ────────────────────────────────────────────────────────────────
@@ -129,6 +139,7 @@ class Command(BaseCommand):
 
         do_price = not o["floorsheet_only"]
         do_floor = not o["price_only"]
+        do_index = not o["floorsheet_only"]
 
         # Always look before fetching. If the day's data is already complete —
         # because a manual sync from the Workbench got there first, or an
@@ -140,12 +151,14 @@ class Command(BaseCommand):
             f"[{stamp}] check {day}: prices {s['price_rows']} rows "
             f"(prev day {s['prev_rows']}) -> {'OK' if s['price_ok'] else 'INCOMPLETE'} | "
             f"floorsheet {s['floor_rows']}/{s['expected']} "
-            f"({s['coverage'] * 100:.2f}%) -> {'OK' if s['floor_ok'] else 'INCOMPLETE'}"
+            f"({s['coverage'] * 100:.2f}%) -> {'OK' if s['floor_ok'] else 'INCOMPLETE'} | "
+            f"indices {s['index_rows']} rows -> {'OK' if s['index_ok'] else 'MISSING'}"
         )
         if not o["force"]:
             do_price = do_price and not s["price_ok"]
             do_floor = do_floor and not s["floor_ok"]
-        if not do_price and not do_floor:
+            do_index = do_index and not s["index_ok"]
+        if not do_price and not do_floor and not do_index:
             self.stdout.write(self.style.SUCCESS(
                 f"[{stamp}] {day}: already up to date — nothing to sync."))
             return
@@ -160,6 +173,15 @@ class Command(BaseCommand):
             if o["with_adjustments"]:
                 results.append(self._run("adjusted", "sync_and_calculate",
                                          source="adjustments", from_date=day))
+                self._warn_if_adjustments_stale(day)
+        elif do_index:
+            # Prices already complete; only the day's indices are missing.
+            results.append(self._run("indices", "sync_nepse_data",
+                                     source="indices", from_date=day))
+        if do_price or do_index:
+            # Whole-market cap totals: never scheduled before, so it sat stale
+            # from Jul to Oct 2026. One page covers the newest sessions.
+            results.append(self._run("market cap", "sync_market_cap", pages=1))
         if do_floor:
             results.append(self._run("floorsheet", "sync_floorsheet",
                                      from_date=day, to_date=day))
@@ -214,6 +236,22 @@ class Command(BaseCommand):
         except Exception as exc:   # pragma: no cover - upstream is best-effort
             self.stderr.write(self.style.ERROR(f"  {label} sync failed: {exc}"))
             return (label, False, str(exc)[:120])
+
+    def _warn_if_adjustments_stale(self, day):
+        """Say so when the adjusted-price feed has stopped moving.
+
+        The adjustments sync reports "complete, processed=0" both when there is
+        simply nothing new and when the upstream feed itself has frozen — the
+        latter went unnoticed from Jul to Oct 2026. Compare the newest stored
+        adjusted row with the session being synced instead.
+        """
+        from core_analysis.models import StockPriceAdjustment as A
+
+        latest = A.objects.aggregate(m=Max("business_date"))["m"]
+        if latest is None or (day - latest).days > ADJ_STALE_DAYS:
+            self.stdout.write(self.style.WARNING(
+                f"  adjusted prices STALE: newest row is {latest or 'none'} "
+                f"for session {day} — the upstream adjustments feed is not updating."))
 
     def _resync_revisions(self, day, window):
         """Re-pull the prior ``window`` sessions so exchange revisions land.
@@ -280,7 +318,7 @@ class Command(BaseCommand):
         import urllib.request
         from pathlib import Path
 
-        base = os.environ.get("WARM_BASE_URL", "http://192.168.1.31:8501").rstrip("/")
+        base = os.environ.get("WARM_BASE_URL", "http://127.0.0.1:8501").rstrip("/")
         try:
             req = urllib.request.Request(
                 base + "/floorsheet/api/accumulation/?range=1m",
@@ -339,7 +377,7 @@ class Command(BaseCommand):
         import time
         import urllib.request
 
-        base = os.environ.get("WARM_BASE_URL", "http://192.168.1.31:8501").rstrip("/")
+        base = os.environ.get("WARM_BASE_URL", "http://127.0.0.1:8501").rstrip("/")
 
         def _get(path, timeout=300):
             # Deliberately NOT requesting gzip: the point is to make the server

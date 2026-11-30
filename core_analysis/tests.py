@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import unittest
 from contextlib import ExitStack
@@ -1477,6 +1478,53 @@ class MarketInsightsHeadlineTests(unittest.TestCase):
         self.assertEqual(cfcl["ltp"], 620.0)      # EOD close, not the stale 641.8
         self.assertEqual(cfcl["pct"], -5.92)      # (620-659)/659, not the stale +1.87
 
+    def test_stale_live_feed_without_official_headline_falls_back_to_eod(self):
+        # Contributors still loading and no sub-index feed: there is no official
+        # date to compare against. A live feed older than the latest EOD session
+        # must still not be badged LIVE (regression: Jun 8 feed shown over Nov 26).
+        stale_live_rows = [{
+            "symbol": "CFCL", "securityName": "Central Finance",
+            "closePrice": 641.8, "previousDayClosePrice": 630.0, "openPrice": 630.0,
+            "highPrice": 645.0, "lowPrice": 628.0, "totalTradedQuantity": 1000,
+            "totalTradedValue": 641800.0, "totalTrades": 50, "marketCapitalization": 0.0,
+            "businessDate": "2026-06-08", "lastUpdatedTime": "2026-06-08 15:00:00",
+        }]
+        eod_rows = [{
+            "symbol": "CFCL", "security_name": "Central Finance",
+            "open_price": 689.0, "high_price": 689.0, "low_price": 616.0,
+            "close_price": 620.0, "previous_close": 659.0,
+            "total_traded_quantity": 2000, "total_traded_value": 1240000.0,
+            "total_trades": 80, "market_capitalization": 0.0,
+        }]
+        patches = [
+            patch.object(market_insights.cache, "get", return_value=None),
+            patch.object(market_insights.cache, "set"),
+            patch.object(market_insights, "fetch_live_rows", return_value=stale_live_rows),
+            patch.object(market_insights, "fetch_subindices", return_value=None),
+            patch.object(market_insights, "fetch_market_summary", return_value=None),
+            patch.object(market_insights, "_cached_contributors", return_value=None),
+            patch.object(market_insights, "_refresh_contributors_async"),
+            patch.object(market_insights, "fetch_top_gainers", return_value=None),
+            patch.object(market_insights, "fetch_top_losers", return_value=None),
+            patch.object(market_insights, "fetch_top_active", return_value=None),
+            patch.object(market_insights, "_sector_map", return_value={"CFCL": "Finance"}),
+            patch.object(market_insights, "_latest_stock_rows", return_value=(date(2026, 11, 26), eod_rows)),
+            patch.object(market_insights, "_nepse_history", return_value=[]),
+            patch.object(market_insights, "_after_market_close", return_value=False),
+        ]
+        with ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            payload = market_insights.build_payload(force=True)
+
+        self.assertFalse(payload["live"])
+        self.assertEqual(payload["source"], "eod")
+        self.assertEqual(payload["as_of"], "2026-11-26")
+        self.assertIsNone(payload["live_time"])
+        self.assertEqual(payload["breadth"]["declining"], 1)   # EOD 620 < 659
+        cfcl = next(t for t in payload["heatmap"] if t["symbol"] == "CFCL")
+        self.assertEqual(cfcl["ltp"], 620.0)
+
     def test_after_close_serves_eod_from_sql_and_skips_live_feeds(self):
         # After 3 PM NPT the dashboard must ignore the intraday live feeds and
         # build the payload from the settled end-of-day DB rows, while kicking
@@ -1775,6 +1823,180 @@ class BrokerFlowRadarTests(SimpleTestCase):
         self.assertEqual(rows[1]["stance"], "Accumulating")
 
 
+class FundaSyncNewFiscalYearTests(SimpleTestCase):
+    def _fybs(self, fy, existing=None, newest=("2025/26", 99)):
+        from core_analysis.models import FinancialStatement
+        from core_analysis.services.funda_financials import _fybs_for
+
+        with patch.object(FinancialStatement, "objects") as objects:
+            objects.filter.return_value.values_list.return_value.first.return_value = existing
+            objects.order_by.return_value.values_list.return_value.first.return_value = newest
+            return _fybs_for(fy)
+
+    def test_existing_year_reuses_its_id(self):
+        self.assertEqual(self._fybs("2024/25", existing=98), 98)
+
+    def test_first_row_of_a_new_year_gets_the_next_id(self):
+        self.assertEqual(self._fybs("2026/27"), 100)
+
+    def test_garbage_or_far_future_year_is_refused(self):
+        for fy in ("", "garbage", "2099/00", "2020/21"):
+            with self.subTest(fy=fy):
+                self.assertIsNone(self._fybs(fy))
+
+
+class FundaSectorPanelTests(TestCase):
+    def _companies(self):
+        from core_analysis.services import funda_financials
+
+        with patch.object(funda_financials, "sector_symbols", return_value=["AAA", "BBB", "CCC", "DDD"]):
+            response = self.client.get(reverse("stock360_funda_sector"), {"sector": "Hydro Power"})
+        return {c["symbol"]: c["synced"] for c in response.json()["companies"]}
+
+    def test_funds_filed_under_an_equity_sector_are_dropped(self):
+        from core_analysis.models import MutualFundNav
+        from core_analysis.services import funda_financials
+
+        MutualFundNav.objects.create(symbol="LSH12", nav_period="2026-10")
+        with patch.object(funda_financials, "sector_symbols", return_value=["ADBL", "LSH12", "NABIL"]):
+            response = self.client.get(reverse("stock360_funda_sector"), {"sector": "Commercial Banks"})
+        self.assertEqual([c["symbol"] for c in response.json()["companies"]], ["ADBL", "NABIL"])
+
+    def test_old_quarter_or_old_check_is_pending_not_synced(self):
+        from django.utils import timezone as dj_tz
+
+        from core_analysis.models import FundaFundamentalSnapshot as Snap
+
+        for sym, period, age_days in (("AAA", "2026/27 Q1", 2), ("BBB", "2025/26 Q4", 2),
+                                      ("CCC", "2025/26 Q4", 0)):
+            Snap.objects.create(symbol=sym, period="2025/26 Q4", latest_period=period)
+            Snap.objects.filter(symbol=sym).update(
+                synced_at=dj_tz.now() - timedelta(days=age_days))
+
+        self.assertEqual(self._companies(), {
+            "AAA": True,    # holds the newest quarter
+            "BBB": False,   # behind the market: a new report may be out
+            "CCC": True,    # behind, but checked today
+            "DDD": False,   # never synced
+        })
+
+
+class FloorSheetCsvExportTests(SimpleTestCase):
+    def test_floor_sheet_csv_streams_every_row_without_the_page_cap(self):
+        from core_analysis.services import nepse_reports as nr
+
+        rows = ({"sn": i, "date": "2026-10-30", "contract": str(i), "symbol": "NABIL",
+                 "buyer": "1", "seller": "2", "qty": 10, "rate": 1.0, "amount": 10.0,
+                 "time": "11:00:00"} for i in range(1, 70_001))
+        with patch.object(nr, "floor_sheet_export_rows", return_value=(date(2026, 10, 30), rows)):
+            response = self.client.get(
+                reverse("nepse_data_export", args=["floor-sheet"]),
+                {"format": "csv", "date": "2026-10-30"},
+            )
+            lines = b"".join(response.streaming_content).decode("utf-8-sig").splitlines()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("floor-sheet_2026-10-30.csv", response["Content-Disposition"])
+        self.assertEqual(len(lines), 70_001)  # header + every row, past the 60k page cap
+
+
+class MarketCloseSyncIndexTests(SimpleTestCase):
+    def test_complete_prices_with_missing_indices_syncs_only_indices(self):
+        from io import StringIO
+
+        from core_analysis.management.commands import market_close_sync as mcs
+
+        status = {
+            "price_rows": 354, "prev_rows": 351, "price_ok": True,
+            "expected": 100, "floor_rows": 100, "coverage": 1.0, "floor_ok": True,
+            "index_rows": 0, "index_ok": False,
+        }
+        wednesday = datetime(2026, 10, 14, 10, 0, tzinfo=timezone.utc)
+        cmd = mcs.Command(stdout=StringIO(), stderr=StringIO())
+        with (
+            patch.object(mcs.timezone, "now", return_value=wednesday),
+            patch.object(mcs.Command, "_status", return_value=status),
+            patch.object(mcs.Command, "_run", return_value=("x", True, None)) as run,
+            patch.object(mcs.Command, "_warm_caches"),
+            patch.object(mcs.Command, "_snapshot_ad_scores"),
+        ):
+            cmd.handle(date="2026-10-14", force=False, floorsheet_only=False,
+                       price_only=False, with_adjustments=True, revision_window=5,
+                       verify=False)
+
+        called = [c.args[1] for c in run.call_args_list]
+        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap"])
+        self.assertEqual(run.call_args_list[0].kwargs["source"], "indices")
+
+
+class MarketSummaryAndProfileTests(SimpleTestCase):
+    AGG = {
+        "dates": ["2026-06-19"],
+        "buy": {
+            "AAA": {1: [100, 1000.0], 2: [20, 300.0]},
+            "BBB": {1: [10, 200.0], 3: [50, 500.0]},
+        },
+        "sell": {
+            "AAA": {1: [30, 450.0], 2: [50, 800.0]},
+            "CCC": {2: [20, 700.0], 3: [10, 150.0]},
+        },
+        "sector": {"AAA": "Hydro Power", "BBB": "Commercial Banks", "CCC": "Hydro Power"},
+    }
+
+    def _patched(self):
+        from contextlib import ExitStack
+        stack = ExitStack()
+        stack.enter_context(patch.object(broker_analytics, "_window_aggregate", return_value=self.AGG))
+        stack.enter_context(patch.object(broker_analytics, "get_latest_trading_date", return_value="2026-06-19"))
+        stack.enter_context(patch.object(broker_analytics, "get_day_aggregate", return_value=self.AGG))
+        stack.enter_context(patch.object(broker_analytics, "broker_names", return_value={"1": "One", "2": "Two"}))
+        return stack
+
+    def test_market_summary_kpis_rankings_and_pairs(self):
+        with self._patched():
+            d = broker_analytics.market_summary()
+
+        k = d["kpis"]
+        # Market turnover = sum of buying only (each trade has one buyer).
+        self.assertEqual(k["market_turnover"], 2000.0)
+        self.assertEqual(k["active_brokers"], 3)
+        self.assertEqual(k["net_buying_brokers"], 2)   # brokers 1 (+750) and 3 (+350)
+        self.assertEqual(k["net_selling_brokers"], 1)  # broker 2 (-1200)
+        self.assertEqual(k["stocks_traded"], 3)
+        self.assertEqual([r["broker"] for r in d["top_net_buyers"]], [1, 3])
+        self.assertEqual(d["top_net_sellers"][0]["net_amount"], -1200.0)
+        self.assertEqual(d["top_turnover"][0]["broker"], 2)
+        acc = d["biggest_accumulations"][0]
+        self.assertEqual((acc["broker"], acc["symbol"], acc["net_amount"]), (1, "AAA", 550.0))
+        self.assertEqual(acc["avg_buy"], 10.0)
+        rel = d["biggest_releases"][0]
+        self.assertEqual((rel["broker"], rel["symbol"], rel["net_amount"]), (2, "CCC", -700.0))
+
+    def test_broker_profile_book(self):
+        with self._patched():
+            d = broker_analytics.broker_profile("2")
+
+        s = d["summary"]
+        self.assertEqual((s["buy_amount"], s["sell_amount"], s["net_amount"]), (300.0, 1500.0, -1200.0))
+        self.assertEqual((s["stocks_traded"], s["net_bought"], s["net_sold"]), (2, 0, 2))
+        self.assertEqual((s["rank"], s["rank_of"]), (1, 3))
+        self.assertEqual(d["latest_rank"]["rank"], 1)
+        self.assertEqual([r["symbol"] for r in d["top_release"]], ["CCC", "AAA"])
+        self.assertEqual(d["top_accumulation"], [])
+        self.assertEqual(d["sectors"], [{"sector": "Hydro Power", "net_amount": -1200.0, "turnover": 1800.0}])
+        self.assertEqual(d["top_release"][1]["avg_sell"], 16.0)
+
+    def test_profile_api_requires_exactly_one_broker(self):
+        for params in ({}, {"broker": "1,2"}, {"broker": "x"}):
+            with self.subTest(params=params):
+                response = self.client.get(reverse("broker_profile_api"), params)
+                self.assertEqual(response.status_code, 400)
+
+    def test_summary_api_rejects_unknown_range(self):
+        response = self.client.get(reverse("market_summary_api"), {"range": "yesterday"})
+        self.assertEqual(response.status_code, 400)
+
+
 class FloorsheetEndpointValidationTests(SimpleTestCase):
     def test_frontend_escapes_upstream_labels_before_html_rendering(self):
         from pathlib import Path
@@ -1907,6 +2129,27 @@ class FloorsheetSyncSecurityTests(SimpleTestCase):
         kwargs = floorsheet_model.call_args.kwargs
         self.assertEqual(kwargs["stock_symbol"], "NABIL")
         self.assertEqual(kwargs["quantity"], 1000)
+
+    def test_host_override_repoints_only_links_built_from_the_override_host(self):
+        from django.core.management.base import CommandError
+
+        from core_analysis.management.commands.sync_floorsheet import _fetch_page
+
+        def fetch(next_link):
+            response = Mock()
+            response.status_code = 200
+            response.url = "http://192.168.1.100:3000/api/floorsheet/?page=1"
+            response.headers = {}
+            response.json.return_value = {"results": [], "next": next_link}
+            session = Mock()
+            session.get.return_value = response
+            return _fetch_page(session, response.url, allowed_origin="http://192.168.1.100:3000")
+
+        with patch.dict(os.environ, {"NEPSE_API_HOST_HEADER": "localhost"}):
+            _payload, next_url = fetch("http://localhost/api/floorsheet/?page=2")
+            self.assertEqual(next_url, "http://192.168.1.100:3000/api/floorsheet/?page=2")
+            with self.assertRaisesRegex(CommandError, "cross-origin"):
+                fetch("https://attacker.example/steal-credentials")
 
     def test_pagination_refuses_cross_origin_next_url(self):
         from django.core.management.base import CommandError
@@ -2233,5 +2476,968 @@ class InstitutionalAnalysisTests(unittest.TestCase):
             self.assertTrue(row["status"])
 
 
+class MutualFundFlowsTests(TestCase):
+    """Month-over-month holding-change engine (services/mutual_fund_flows)."""
+
+    def _pf(self, symbol, period):
+        from core_analysis.models import MutualFundPortfolio
+        return MutualFundPortfolio.objects.create(symbol=symbol, period=period,
+                                                  equity_value=0)
+
+    def _hold(self, pf, script, kitta):
+        from core_analysis.models import MutualFundHolding
+        MutualFundHolding.objects.create(portfolio=pf, script=script,
+                                         kitta=Decimal(kitta))
+
+    def setUp(self):
+        # Three consecutive months + one far-earlier month to exercise the
+        # calendar-gap guard. F1 files all four; F2 files only the last two.
+        self.p_gap = "Ashadh 2081"       # 12 months before the run
+        self.p1 = "Baishakh 2083"        # month index 1
+        self.p2 = "Jestha 2083"          # 2
+        self.p3 = "Ashadh 2083"          # 3
+
+        # F1: X 100 -> 150 (add) -> absent (exit).  Y absent -> 200 (new) -> 200 (hold).
+        f1g = self._pf("F1", self.p_gap); self._hold(f1g, "X", 999)  # far month
+        f1a = self._pf("F1", self.p1); self._hold(f1a, "X", 100)
+        f1b = self._pf("F1", self.p2); self._hold(f1b, "X", 150); self._hold(f1b, "Y", 200)
+        f1c = self._pf("F1", self.p3); self._hold(f1c, "Y", 200)   # X absent -> exit
+
+        # F2: files only p2, p3.  X 50 -> 80 (add).  p1 for F2 is "did not file".
+        f2b = self._pf("F2", self.p2); self._hold(f2b, "X", 50)
+        f2c = self._pf("F2", self.p3); self._hold(f2c, "X", 80)
+
+    def test_trail_classifies_new_add_exit_and_guards_gap(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        tr = flows.fund_company_trail("F1", "X", 12)
+        self.assertTrue(tr["ok"])
+        by = {s["period"]: s for s in tr["steps"]}
+        # Far month has no adjacent predecessor -> no delta (gap guard).
+        self.assertIsNone(by[self.p_gap]["delta"])
+        # p1 sits right after a 12-month gap, so still no month-on-month delta.
+        self.assertIsNone(by[self.p1]["delta"])
+        self.assertEqual(by[self.p2]["action"], "add")
+        self.assertEqual(by[self.p2]["delta"], 50.0)
+        self.assertEqual(by[self.p3]["action"], "exit")     # filed, no longer holds
+        self.assertEqual(by[self.p3]["delta"], -150.0)
+
+    def test_not_filed_month_is_nodata_not_a_sale(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        tr = flows.fund_company_trail("F2", "X", 12)
+        by = {s["period"]: s for s in tr["steps"]}
+        # F2 never filed p1 -> the p2 step has no valid predecessor here either,
+        # so its first real move is p2->p3.
+        self.assertEqual(by[self.p1]["action"], "nodata")
+        self.assertIsNone(by[self.p1]["kitta"])             # unknown, not zero
+        self.assertEqual(by[self.p3]["action"], "add")
+        self.assertEqual(by[self.p3]["delta"], 30.0)
+
+    def test_company_flows_nets_across_funds(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        cf = flows.company_flows(12)
+        self.assertTrue(cf["ok"])
+        rows = {r["script"]: r for r in cf["rows"]}
+        # X net = F1(150-100)+(0-150) + F2(80-50) = -100 + 30 = -70
+        self.assertEqual(rows["X"]["net_kitta"], -70.0)
+        # Y net = F1(200-0)+(200-200) = +200
+        self.assertEqual(rows["Y"]["net_kitta"], 200.0)
+        # Ranked by net accumulation, so Y (accumulated) ranks above X (net sold).
+        self.assertLess([r["script"] for r in cf["rows"]].index("Y"),
+                        [r["script"] for r in cf["rows"]].index("X"))
+
+    def test_fund_activity_summarizes_latest_month(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        fa = flows.fund_activity("F1", 12)
+        self.assertTrue(fa["ok"])
+        # Latest transition p2->p3: X exited, Y held.
+        self.assertEqual(fa["summary"]["exited"], 1)
+        self.assertEqual(fa["summary"]["held"], 1)
+
+    def test_fund_activity_classifies_fund_schemes_not_equity(self):
+        """Closed-end schemes read as "Mutual Fund", whether the register
+        mislabels them (RSY2/SAEF2 under Commercial Banks) or does not carry
+        them at all (PRVU MFS by name only)."""
+        from core_analysis.models import CompanyProfile, MutualFundHolding
+        # Register: a fund mislabelled under an equity sector, and a real bank.
+        CompanyProfile.objects.create(symbol="SAEF2", sector_name="Commercial Banks",
+                                      security_name="Sanima Equity Fund-2")
+        CompanyProfile.objects.create(symbol="NABIL", sector_name="Commercial Banks",
+                                      security_name="Nabil Bank Limited")
+
+        def hold(pf, script, kitta, name):
+            MutualFundHolding.objects.create(portfolio=pf, script=script,
+                                             kitta=Decimal(kitta), company_name=name)
+        for period in (self.p2, self.p3):
+            pf = self._pf("F3", period)
+            hold(pf, "SAEF2", 500, "Sanima Equity Fund-2")            # register fix
+            hold(pf, "PRVU MFS", 500, "Prabhu Systematic Investment Scheme")  # name only
+            hold(pf, "NABIL", 500, "Nabil Bank Limited")             # stays a bank
+
+        from core_analysis.services import mutual_fund_flows as flows
+        fa = flows.fund_activity("F3", 12)
+        sec = {r["script"]: r["sector"] for r in fa["rows"]}
+        self.assertEqual(sec["SAEF2"], "Mutual Fund")
+        self.assertEqual(sec["PRVU MFS"], "Mutual Fund")
+        self.assertEqual(sec["NABIL"], "Commercial Banks")
+        self.assertNotIn("Uncategorised", fa["sectors"])
+
+
+class NepseDataExportTests(SimpleTestCase):
+    """The generic NEPSE Data export streams every row of the on-screen report
+    as CSV or Excel, reusing the same ``build()`` as the page."""
+
+    _BUILT = {
+        "rows": [
+            {"symbol": "ABC", "name": "Alpha, Beta & Co", "close": 123.4},
+            {"symbol": "XYZ", "name": "Zed", "close": 9.0},
+        ],
+        "meta": {},
+        "columns": [
+            {"key": "symbol", "label": "Symbol", "type": "str"},
+            {"key": "name", "label": "Company", "type": "str"},
+            {"key": "close", "label": "Close", "type": "num"},
+        ],
+        "title": "Today's Price",
+    }
+
+    def setUp(self):
+        self.rf = RequestFactory()
+
+    def _export(self, params, built=None):
+        from core_analysis import nepse_data_views as v
+        with patch.object(v.nr, "build", return_value=built or self._BUILT) as b:
+            req = self.rf.get("/nepse-data/export/todays-price/", params)
+            return v.nepse_data_export(req, "todays-price"), b
+
+    def test_csv_streams_header_and_rows_and_forces_all(self):
+        resp, build = self._export({"format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/csv", resp["Content-Type"])
+        self.assertIn("attachment; filename=", resp["Content-Disposition"])
+        self.assertTrue(resp["Content-Disposition"].endswith('.csv"'))
+        body = b"".join(resp.streaming_content).decode("utf-8-sig")
+        lines = body.splitlines()
+        self.assertEqual(lines[0], "Symbol,Company,Close")
+        # A comma inside a value is quoted, not split into a new column.
+        self.assertIn('"Alpha, Beta & Co"', body)
+        self.assertEqual(len(lines), 3)  # header + two rows
+        # Export is unpaged regardless of what the page requested.
+        self.assertEqual(build.call_args.args[1].get("page_size"), "all")
+
+    def test_xlsx_is_a_valid_workbook(self):
+        import io
+        from openpyxl import load_workbook
+        resp, _ = self._export({"format": "xlsx"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("spreadsheetml", resp["Content-Type"])
+        self.assertTrue(resp["Content-Disposition"].endswith('.xlsx"'))
+        ws = load_workbook(io.BytesIO(resp.content)).active
+        self.assertEqual(ws.max_row, 3)
+        self.assertEqual([ws.cell(1, c).value for c in (1, 2, 3)],
+                         ["Symbol", "Company", "Close"])
+
+    def test_unknown_format_falls_back_to_csv(self):
+        resp, _ = self._export({"format": "pdf"})
+        self.assertIn("text/csv", resp["Content-Type"])
+
+    def test_blocked_window_returns_400_with_reason(self):
+        blocked = dict(self._BUILT, rows=[],
+                       meta={"blocked": True, "warning": "Too many rows."})
+        resp, _ = self._export({"format": "csv"}, built=blocked)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn(b"Too many rows", resp.content)
+
+    def test_unknown_slug_404s(self):
+        from django.http import Http404
+        from core_analysis import nepse_data_views as v
+        with self.assertRaises(Http404):
+            v.nepse_data_export(self.rf.get("/x/"), "no-such-report")
+
+
+class SeasonalExportTests(SimpleTestCase):
+    """Month-to-month seasonal export: both month languages, both metrics,
+    numeric cells, and a graceful error when the engine has no data."""
+
+    _PAYLOAD = {
+        "ok": True,
+        "columns": [
+            {"key": "NEPSE INDEX", "label": "NEPSE Index"},
+            {"key": "BANKING SUBINDEX", "label": "Banking Subindex"},
+        ],
+        "matrix_rows": [
+            {"month": "July", "month_np": "Shrawan",
+             "cells": [{"ret_text": "+5.60%", "opp_text": "+8.38%"},
+                       {"ret_text": "-1.00%", "opp_text": "+2.00%"}],
+             "row_avg": {"ret_text": "+2.30%", "opp_text": "+5.19%"}},
+            {"month": "August", "month_np": "Bhadra",
+             "cells": [{"ret_text": "-2.17%", "opp_text": "-0.38%"},
+                       {"ret_text": "", "opp_text": ""}],
+             "row_avg": {"ret_text": "-1.00%", "opp_text": "+0.50%"}},
+        ],
+        "total_row": {"label": "Average",
+                      "cells": [{"ret_text": "+1.00%", "opp_text": "+4.00%"},
+                                {"ret_text": "-1.50%", "opp_text": "+1.00%"}],
+                      "grand": {"ret_text": "+0.65%", "opp_text": "+2.08%"}},
+    }
+
+    def setUp(self):
+        self.rf = RequestFactory()
+
+    _CLOSES = {
+        "ok": True,
+        "indices": ["NEPSE Index", "Banking Subindex"],
+        "rows": [
+            {"index": "NEPSE Index", "year": 2025, "month_no": 6, "month": "June",
+             "month_np": "Ashadh", "period": "2025-06", "last_date": "2025-06-30",
+             "close": 2600.0, "high": 2650.0, "low": 2500.0, "sessions": 20,
+             "return_pct": None, "flags": ""},
+            {"index": "NEPSE Index", "year": 2025, "month_no": 7, "month": "July",
+             "month_np": "Shrawan", "period": "2025-07", "last_date": "2025-07-31",
+             "close": 2860.0, "high": 2900.0, "low": 2590.0, "sessions": 22,
+             "return_pct": 10.0, "flags": ""},
+            {"index": "Banking Subindex", "year": 2025, "month_no": 7, "month": "July",
+             "month_np": "Shrawan", "period": "2025-07", "last_date": "2025-07-31",
+             "close": 1400.0, "high": 1420.0, "low": 1300.0, "sessions": 3,
+             "return_pct": None, "flags": "few sessions"},
+        ],
+    }
+
+    def _export(self, params, payload=None, closes=None):
+        from core_analysis import seasonal_views as v
+        with patch.object(v, "build_seasonal_payload", return_value=payload or self._PAYLOAD), \
+                patch.object(v, "build_monthly_closes", return_value=closes or self._CLOSES):
+            return v.seasonal_export(self.rf.get("/seasonal/export/", params))
+
+    def test_closes_csv_long_format_with_flags(self):
+        resp = self._export({"format": "csv", "dataset": "closes"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("seasonal_monthly_closes_", resp["Content-Disposition"])
+        lines = b"".join(resp.streaming_content).decode("utf-8-sig").splitlines()
+        self.assertTrue(lines[0].startswith("Index,Year,Month No,English Month,Nepali Month"))
+        self.assertEqual(len(lines), 4)
+        self.assertIn("NEPSE Index,2025,7,July,Shrawan,2025-07,2025-07-31,2860.0", lines[2])
+        self.assertTrue(lines[3].endswith(",few sessions"))
+
+    def test_closes_index_filter(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": "banking subindex"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("seasonal_monthly_closes_banking_subindex_", resp["Content-Disposition"])
+        lines = b"".join(resp.streaming_content).decode("utf-8-sig").splitlines()
+        self.assertEqual(len(lines), 2)  # header + the single Banking row
+        self.assertTrue(lines[1].startswith("Banking Subindex,2025,7,"))
+
+    def test_closes_index_filter_xlsx_matrix_has_only_picked(self):
+        import io
+        from openpyxl import load_workbook
+        resp = self._export({"format": "xlsx", "dataset": "closes", "index": "NEPSE Index"})
+        wb = load_workbook(io.BytesIO(resp.content))
+        self.assertEqual(wb.sheetnames, ["Monthly Closes", "Close Matrix"])
+        self.assertEqual([c.value for c in wb["Close Matrix"][1]],
+                         ["Period", "English Month", "Nepali Month", "NEPSE Index"])
+        self.assertEqual(wb["Monthly Closes"].max_row, 3)
+
+    def test_closes_unknown_index_is_400(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": "Nope"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_closes_all_means_no_filter(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": ""})
+        self.assertEqual(len(b"".join(resp.streaming_content).splitlines()), 4)
+
+    def test_matrix_xlsx_carries_closes_sheets(self):
+        import io
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(self._export({"format": "xlsx"}).content))
+        self.assertEqual(wb.sheetnames, ["Seasonal Return", "Monthly Closes", "Close Matrix"])
+        cm = wb["Close Matrix"]
+        self.assertEqual([c.value for c in cm[1]],
+                         ["Period", "English Month", "Nepali Month", "NEPSE Index", "Banking Subindex"])
+        self.assertEqual(cm.max_row, 3)  # header + 2025-06 + 2025-07
+        self.assertIsNone(cm.cell(2, 5).value)  # Banking had no June close
+        self.assertEqual(cm.cell(3, 4).value, 2860.0)
+
+    def test_csv_has_both_month_languages_and_numeric_cells(self):
+        resp = self._export({"format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        body = b"".join(resp.streaming_content).decode("utf-8-sig")
+        lines = body.splitlines()
+        self.assertEqual(
+            lines[0],
+            "Nepali Month,English Month,"
+            "NEPSE Index - Return %,NEPSE Index - Opportunity %,"
+            "Banking Subindex - Return %,Banking Subindex - Opportunity %,"
+            "All Indices - Return %,All Indices - Opportunity %",
+        )
+        # Nepali + English both present on the row; % stripped to a number.
+        self.assertTrue(lines[1].startswith("Shrawan,July,5.6,8.38,"))
+        # A missing cell stays blank, not "nan" / "-".
+        self.assertIn("Bhadra,August,-2.17,-0.38,,,", lines[2])
+        self.assertTrue(lines[-1].startswith(",Average,"))
+        self.assertEqual(len(lines), 4)  # header + 2 months + average
+
+    def test_xlsx_dimensions_and_numeric_type(self):
+        import io
+        from openpyxl import load_workbook
+        resp = self._export({"format": "xlsx"})
+        self.assertEqual(resp.status_code, 200)
+        ws = load_workbook(io.BytesIO(resp.content)).active
+        self.assertEqual(ws.title, "Seasonal Return")
+        self.assertEqual((ws.max_row, ws.max_column), (4, 8))
+        self.assertEqual(ws.cell(2, 1).value, "Shrawan")
+        self.assertEqual(ws.cell(2, 2).value, "July")
+        self.assertIsInstance(ws.cell(2, 3).value, float)
+
+    def test_no_data_returns_400(self):
+        resp = self._export({"format": "csv"}, payload={"ok": False, "reason": "no data"})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn(b"no data", resp.content)
+
+
+class IndexPickerDedupeTests(TestCase):
+    """The Datewise Indices picker lists each index once, not once per session.
+
+    Regression: NepseMarketIndex.Meta.ordering is ("-business_date",
+    "sector_name"); a ``values_list("sector_name").distinct()`` that is
+    materialised folds those ordering columns into SELECT DISTINCT, so
+    business_date made every (name, date) pair distinct and the picker showed
+    one "Banking SubIndex" per trading day instead of one in total.
+    """
+
+    def _row(self, d, name, api_id):
+        from core_analysis.models import NepseMarketIndex
+        z = Decimal("0")
+        return NepseMarketIndex(
+            api_id=api_id, business_date=d, sector_name=name,
+            open_index=z, high_index=z, low_index=z, close_index=z,
+            absolute_change=z, percentage_change=z, turnover_values=z,
+            turnover_volume=0, total_transaction=0,
+            number_52_weeks_high=z, number_52_weeks_low=z,
+            created_at=datetime(2026, 9, 30, tzinfo=timezone.utc),
+        )
+
+    def test_names_are_deduped_across_sessions(self):
+        from django.core.cache import cache
+        from core_analysis.models import NepseMarketIndex
+        from core_analysis.services import nepse_reports as nr
+        d1, d2 = date(2026, 9, 29), date(2026, 9, 30)
+        NepseMarketIndex.objects.bulk_create([
+            self._row(d1, "NEPSE Index", 1), self._row(d2, "NEPSE Index", 2),
+            self._row(d1, "Banking SubIndex", 3), self._row(d2, "Banking SubIndex", 4),
+        ])
+        cache.delete("ndr:indexnames")
+        try:
+            # Two sessions, two indices -> two names, not four.
+            self.assertEqual(nr.index_names(), ["Banking SubIndex", "NEPSE Index"])
+        finally:
+            cache.delete("ndr:indexnames")
+
+
+class InventoryDataStatusTests(TestCase):
+    """The freshness strip at the top of the Raw Inventory Manager."""
+
+    def _fake_max(self, dates):
+        def _max(model, field="business_date", **flt):
+            return dates.get(model.__name__)
+        return _max
+
+    def test_feeds_are_graded_against_the_newest_price_day(self):
+        from core_analysis.services import data_status as ds
+        price = date(2026, 11, 1)
+        dates = {
+            "NepseDailyStockPrice": price,
+            "NepseMarketIndex": price,                      # ok
+            "NepseFloorsheet": price - timedelta(days=1),   # warn
+            "NepseMarketCapDaily": price - timedelta(days=9),  # stale
+            "StockPriceAdjustment": None,                   # none
+            "MarketDepthSnapshot": price,
+            "MutualFundNav": price,
+            "FundaFundamentalSnapshot": "2026/27 Q1",
+        }
+        with patch.object(ds, "_max", self._fake_max(dates)):
+            out = ds.build(today=date(2026, 11, 2))
+        by = {r["label"]: r for r in out["rows"]}
+        self.assertEqual(by["Prices"]["state"], "ok")
+        self.assertEqual(by["Indices"]["state"], "ok")
+        self.assertEqual(by["Floorsheet"]["state"], "warn")
+        self.assertEqual(by["Floorsheet"]["note"], "1 day behind")
+        self.assertEqual(by["Market cap"]["state"], "stale")
+        self.assertEqual(by["Adjusted prices"]["state"], "none")
+        self.assertEqual(by["Fundamentals"]["note"], "2026/27 Q1 — 0/0 companies")
+        self.assertEqual(by["Fund NAV"]["state"], "ok")       # weekly feed, 1 day old
+        self.assertEqual(out["worst"], "stale")
+
+    def test_prices_older_than_the_holiday_window_are_stale(self):
+        from core_analysis.services import data_status as ds
+        dates = {"NepseDailyStockPrice": date(2026, 7, 10)}
+        with patch.object(ds, "_max", self._fake_max(dates)):
+            out = ds.build(today=date(2026, 11, 2))
+        self.assertEqual(out["rows"][0]["state"], "stale")
+        self.assertIn("days behind", out["rows"][0]["note"])
+
+
+class InventoryTabRearrangeTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(
+            username="inv-admin", password="StrongPass123!", is_staff=True)
+        self.client.force_login(self.staff)
+        # The insurer dropdown reads the unmanaged FinancialStatement table,
+        # which the test DB does not have.
+        p = patch("core_analysis.services.life_indicators.tickers_by_sector", return_value={})
+        p.start(); self.addCleanup(p.stop)
+
+    def test_manual_stock_row_create_is_refused(self):
+        from core_analysis.models import CompanyProfile, StockPriceAdjustment
+        response = self.client.post(reverse("crud_operations"), {
+            "action": "create", "company": "TYPO", "business_date": "2026-11-01",
+            "external_id": "1", "security_id": "1", "close_price_adj": "100",
+        })
+        self.assertRedirects(response, reverse("crud_dashboard"), fetch_redirect_response=False)
+        self.assertFalse(CompanyProfile.objects.filter(symbol="TYPO").exists())
+        self.assertEqual(StockPriceAdjustment.objects.count(), 0)
+
+    def test_inventory_tab_renders_status_strip_and_grouped_cards(self):
+        response = self.client.get(reverse("crud_dashboard"), {"active_tab": "inventory"})
+        html = response.content.decode()
+        self.assertIn('id="invStatusHead"', html)
+        self.assertIn('id="invFromDate"', html)
+        self.assertIn(reverse("trigger_market_cap_sync"), html)
+        self.assertIn(reverse("trigger_market_depth_sync"), html)
+        self.assertNotIn("Add New Stock Record", html)
+        # Rare things open collapsed.
+        self.assertIn('<details class="inv-details" id="lifeIndicators">', html)
+        self.assertIn('id="invRecentRows"', html)
+
+    def test_market_cap_button_reports_feed_failure(self):
+        from django.core.management.base import CommandError
+        with patch("core_analysis.views.call_command", side_effect=CommandError("feed down")):
+            response = self.client.post(reverse("trigger_market_cap_sync"), follow=True)
+        msgs = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("Market cap sync failed" in m for m in msgs), msgs)
+
+    def test_market_depth_button_caps_the_range(self):
+        with patch("core_analysis.views.call_command") as cc:
+            response = self.client.post(reverse("trigger_market_depth_sync"),
+                                        {"from_date": "2026-01-01", "to_date": "2026-03-01"}, follow=True)
+        cc.assert_not_called()
+        msgs = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("limited to 31 days" in m for m in msgs), msgs)
+
+    def test_sync_buttons_are_staff_only(self):
+        self.client.logout()
+        for name in ("trigger_market_cap_sync", "trigger_market_depth_sync"):
+            response = self.client.post(reverse(name))
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("login", response["Location"])
+
+
+class SectorGradingScoringTests(SimpleTestCase):
+    """Port of the Excel grading workbooks: rank scores, grades, bands, signals."""
+
+    def test_rank_scores_match_excel_rank_avg(self):
+        from core_analysis.services.sector_grading import _rank_scores
+        # Higher better: smallest -> 0, largest -> 100, tie shares the average rank.
+        self.assertEqual(_rank_scores([1, 2, 2, 4], "Higher"), [0.0, 50.0, 50.0, 100.0])
+        # Lower better reverses it; a missing value scores a neutral 50.
+        self.assertEqual(_rank_scores([1, None, 3], "Lower"), [100.0, 50.0, 0.0])
+        # Fewer than two values cannot be ranked -> all neutral.
+        self.assertEqual(_rank_scores([5, None], "Higher"), [50.0, 50.0])
+
+    def test_grade_bands_and_signals(self):
+        from core_analysis.services.sector_grading import _grade, _signal
+        self.assertEqual([_grade(x) for x in (1.9, 2.0, 2.4, 3.0, 3.2, 3.9, 4.6)],
+                         ["A+", "A+", "A", "B", "C", "D", "E"])
+        self.assertEqual(_signal(2.0, 2.0), "Quality + Fair price")
+        self.assertEqual(_signal(2.0, 4.0), "Quality but expensive")
+        self.assertEqual(_signal(2.8, 2.0), "Value pick")
+        self.assertEqual(_signal(3.5, 2.0), "Cheap but weak")
+        self.assertEqual(_signal(2.9, 3.5), "Average, pricey")
+        self.assertEqual(_signal(3.6, 3.6), "Weak - avoid")
+
+    def test_score_companies_best_first_with_size_bands(self):
+        from core_analysis.services import sector_grading as sg
+        cfg = {"F": (("eps", 1),), "V": (("pe", 1),)}
+        comps = [
+            {"ticker": "AAA", "metrics": {"eps": 30, "pe": 10, "market_cap": 300}},
+            {"ticker": "BBB", "metrics": {"eps": 20, "pe": 20, "market_cap": 200}},
+            {"ticker": "CCC", "metrics": {"eps": 10, "pe": 30, "market_cap": 100}},
+        ]
+        out = sg.score_companies(comps, cfg)
+        self.assertEqual([c["ticker"] for c in out], ["AAA", "BBB", "CCC"])
+        self.assertEqual((out[0]["f_grade"], out[0]["v_grade"], out[0]["final"]), (1.0, 1.0, 1.0))
+        self.assertEqual(out[0]["grade"], "A+")
+        self.assertEqual(out[2]["final"], 5.0)
+        self.assertEqual(out[2]["grade"], "E")
+        self.assertEqual([c["size"] for c in out], ["Large", "Mid", "Small"])
+        self.assertEqual([c["rank"] for c in out], [1, 2, 3])
+
+
+class SectorGradingInputsTests(SimpleTestCase):
+    """Statement line items -> workbook Data-sheet metrics."""
+
+    def test_bank_layout_matches_workbook_formulas(self):
+        from core_analysis.services.sector_grading import company_inputs
+        items = {  # EBL 2026/27 Q1 (Rs '000)
+            "cb_bs_310_paid_up_capital": 14407445.0,
+            "cb_bs_320_reserves_and_surpluses": 20604006.0,
+            "cb_bs_320_3_reserves": 16494683.0,
+            "cb_is_450_profit_loss_for_the_period": 1252719.0,
+            "cb_is_470_distributable_profit": 721537.0,
+        }
+        m, inp = company_inputs(items, {}, 1, 712.0, 15.0, 0.0049, "bfi")
+        self.assertAlmostEqual(m["eps"], 34.7798, places=3)
+        self.assertAlmostEqual(inp["bv"], 243.0096, places=3)
+        self.assertAlmostEqual(m["pe"], 712 / m["eps"])
+        self.assertAlmostEqual(m["reserve_paidup"], 20604006 / 14407445)
+        self.assertAlmostEqual(m["div_yield"], 15 / 712 * 100)
+        self.assertEqual(m["distributable"], 721537.0)
+        self.assertEqual(m["npl"], 0.0049)
+
+    def test_no_total_equity_line_sums_components_and_sentinels(self):
+        from core_analysis.services.sector_grading import SENTINEL, company_inputs
+        items = {  # Non-life layout without a total-equity line, loss-making
+            "nli_bs_210_share_capital": 1000.0,
+            "nli_bs_220_special_reserves": 300.0,
+            "nli_bs_221_catastrophe_reserves": 50.0,
+            "nli_bs_230_retained_earnings": -100.0,
+            "nli_bs_240_other_equity": 20.0,
+            "nli_bs_360_total_equity_and_liabilities": 99999.0,
+            "nli_is_401_2_net_earned_premiums": 400.0,
+            "nli_is_421_net_benefits_and_claims_paid": 100.0,
+            "nli_is_452_net_profit": -10.0,
+        }
+        prior = {"nli_is_401_2_net_earned_premiums": 320.0}
+        m, inp = company_inputs(items, prior, 2, 500.0, None, None, "general")
+        self.assertEqual(inp["equity"], 1270.0)       # never the equity+liabilities total
+        self.assertAlmostEqual(m["reserve_paidup"], 0.27)
+        self.assertEqual(m["net_profit"], -20.0)      # annualised: -10 x 4 / 2
+        self.assertEqual(m["pe"], SENTINEL)           # EPS <= 0 -> ranked worst
+        self.assertAlmostEqual(m["claims_ratio"], 0.25)
+        self.assertAlmostEqual(m["premium_growth"], 0.25)
+        self.assertEqual(m["dps"], 0.0)
+        self.assertIsNone(m["debt_equity"])           # no borrowings line -> neutral
+
+    def test_missing_core_inputs_are_reported(self):
+        from core_analysis.services.sector_grading import company_inputs
+        m, why = company_inputs({"hp_is_490_net_profit": 5.0}, {}, 1, 100.0, None, None, "general")
+        self.assertIsNone(m)
+        self.assertIn("paid-up", why)
+
+
+class SectorGradingApiTests(SimpleTestCase):
+    _PAYLOAD = {
+        "ok": True, "sector": "Commercial Banks", "kind": "bfi", "periods": ["2026/27 Q1"],
+        "weights": [{"key": "eps", "label": "EPS", "group": "F", "weight": 20, "better": "Higher", "fmt": "num"}],
+        "rows": [{"rank": 1, "ticker": "EBL", "name": "Everest Bank", "size": "Large", "period": "2026/27 Q1",
+                  "f_grade": 1.29, "v_grade": 3.93, "final": 2.08, "grade": "A", "signal": "Quality but expensive",
+                  "price": 712.0, "metrics": {"eps": 34.78}, "scores": {"eps": 94.4}}],
+        "excluded": [],
+    }
+
+    def _get(self, params, payload=None):
+        from core_analysis import grading_views as v
+        with patch.object(v.sg, "available_sectors", return_value=["Commercial Banks", "Finance"]),                 patch.object(v.sg, "build_sector_grading", return_value=payload or self._PAYLOAD):
+            return v.sector_grading_api(RequestFactory().get("/fundamentals/grading/", params))
+
+    def test_json_defaults_to_commercial_banks(self):
+        resp = self._get({"sector": "Nope"})
+        d = json.loads(resp.content)
+        self.assertEqual(d["sector"], "Commercial Banks")
+        self.assertEqual(d["sectors"], ["Commercial Banks", "Finance"])
+
+    def test_csv_download(self):
+        resp = self._get({"sector": "Commercial Banks", "format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("grading_commercial_banks_", resp["Content-Disposition"])
+        lines = resp.content.decode("utf-8-sig").splitlines()
+        self.assertTrue(lines[0].startswith("Rank,Ticker,Company,Size,Period"))
+        self.assertTrue(lines[1].startswith("1,EBL,Everest Bank,Large,2026/27 Q1"))
+        self.assertTrue(lines[1].endswith(",34.78,94.4"))
+
+    def test_csv_error_is_400(self):
+        resp = self._get({"format": "csv"}, payload={"ok": False, "error": "No data"})
+        self.assertEqual(resp.status_code, 400)
+
+
+class SeasonalForwardOutlookTests(SimpleTestCase):
+    """Next-3-months card: regime split, month in progress, warning text."""
+
+    def _series(self, end_up):
+        # ~4 years of weekday sessions; the last stretch either rallies
+        # (ends above its 200-day average) or slides (ends below it).
+        days = pd.bdate_range("2022-11-01", "2026-11-20")
+        n = len(days)
+        base = 1000 + 50 * np.sin(np.arange(n) / 40.0)
+        tail = np.linspace(0, 200 if end_up else -200, 120)
+        base[-120:] = base[-120] + tail
+        return pd.DataFrame({"date": days, "close": base, "high": base + 3, "low": base - 3})
+
+    def test_needs_enough_history(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        short = self._series(True).tail(200)
+        self.assertIsNone(forward_outlook(short))
+
+    def test_three_months_with_in_progress_first(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        out = forward_outlook(self._series(False))
+        self.assertTrue(out["below"])
+        self.assertEqual([r["month"] for r in out["rows"]], ["November", "December", "January"])
+        self.assertTrue(out["rows"][0]["in_progress"])
+        self.assertFalse(out["rows"][1]["in_progress"])
+        self.assertIn("mtd_str", out["rows"][0])
+        self.assertNotIn("mtd_str", out["rows"][1])
+        # Regime split never loses years: matched + other <= all.
+        r = out["rows"][1]
+        self.assertLessEqual(r.get("match_n", 0) + r.get("other_n", 0), r["all_n"])
+        self.assertIn("below its 200-day average", out["warning"])
+
+    def test_above_regime_message(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        out = forward_outlook(self._series(True))
+        self.assertFalse(out["below"])
+        self.assertEqual(out["rows"][1]["regime"], "Above 200-day")
+        self.assertIn("above its 200-day average", out["warning"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── Hydropower desk (DoED royalty register) ────────────────────────────────
+
+_DOED_PLANT_HTML = """<table><tr><th>S.N</th><th>License No.</th><th>Name</th><th>Address</th><th>River</th>
+<th>Capacity (KW)</th><th>Issue Date</th><th>COD</th><th>Validity</th><th></th></tr>
+<tr><td>1</td><td>6</td><td><a href="/rmsdoed/Core/Home/PlantCreate/1">Chilime Plant </a>
+<br /> &nbsp;<label class="label label-info"> <a href="/rmsdoed/Core/Home/CompanyCreate/1"> Chilime Hydropower Company Ltd. </a></label> </td>
+<td> <small>  Shyafrubesi  <br /> Province 1</small> </td><td>Chilime</td>
+<td align="center"> &nbsp; <span class="label label-warning">  22100 </span> </td><td>2054/04/26</td>
+<td>2060/05/07<br />&nbsp;<span class="label label-info">  23 years, 3 months, 3 days</span></td><td>2104/11/30</td><td></td></tr>
+</table>"""
+
+_DOED_ENERGY_HTML = """<select name="FiscalId"><option value="0">Choose Fiscal Year</option>
+<option value="20">083/84</option><option value="19">082/83</option></select>
+<table><tr><td></td><td>Previous Due</td><td>0.00</td><td></td></tr>
+<tr><th>S.N</th><th>Year Month</th><th>Metered Energy</th><th>Additional Energy</th><th>Internal Consumption</th>
+<th>Transmission Loss</th><th>Total Energy Generation</th><th>Backfeed Energy From NEA</th><th>Backfeed Amount</th>
+<th>Seasional Rate</th><th>Billed Amount to NEA</th><th>Amount paid by NEA Rs.</th><th>Late COD &amp; Other Fine Rs.</th>
+<th>Short Supply</th><th>Royalty Chargeable Rs.</th><th>Royalty Amount.</th><th>Remarks</th><th></th></tr>
+<tr><td>1</td><td>2082/3</td><td>12052240.00</td><td></td><td></td><td></td><td>12052240.00</td><td>11280.00</td>
+<td>121,824.00</td><td>8.17</td><td></td><td>98,344,976.80</td><td></td><td></td><td>98,466,800.80</td><td>9,846,680.08</td><td></td><td></td></tr>
+<tr><td>2</td><td>2082/12</td><td>8761000.00</td><td>1466770.00</td><td></td><td></td><td>10227770.00</td><td>200.00</td>
+<td>2,160.00</td><td>8.17</td><td></td><td>77,559,631.60</td><td></td><td></td><td>77,561,791.60</td><td>7,756,179.16</td><td>excess</td><td></td></tr>
+<tr><td>Energy Royalty</td><td>114,818,966.79</td><td></td></tr></table>"""
+
+
+class DoedParserTests(SimpleTestCase):
+    def test_plant_list_splits_plant_and_company(self):
+        from core_analysis.services import doed_hydro as h
+        p = h.parse_plant_list(_DOED_PLANT_HTML)
+        self.assertEqual(len(p), 1)
+        p = p[0]
+        self.assertEqual((p["doed_id"], p["company_doed_id"]), (1, 1))
+        self.assertEqual(p["name"], "Chilime Plant")
+        self.assertEqual(p["company_name"], "Chilime Hydropower Company Ltd.")
+        self.assertEqual(p["capacity_kw"], 22100.0)
+        self.assertEqual((p["cod_bs"], p["validity_bs"]), ("2060/05/07", "2104/11/30"))
+
+    def test_fiscal_years_sorted(self):
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.parse_fiscal_years(_DOED_ENERGY_HTML), [(19, "082/83"), (20, "083/84")])
+
+    def test_energy_rows_shift_label_one_month_forward(self):
+        # DoED labels FY 082/83 as 2082/3 .. 2083/2; the energy month is label + 1.
+        from core_analysis.services import doed_hydro as h
+        rows = h.parse_energy(_DOED_ENERGY_HTML)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((rows[0]["bs_year"], rows[0]["bs_month"], rows[0]["doed_label"]), (2082, 4, "2082/3"))
+        self.assertEqual((rows[1]["bs_year"], rows[1]["bs_month"]), (2083, 1))   # 2082/12 -> Baisakh 2083
+        self.assertEqual(rows[0]["total_kwh"], 12052240.0)
+        self.assertEqual(rows[0]["revenue"], 98344976.80)
+        self.assertAlmostEqual(rows[0]["royalty"] / rows[0]["royalty_chargeable"], 0.10, places=4)
+        self.assertEqual(rows[1]["additional_kwh"], 1466770.0)
+
+
+class DoedMatchTests(SimpleTestCase):
+    PROFILES = [("CHCL", "Chilime Hydropower Company Limited"), ("NYADI", "Nyadi Hydropower Limited"),
+                ("DORDI", "Dordi Khola Jal Bidyut Company Limited"), ("DHEL", "Daramkhola Hydro Energy Limited"),
+                ("PPL", "People's Power Limited"), ("PHCL", "Peoples Hydropower Company Limited"),
+                ("AHPC", "Arun Valley Hydropower Development Co. Ltd."), ("BHPL", "Barahi Hydropower Public Limited"),
+                ("RIDIPO", "Ridi Power Company Limited Promoter")]
+
+    def _m(self, names):
+        from core_analysis.services import doed_hydro as h
+        return h.match_symbols(names, self.PROFILES)
+
+    def test_spelling_variants_match(self):
+        m = self._m(["Chilime Hydropower Company Ltd.", "Dordi Khola Jalvidyut Co. Limited",
+                     "Daram Khola Hydro Energy Limited", "Peoples Power Limited", "Arun Valley HP Dev. Ltd",
+                     "Barahi Hydropower Ltd"])
+        self.assertEqual(m, {"Chilime Hydropower Company Ltd.": "CHCL", "Dordi Khola Jalvidyut Co. Limited": "DORDI",
+                             "Daram Khola Hydro Energy Limited": "DHEL", "Peoples Power Limited": "PPL",
+                             "Arun Valley HP Dev. Ltd": "AHPC", "Barahi Hydropower Ltd": "BHPL"})
+
+    def test_look_alikes_and_unlisted_stay_unmatched(self):
+        m = self._m(["Myagdi Hydropower Limited", "Nepal Electricity Authority", "Ridi Power Company Ltd"])
+        self.assertEqual(m, {})   # never Nyadi; promoter-share listings are ignored
+
+
+class DoedMetricsTests(SimpleTestCase):
+    def _months(self, start_y, start_m, n, kwh, rev_per_kwh=5.0, roy=0.02):
+        out, y, m = [], start_y, start_m
+        for _ in range(n):
+            rev = kwh * rev_per_kwh
+            out.append({"bs_year": y, "bs_month": m, "total_kwh": kwh, "revenue": rev,
+                        "royalty_chargeable": rev, "royalty": rev * roy})
+            m += 1
+            if m > 12:
+                y, m = y + 1, 1
+        return out
+
+    def test_trailing_window_plf_yoy_and_royalty(self):
+        from core_analysis.services import doed_hydro as h
+        months = self._months(2081, 4, 12, 1_000_000) + self._months(2082, 4, 12, 1_100_000)
+        r = h.plant_metrics(2000, months, cod_bs="2070/01/01", validity_bs="2110/01/01", today=date(2026, 11, 27))
+        self.assertEqual(r["latest"], "2083/03")
+        self.assertEqual(r["n12"], 12)
+        self.assertAlmostEqual(r["gen12_gwh"], 13.2)
+        self.assertAlmostEqual(r["plf"], round(13_200_000 / (2000 * 8760) * 100, 1))
+        self.assertEqual(r["yoy"], 10.0)
+        self.assertEqual(r["royalty_rate"], 2.0)
+        self.assertEqual(r["tariff"], 5.0)
+        self.assertAlmostEqual(r["dry_share"], 33.3, places=1)   # 4 of 12 equal months
+        self.assertTrue(12 < r["years_op"] < 14)
+        self.assertTrue(1 < r["step_up_in"] < 3)
+        self.assertTrue(25 < r["license_left"] < 28)   # BS 2110 ~ AD 2053
+
+    def test_short_history_has_no_plf_or_yoy(self):
+        from core_analysis.services import doed_hydro as h
+        r = h.plant_metrics(2000, self._months(2083, 1, 5, 900_000))
+        self.assertEqual(r["n12"], 5)
+        self.assertIsNone(r["plf"])
+        self.assertIsNone(r["yoy"])
+
+    def test_bs_to_ad_is_close(self):
+        from core_analysis.services import doed_hydro as h
+        # 1 Baisakh 2083 = 14 Apr 2026; 1 Shrawan 2083 ~ 17 Jul 2026
+        self.assertLessEqual(abs((h.bs_to_ad(2083, 1, 1) - date(2026, 4, 14)).days), 3)
+        self.assertLessEqual(abs((h.bs_to_ad(2083, 4, 1) - date(2026, 7, 17)).days), 5)
+
+
+class HydroDeskViewTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        from core_analysis.models import CompanyProfile, HydroEnergyMonth, HydroPlant
+        cache.clear()
+        CompanyProfile.objects.create(symbol="CHCL", security_name="Chilime Hydropower Company Limited",
+                                      sector_name="Hydro Power")
+        p = HydroPlant.objects.create(doed_id=1, name="Chilime Plant", company_name="Chilime Hydropower Company Ltd.",
+                                      symbol="CHCL", capacity_kw=22100, cod_bs="2060/05/07", validity_bs="2104/11/30")
+        HydroPlant.objects.create(doed_id=99, name="Kaligandaki A HP", company_name="Nepal Electricity Authority",
+                                  capacity_kw=144000)
+        for i in range(12):
+            y, m = (2082, 4 + i) if i < 9 else (2083, i - 8)
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="082/83", bs_year=y, bs_month=m,
+                                            total_kwh=12e6, revenue=98e6, royalty_chargeable=98e6, royalty=9.8e6)
+        self.c = Client(HTTP_HOST="127.0.0.1")
+
+    def test_old_url_redirects_to_fundamentals_tab(self):
+        r = self.c.get(reverse("hydro_desk"))
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], reverse("fundamental_analysis") + "?tab=hydro")
+
+    def test_fundamentals_page_has_hydro_tab(self):
+        # industry.sectors() reads an external table absent from the test DB.
+        with patch("core_analysis.services.industry.sectors", return_value=["Hydro Power"]):
+            r = self.c.get(reverse("fundamental_analysis"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'data-tab="hydro"')
+        self.assertContains(r, 'id="panel-hydro"')
+        self.assertContains(r, "core_analysis/js/hydro-desk")   # hashed name under the manifest
+        self.assertNotContains(r, "</span>Hydropower</a>")   # no separate nav link any more
+
+    def test_api_rolls_plants_up_to_company(self):
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            d = self.c.get(reverse("hydro_api")).json()
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["kpis"]["plants"], 2)
+        self.assertEqual(d["kpis"]["listed"], 1)
+        c = d["companies"][0]
+        self.assertEqual((c["symbol"], c["plants"], c["mw"]), ("CHCL", 1, 22.1))
+        self.assertEqual(c["gen12_gwh"], 144.0)
+        self.assertEqual(c["royalty_rate"], 10.0)
+        self.assertEqual(c["latest"], "2083/03")
+        self.assertIn("Nepal Electricity Authority", d["unmatched"])
+
+    def test_csv_and_series(self):
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            r = self.c.get(reverse("hydro_api"), {"format": "csv"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("CHCL", r.content.decode())
+        s = self.c.get(reverse("hydro_series_api"), {"symbol": "chcl"}).json()
+        self.assertEqual(len(s["rows"]), 12)
+        self.assertTrue(any(row["dry"] for row in s["rows"]))
+        self.assertEqual(self.c.get(reverse("hydro_series_api"), {"symbol": "bad sym!"}).status_code, 400)
+
+    def test_no_data_is_503(self):
+        from core_analysis.models import HydroPlant
+        from django.core.cache import cache
+        HydroPlant.objects.all().delete()
+        cache.clear()
+        self.assertEqual(self.c.get(reverse("hydro_api")).status_code, 503)
+
+
+class DoedDataQuirkTests(TestCase):
+    def test_sales_prefers_royalty_chargeable(self):
+        # Solu: "amount paid" column broken (~Rs 0.05/kWh), chargeable base is right.
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.sales({"revenue": 381556.78, "royalty_chargeable": 85116992.87}), 85116992.87)
+        self.assertEqual(h.sales({"revenue": 98e6, "royalty_chargeable": None}), 98e6)
+
+    def test_unfinished_month_is_ignored(self):
+        from core_analysis.services import doed_hydro as h
+        today = date(2026, 11, 27)                     # ~11 Mangsir 2083
+        self.assertTrue(h.month_finished(2083, 7, today))    # Kartik ended
+        self.assertFalse(h.month_finished(2083, 8, today))   # Mangsir in progress
+        months = [{"bs_year": 2083, "bs_month": 7, "total_kwh": 5e6, "revenue": 1, "royalty_chargeable": 1, "royalty": 0},
+                  {"bs_year": 2083, "bs_month": 8, "total_kwh": 0.0, "revenue": None, "royalty_chargeable": None, "royalty": None}]
+        self.assertEqual(h.plant_metrics(1000, months, today=today)["latest"], "2083/07")
+
+    def test_trailing_month_with_missing_plants_is_partial(self):
+        from django.core.cache import cache
+        from core_analysis.models import HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as h
+        cache.clear()
+        a = HydroPlant.objects.create(doed_id=1, name="A", symbol="API", capacity_kw=10000)
+        b = HydroPlant.objects.create(doed_id=2, name="B", symbol="API", capacity_kw=10000)
+        for m in (1, 2, 3):
+            HydroEnergyMonth.objects.create(plant=a, fiscal_year="082/83", bs_year=2083, bs_month=m, total_kwh=5e6)
+            if m < 3:
+                HydroEnergyMonth.objects.create(plant=b, fiscal_year="082/83", bs_year=2083, bs_month=m, total_kwh=5e6)
+        rows = h.monthly_series(symbol="API")["rows"]
+        self.assertEqual([r["partial"] for r in rows], ["", "", "1 of 2 plants reported"])
+        self.assertIsNone(rows[-1]["cf"])
+
+
+class DoedLocationTests(SimpleTestCase):
+    def test_parse_coords_dms_range_decimal_and_placeholder(self):
+        from core_analysis.services import doed_hydro as h
+        # Hidi Khola: two DMS points (intake / powerhouse) -> midpoint
+        lat, lon = h.parse_coords("28o 22' 22\"\t28o 23' 04\"", "84o 29' 12\"\t84o 31' 05\"")
+        self.assertAlmostEqual(lat, 28.3786, places=3)
+        self.assertAlmostEqual(lon, 84.5024, places=3)
+        self.assertEqual(h.parse_coords("28.3728", "84.5012"), (28.3728, 84.5012))
+        self.assertIsNone(h.parse_coords("39.7817", "-89.6501"))   # DoED placeholder (Illinois)
+        self.assertIsNone(h.parse_coords("", ""))
+
+    def test_district_lookup(self):
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.district_at(27.72, 85.32), "Kathmandu")
+        self.assertEqual(h.district_at(39.78, -89.65), "")
+        self.assertEqual(h.match_district("Chitwan"), "Chitawan")
+        self.assertEqual(h.district_from_text("Sabhapokhari-1, (Dhupu) Shankhuwasabha"), "Sankhuwasabha")
+        self.assertEqual(h.district_from_text("Chisapani, Ilam Province 1"), "Ilam")
+
+    def test_locate_trusts_coordinates_over_office_district(self):
+        # Rahughat Mangale: DMS points in Myagdi, district dropdown says Lalitpur.
+        from core_analysis.services import doed_hydro as h
+        loc = h.locate(194, {"district_raw": "Lalitpur", "lat_raw": "28o 28' 30\"\t28o 31' 50\"",
+                             "lon_raw": "83o 30' 00\"\t83o 31' 32\"", "municipality": "Llitpur"})
+        self.assertEqual((loc["loc_source"], loc["district"]), ("doed", "Myagdi"))
+
+    def test_locate_falls_back_to_district_then_manual(self):
+        from core_analysis.services import doed_hydro as h
+        loc = h.locate(115, {"district_raw": "Dolakha", "lat_raw": "", "lon_raw": ""})
+        self.assertEqual((loc["loc_source"], loc["district"], loc["province"]), ("district", "Dolakha", "Bagmati"))
+        self.assertLess(abs(loc["lat"] - 27.79), 0.2)
+        chilime = h.locate(1, {"district_raw": "", "lat_raw": "39.7817", "lon_raw": "-89.6501",
+                               "municipality": "Shyafrubesi"}, address="Shyafrubesi Province 1")
+        self.assertEqual((chilime["loc_source"], chilime["district"]), ("district", "Rasuwa"))
+
+
+class HydroGradingBasisTests(SimpleTestCase):
+    """Hydro departs from the workbook: trailing-12m profit, ROE floor, net worth."""
+
+    # UPPER (Rs '000): paid-up 21.18 bn, equity ~11.08 bn (book value ~52),
+    # 2026/27 Q1 YTD +1,656 M; 2025/26 Q1 YTD +1,675 M, full year +926 M.
+    ITEMS = {"hp_bs_100_paid_up_capital": 21180000.0, "hp_bs_190_total_equity": 11077140.0,
+             "hp_is_300_net_profit_loss": 1656000.0}
+    PRIOR_Q1 = {"hp_is_300_net_profit_loss": 1675000.0}
+    PRIOR_Q4 = {"hp_is_300_net_profit_loss": 926000.0}
+
+    def test_ttm_replaces_wet_season_q1_times_four(self):
+        from core_analysis.services.sector_grading import company_inputs
+        old, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general")
+        new, inp = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                  prior_annual=self.PRIOR_Q4, ttm=True, roe_on_par=True)
+        self.assertAlmostEqual(old["eps"], 1656000 * 4 / 211800, places=3)      # ~31.3
+        self.assertAlmostEqual(new["net_profit"], 1656000 + 926000 - 1675000)   # 907 M
+        self.assertAlmostEqual(new["eps"], 907000 / 211800, places=3)           # ~4.3
+        self.assertEqual(inp["earnings_basis"], "trailing 12m")
+        self.assertAlmostEqual(new["bvps"], 11077140 / 211800, places=3)        # ~52.3
+
+    def test_roe_floor_at_par_stops_loss_shrunk_equity_inflating_roe(self):
+        from core_analysis.services.sector_grading import company_inputs
+        plain, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                  prior_annual=self.PRIOR_Q4, ttm=True)
+        floored, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                    prior_annual=self.PRIOR_Q4, ttm=True, roe_on_par=True)
+        self.assertAlmostEqual(plain["roe"], plain["eps"] / plain["bvps"])     # divides by 52
+        self.assertAlmostEqual(floored["roe"], floored["eps"] / 100.0)         # divides by par
+
+    def test_ttm_falls_back_without_prior_year_and_uses_q4_as_is(self):
+        from core_analysis.services.sector_grading import company_inputs
+        m, inp = company_inputs(self.ITEMS, {}, 1, 193.0, 0.0, None, "general", ttm=True)
+        self.assertAlmostEqual(m["net_profit"], 1656000 * 4)
+        self.assertEqual(inp["earnings_basis"], "annualised (no prior-year data)")
+        m4, inp4 = company_inputs(self.ITEMS, {}, 4, 193.0, 0.0, None, "general", ttm=True)
+        self.assertAlmostEqual(m4["net_profit"], 1656000)
+        self.assertEqual(inp4["earnings_basis"], "full year")
+
+    def test_hydro_config_scores_net_worth_and_more_debt_weight(self):
+        from core_analysis.services.sector_grading import SECTOR_CONFIG
+        f = dict(SECTOR_CONFIG["Hydro Power"]["F"])
+        self.assertEqual((f["bvps"], f["debt_equity"]), (15, 15))
+        self.assertTrue(SECTOR_CONFIG["Hydro Power"]["ttm"])
+        self.assertNotIn("ttm", SECTOR_CONFIG["Commercial Banks"])   # other sectors keep the workbook method
+
+
+_DOED_ROYALTY_HTML = """<table><tr><th>S.N</th><th>Plant Name</th><th>Previous Balance</th><th>Receivable</th>
+<th>Received</th><th>Due</th><th></th></tr>
+<tr><td>1</td><td> <small>Lower Solu Hydropower Project </small> <label class="label label-info">82,000 kW</label> </td>
+<td><small>0.00</small></td><td><small>47,604,871.41</small></td><td><small>0.00</small></td>
+<td><small>47,604,871.41</small></td>
+<td><a class="btn-link" href="/rmsdoed/Core/Home/EnergyDetailIndex?FiscalId=19&amp;PlantId=195">View Details</a></td></tr>
+<tr><td colspan="4">Total</td><td><b>4,323,006,947.17</b></td><td><b>-828,078,919.97</b></td></tr></table>"""
+
+
+class DoedRoyaltyTests(TestCase):
+    def test_parse_plantwise_uses_plant_id_link(self):
+        from core_analysis.services import doed_hydro as h
+        rows = h.parse_royalty_plantwise(_DOED_ROYALTY_HTML)
+        self.assertEqual(rows, [{"doed_id": 195, "prev_balance": 0.0, "receivable": 47604871.41,
+                                 "received": 0.0, "due": 47604871.41}])
+
+    def test_arrears_rule(self):
+        from core_analysis.services import doed_hydro as h
+        unpaid = h.royalty_arrears({"082/83": {"receivable": 47.6e6, "received": 0.0, "due": 47.6e6}}, "082/83")
+        self.assertEqual((unpaid["paid_pct"], unpaid["due_m"], unpaid["arrears"]), (0.0, 47.6, True))
+        cleared = h.royalty_arrears({"082/83": {"receivable": 10e6, "received": 12e6, "due": -2e6}}, "082/83")
+        self.assertEqual((cleared["paid_pct"], cleared["due_m"], cleared["arrears"]), (120.0, 0.0, False))
+        small = h.royalty_arrears({"082/83": {"receivable": 0.6e6, "received": 0.0, "due": 0.6e6}}, "082/83")
+        self.assertFalse(small["arrears"])                      # under Rs 1 M is not flagged
+        self.assertIsNone(h.royalty_arrears({}, "082/83"))
+
+    def test_desk_flags_company_on_completed_year_only(self):
+        from django.core.cache import cache
+        from core_analysis.models import HydroPlant, HydroRoyaltyYear
+        from core_analysis.services import doed_hydro as h
+        cache.clear()
+        p = HydroPlant.objects.create(doed_id=195, name="Lower Solu", symbol="SOHL", capacity_kw=82000)
+        HydroRoyaltyYear.objects.create(plant=p, fiscal_year="082/83", receivable=47.6e6, received=0, due=47.6e6)
+        HydroRoyaltyYear.objects.create(plant=p, fiscal_year="083/84", receivable=1e6, received=0, due=1e6)
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            d = h.build_hydro_desk(force=True)
+        c = d["companies"][0]
+        self.assertEqual(d["kpis"]["royalty_fy"], "082/83")    # 083/84 is still running
+        self.assertTrue(c["royalty_arrears"])
+        self.assertEqual(c["flag"], "Royalty arrears Rs 47.6M (FY 082/83)")
+        self.assertEqual(d["kpis"]["arrears"], 1)

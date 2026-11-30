@@ -670,7 +670,13 @@ def stock360_funda_sector(request):
         .exclude(security_name__iregex=r"promot|mutual fund|debenture|bond")
         .values_list("symbol", flat=True)
     )
-    symbols = sorted(set(symbols) | local)
+    # And drop the closed-end schemes the source files under an equity sector
+    # (LSH12, RSY2, SAEF2 all sit under Commercial Banks). A fund publishes no
+    # statements, so it would sit on the list as "pending" forever. Anything
+    # with a NAV row is a fund, whatever sector it is filed under.
+    from .models import MutualFundNav
+    funds = set(MutualFundNav.objects.values_list("symbol", flat=True).distinct())
+    symbols = sorted((set(symbols) | local) - funds)
 
     # Names come along so the panel's company filter is searchable by company as
     # well as ticker. Falls back to the symbol where no profile row exists.
@@ -683,15 +689,39 @@ def stock360_funda_sector(request):
     from .models import FundaFundamentalSnapshot
 
     done = {
-        r["symbol"]: {"period": r["period"], "synced_at": r["synced_at"].isoformat()}
+        r["symbol"]: {"period": r["latest_period"] or r["period"],
+                      "synced_at": r["synced_at"].isoformat()}
         for r in FundaFundamentalSnapshot.objects.filter(symbol__in=symbols).values(
-            "symbol", "period", "synced_at"
+            "symbol", "period", "latest_period", "synced_at"
         )
     }
+    # "Synced" must mean up to date, not "ever synced": holding any old snapshot
+    # used to count as done, so a new quarter never showed as pending and the
+    # panel reported every company as already synced. The source can't be asked
+    # for its latest period without fetching each company, so judge by the newest
+    # period anyone in the market has reached, and by how recently we looked.
+    from django.db.models import Max
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    newest = FundaFundamentalSnapshot.objects.aggregate(m=Max("latest_period"))["m"]
+    now = timezone.now()
+
+    def _up_to_date(sym):
+        held = done.get(sym)
+        if not held:
+            return False
+        age = now - parse_datetime(held["synced_at"])
+        if age < timedelta(days=1):
+            return True            # just checked; the report isn't out yet
+        if age > timedelta(days=7):
+            return False           # catches the first report of a new quarter
+        return held["period"] == newest
+
     companies = [{
         "symbol": s,
         "name": names.get(s) or s,
-        "synced": s in done,
+        "synced": _up_to_date(s),
         "period": (done.get(s) or {}).get("period"),
         "synced_at": (done.get(s) or {}).get("synced_at"),
     } for s in symbols]
@@ -767,7 +797,7 @@ def stock360_funda_recent(request):
     if sector:
         qs = qs.filter(sector=sector)
     if period:
-        qs = qs.filter(period=period)
+        qs = qs.filter(Q(latest_period=period) | Q(latest_period="", period=period))
     if fs_min:
         try:
             qs = qs.filter(fs_written__gte=int(fs_min))
@@ -782,18 +812,24 @@ def stock360_funda_recent(request):
     total = qs.count()
     rows = list(
         qs.order_by("-synced_at").values(
-            "symbol", "security_name", "sector", "period", "fs_written", "synced_at"
+            "symbol", "security_name", "sector", "period", "latest_period",
+            "fs_written", "synced_at"
         )[:limit]
     )
     for r in rows:
+        r["period"] = r.pop("latest_period") or r["period"]
         r["synced_at"] = r["synced_at"].isoformat() if r["synced_at"] else None
 
     # Dropdown options come from what has actually been synced, so the filter
     # can never offer a sector or period that would return nothing.
     base = FundaFundamentalSnapshot.objects.order_by()
     sectors = sorted(s for s in base.values_list("sector", flat=True).distinct() if s)
-    periods = sorted((p for p in base.values_list("period", flat=True).distinct() if p),
-                     reverse=True)
+    periods = sorted(
+        {latest or period
+         for period, latest in base.values_list("period", "latest_period").distinct()
+         if latest or period},
+        reverse=True,
+    )
 
     return JsonResponse({
         "ok": True,

@@ -1,125 +1,99 @@
     <div class="tab-pane fade {% if active_tab == 'inventory' %}show active{% endif %}" id="inventory-pane" role="tabpanel">
 
-      <!-- Data sync toolbar — scoped to the Raw Inventory Manager tab. -->
-      <div class="d-flex flex-column gap-2 sync-toolbar mb-4">
-          <!-- Row 1: Sync Price Data -->
-          <form method="POST" action="{% url 'trigger_daily_sync' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Sync Price</span>
-            <input type="text" id="headerSyncFromDate" name="from_date" class="form-control form-control-sm sync-date-input" placeholder="From date" aria-label="Sync price from date" autocomplete="off">
-            <span class="sync-sep">→</span>
-            <input type="text" id="headerSyncToDate" name="to_date" class="form-control form-control-sm sync-date-input" placeholder="To date" aria-label="Sync price to date" autocomplete="off">
-            <select name="source" class="form-control form-control-sm sync-scope-input">
-              <option value="both">Stocks + Indices</option>
-              <option value="stocks">Stocks Only</option>
-              <option value="indices">Indices Only</option>
-            </select>
-            <button type="submit" class="btn btn-dark btn-sm sync-btn" data-loading-label="Syncing...">
-              Sync Price Data
-            </button>
-          </form>
-          <!-- Row 2: Sync & Calculate -->
-          <form method="POST" action="{% url 'trigger_sync_and_calculate' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Sync &amp; Calc</span>
-            <input type="text" id="headerCalcFromDate" name="from_date" class="form-control form-control-sm sync-date-input" placeholder="From date" aria-label="Sync and calculate from date" autocomplete="off">
-            <span class="sync-sep">→</span>
-            <input type="text" id="headerCalcToDate" name="to_date" class="form-control form-control-sm sync-date-input" placeholder="To date" aria-label="Sync and calculate to date" autocomplete="off">
-            <button type="submit" class="btn btn-primary btn-sm sync-btn" data-loading-label="Calculating...">
-              Sync &amp; Calculate
-            </button>
-          </form>
-          <!-- Row 3: Sync Floorsheet (trade-level broker feed) -->
-          <form method="POST" action="{% url 'trigger_floorsheet_sync' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Sync Floorsheet</span>
-            <button type="button" class="btn btn-outline-success btn-sm sync-latest-btn"
-                    data-date-range="latest" data-from-id="headerFloorFromDate" data-to-id="headerFloorToDate"
-                    title="Set both dates to the latest trading day">
-              Latest
-            </button>
-            <input type="text" id="headerFloorFromDate" name="from_date" class="form-control form-control-sm sync-date-input" placeholder="From date" aria-label="Sync floorsheet from date" autocomplete="off">
-            <span class="sync-sep">→</span>
-            <input type="text" id="headerFloorToDate" name="to_date" class="form-control form-control-sm sync-date-input" placeholder="To date" aria-label="Sync floorsheet to date" autocomplete="off">
-            <button type="submit" class="btn btn-success btn-sm sync-btn" data-loading-label="Syncing...">
-              Sync Floorsheet
-            </button>
-          </form>
-          {% comment %}
-            Row 4: Proposed dividends (ShareSansar scrape). This already rides
-            along with the daily price sync for the two newest fiscal years —
-            this row is for the cases that does not cover: the first full
-            backfill, or re-pulling one closed year after the source amends it.
-          {% endcomment %}
-          <form method="POST" action="{% url 'trigger_proposed_dividend_sync' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Proposed Dividend</span>
-            <select name="scope" class="form-control form-control-sm sync-scope-input">
-              <option value="recent">2 newest fiscal years</option>
-              <option value="all">Full history (all years)</option>
-            </select>
-            <span class="sync-sep">or</span>
-            <input type="text" name="year" class="form-control form-control-sm sync-date-input"
-                   placeholder="One year e.g. 2081/2082" autocomplete="off">
-            <button type="submit" class="btn btn-warning btn-sm sync-btn" data-loading-label="Scraping...">
-              Sync Dividends
-            </button>
-          </form>
-          {% comment %}
-            Row 5: Mutual fund NAV (ShareSansar scrape). This is the ONLY source
-            of data for the Mutual Fund sector — funds file no quarterly
-            statements, so the Fundamentals Sync below will never populate them
-            however often it runs. Worth running monthly: the feed exposes only
-            each fund's latest reading, so history accumulates from syncs rather
-            than being backfillable.
-          {% endcomment %}
-          <form method="POST" action="{% url 'trigger_mutual_fund_nav_sync' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Mutual Fund NAV</span>
-            <span class="text-muted small flex-grow-1">
-              Latest NAV, market price and premium/discount for every listed fund.
-              Funds publish no Balance Sheet or Income Statement — this is their
-              fundamentals.
-            </span>
-            <button type="submit" class="btn btn-info btn-sm sync-btn" data-loading-label="Scraping...">
-              Sync Fund NAV
-            </button>
-          </form>
-
-          {% comment %}
-            Holdings and statements come from the internal 192.168.1.39 feed,
-            which is a different source from the NAV scrape above and carries
-            what no public feed does: per-script positions and each fund's
-            balance sheet. It rate-limits hard, so a full pull pauses partway
-            and takes a couple of minutes — that is the throttle being honoured,
-            not a hang.
-          {% endcomment %}
-          <form method="POST" action="{% url 'mf_sync_api' %}" class="d-flex align-items-center gap-2 sync-form">
-            {% csrf_token %}
-            <span class="sync-row-label">Mutual Fund Holdings</span>
-            <span class="text-muted small flex-grow-1">
-              Per-script holdings and balance sheets for every fund and month.
-              Feeds the Financials, Holdings, Sector and Assets reports.
-              <b>Takes 1&ndash;2 minutes</b> &mdash; the feed rate-limits and the pull
-              honours it. Leave the page open; do not reload.
-            </span>
-            <button type="submit" class="btn btn-info btn-sm sync-btn" data-loading-label="Pulling... (1–2 min)">
-              Sync Fund Holdings
-            </button>
-          </form>
-      </div>{# /sync-toolbar #}
-
-      {# Fundamentals Sync — pull latest published quarterly reports into the system. #}
-      {% include "core_analysis/includes/_funda_sync_tab.html" %}
-
       {% comment %}
-        Life insurance "Other Indicators" — the nine lines the fundamentals feed
-        never sends (it stops at li_ks_534). Typed in from the company's
-        quarterly report; merged under the feed's KS rows on Industry Analysis
-        and Stock 360 at read time.
+        Raw Inventory Manager — grouped by how often each thing is used:
+          1. Data status   — read-only: newest day per feed, flagged when behind.
+          2. Daily sync    — prices / floorsheet / calculate, one shared date range.
+          3. Fundamentals  — quarterly report sync + the hand-typed insurer table.
+          4. Mutual funds  — NAV scrape and holdings feed.
+          5. Maintenance   — rare pulls (dividends, market cap, market depth), collapsed.
+          6. Recent rows   — the adjusted-price table, collapsed, with a ticker filter.
+        The manual "Add Stock Record" form was removed: daily rows come from the
+        syncs, and the form only ever produced zero-OHLC rows from typos.
       {% endcomment %}
-      <div class="card card-body mb-4 border-0 shadow-sm rounded-3 p-4" id="lifeIndicators">
-        <h5 class="mb-1" style="font-size: 14px; font-weight: 700; color: var(--ink-1);">Insurance — Other Indicators (manual)</h5>
+
+      {% if data_status %}
+      <section class="inv-card inv-status inv-status-{{ data_status.worst }}" aria-labelledby="invStatusHead">
+        <div class="inv-card-head">
+          <h5 id="invStatusHead">Data status</h5>
+          <span class="inv-card-sub">
+            {% if data_status.price_date %}Newest price day <b>{{ data_status.price_date|date:"Y-m-d" }}</b>{% else %}No price data yet{% endif %}
+            &middot; checked {{ data_status.today|date:"Y-m-d" }}
+          </span>
+        </div>
+        <div class="inv-status-grid">
+          {% for r in data_status.rows %}
+          <div class="inv-status-cell is-{{ r.state }}" title="{{ r.hint }}">
+            <span class="inv-status-label">{{ r.label }}</span>
+            <span class="inv-status-val">{% if r.latest %}{{ r.latest|date:"Y-m-d" }}{% elif r.state == 'none' %}&mdash;{% endif %}</span>
+            <span class="inv-status-note">{{ r.note }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="inv-card" aria-labelledby="invDailyHead">
+        <div class="inv-card-head">
+          <h5 id="invDailyHead">Daily sync</h5>
+          <span class="inv-card-sub">Pick one date range; it applies to all three buttons. Leave both blank for the feed's latest day.</span>
+        </div>
+        <div class="inv-daterow">
+          <input type="text" id="invFromDate" class="form-control form-control-sm sync-date-input" placeholder="From date" aria-label="Sync from date" autocomplete="off">
+          <span class="sync-sep">&rarr;</span>
+          <input type="text" id="invToDate" class="form-control form-control-sm sync-date-input" placeholder="To date" aria-label="Sync to date" autocomplete="off">
+          <button type="button" class="btn btn-outline-secondary btn-sm"
+                  data-date-range="latest" data-from-id="invFromDate" data-to-id="invToDate"
+                  title="Set both dates to the latest trading day">Latest</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm"
+                  data-date-range="1m" data-from-id="invFromDate" data-to-id="invToDate">1M</button>
+        </div>
+        <div class="inv-actions">
+          <form method="POST" action="{% url 'trigger_daily_sync' %}" class="sync-form inv-shared-dates">
+            {% csrf_token %}
+            <input type="hidden" name="from_date"><input type="hidden" name="to_date">
+            <select name="source" class="form-control form-control-sm sync-scope-input" aria-label="Sync price scope">
+              <option value="both">Stocks + Indices</option>
+              <option value="stocks">Stocks only</option>
+              <option value="indices">Indices only</option>
+            </select>
+            <button type="submit" class="btn btn-dark btn-sm sync-btn" data-loading-label="Syncing...">Sync Price</button>
+          </form>
+          <form method="POST" action="{% url 'trigger_floorsheet_sync' %}" class="sync-form inv-shared-dates">
+            {% csrf_token %}
+            <input type="hidden" name="from_date"><input type="hidden" name="to_date">
+            <button type="submit" class="btn btn-success btn-sm sync-btn" data-loading-label="Syncing...">Sync Floorsheet</button>
+          </form>
+          <form method="POST" action="{% url 'trigger_sync_and_calculate' %}" class="sync-form inv-shared-dates">
+            {% csrf_token %}
+            <input type="hidden" name="from_date"><input type="hidden" name="to_date">
+            <button type="submit" class="btn btn-primary btn-sm sync-btn" data-loading-label="Calculating...">Sync &amp; Calculate</button>
+          </form>
+        </div>
+        <div class="inv-help">
+          <b>Sync Price</b> pulls daily OHLC (and indices). <b>Sync Floorsheet</b> pulls trade-level broker rows, up to 366 days per run.
+          <b>Sync &amp; Calculate</b> refreshes prices and the derived tables the strategy desks read.
+          The 15:15 / 15:30 / 16:00 scheduled close sync does all of this on trading days — use these when it did not run.
+        </div>
+      </section>
+
+      <section class="inv-card" aria-labelledby="invFundaHead">
+        <div class="inv-card-head">
+          <h5 id="invFundaHead">Fundamentals</h5>
+          <span class="inv-card-sub">Quarterly reports, synced per sector. Insurers' extra indicators are typed in by hand below.</span>
+        </div>
+        {# Fundamentals Sync — pull latest published quarterly reports into the system. #}
+        {% include "core_analysis/includes/_funda_sync_tab.html" %}
+
+        {% comment %}
+          Life insurance "Other Indicators" — the nine lines the fundamentals feed
+          never sends (it stops at li_ks_534). Typed in from the company's
+          quarterly report; merged under the feed's KS rows on Industry Analysis
+          and Stock 360 at read time. Collapsed: it is a once-a-quarter job.
+        {% endcomment %}
+        <details class="inv-details" id="lifeIndicators">
+          <summary>Insurance — Other Indicators (manual entry){% if life_recent %} <span class="inv-count">{{ life_recent|length }} recent</span>{% endif %}</summary>
+          <div class="inv-details-body">
         <div class="small text-muted mb-3">
           The fundamentals feed publishes only part of each insurer's "Other Indicators" table (8 of 17 for
           life, 7 for non-life); enter the rest from the quarterly report. Amounts in <b>full rupees as printed</b>
@@ -233,43 +207,85 @@
           </table>
         </div>
         {% endif %}
-      </div>
-
-      <div class="card card-body mb-4 border-0 shadow-sm rounded-3 p-4">
-        <h5 class="mb-3" style="font-size: 14px; font-weight: 700; color: var(--ink-1);">Add New Stock Record Coordinates</h5>
-        <form method="POST" action="{% url 'crud_operations' %}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="create">
-          <div class="row g-3">
-            <div class="col-md-3">
-              <label class="form-label text-muted small" for="inventoryCompany">Company Ticker</label>
-              <input type="text" id="inventoryCompany" name="company" class="form-control form-control-sm text-uppercase" required placeholder="e.g. ADBL">
-            </div>
-            <div class="col-md-3">
-              <label class="form-label text-muted small" for="inventoryBusinessDate">Business Date</label>
-              <input type="text" id="inventoryBusinessDate" name="business_date" class="form-control form-control-sm" required autocomplete="off" placeholder="YYYY-MM-DD">
-            </div>
-            <div class="col-md-2">
-              <label class="form-label text-muted small" for="inventoryExternalId">External ID</label>
-              <input type="number" id="inventoryExternalId" name="external_id" class="form-control form-control-sm" required>
-            </div>
-            <div class="col-md-2">
-              <label class="form-label text-muted small" for="inventorySecurityId">Security ID</label>
-              <input type="number" id="inventorySecurityId" name="security_id" class="form-control form-control-sm" required>
-            </div>
-            <div class="col-md-2">
-              <label class="form-label text-muted small" for="inventoryCloseAdj">Close Price (Adj)</label>
-              <input type="number" step="0.01" id="inventoryCloseAdj" name="close_price_adj" class="form-control form-control-sm" required>
-            </div>
           </div>
-          <button type="submit" class="btn btn-dark btn-sm mt-3 px-4 rounded-2">Commit Transaction Row</button>
-        </form>
-        <div class="mt-3 small text-muted">
-          <strong>SOP:</strong> Stage 2 Buy Logic = Close &gt; Resistance AND Close &gt; 30W EMA AND Volume Ratio &gt; 1.5.
-        </div>
-      </div>
+        </details>
+      </section>
 
-      <div class="panel-outer">
+      <section class="inv-card" aria-labelledby="invFundsHead">
+        <div class="inv-card-head">
+          <h5 id="invFundsHead">Mutual funds</h5>
+          <span class="inv-card-sub">Funds file no balance sheet or income statement — NAV and holdings are their fundamentals.</span>
+        </div>
+        <div class="inv-actions inv-actions-stack">
+          {% comment %}
+            NAV (ShareSansar scrape) is the ONLY fundamentals source for the
+            Mutual Fund sector. Worth running monthly: the feed exposes only each
+            fund's latest reading, so history accumulates from syncs.
+          {% endcomment %}
+          <form method="POST" action="{% url 'trigger_mutual_fund_nav_sync' %}" class="sync-form inv-row">
+            {% csrf_token %}
+            <span class="inv-row-text">Latest NAV, market price and premium/discount for every listed fund. <b>Run monthly.</b></span>
+            <button type="submit" class="btn btn-info btn-sm sync-btn" data-loading-label="Scraping...">Sync Fund NAV</button>
+          </form>
+          {% comment %}
+            Holdings and statements come from the internal 192.168.1.39 feed. It
+            rate-limits hard, so a full pull pauses partway and takes a couple of
+            minutes — that is the throttle being honoured, not a hang.
+          {% endcomment %}
+          <form method="POST" action="{% url 'mf_sync_api' %}" class="sync-form inv-row">
+            {% csrf_token %}
+            <span class="inv-row-text">Per-script holdings and balance sheets for every fund and month. <b>Takes 1&ndash;2 minutes</b>; leave the page open.</span>
+            <button type="submit" class="btn btn-info btn-sm sync-btn" data-loading-label="Pulling... (1–2 min)">Sync Fund Holdings</button>
+          </form>
+        </div>
+      </section>
+
+      <details class="inv-card inv-details inv-details-card">
+        <summary><h5>Maintenance</h5><span class="inv-card-sub">Rare pulls: dividends, market cap, market depth.</span></summary>
+        <div class="inv-details-body inv-actions inv-actions-stack">
+          {% comment %}
+            Proposed dividends (ShareSansar scrape) already ride along with the
+            daily price sync for the two newest fiscal years — this is for the
+            first full backfill, or re-pulling one closed year after the source
+            amends it.
+          {% endcomment %}
+          <form method="POST" action="{% url 'trigger_proposed_dividend_sync' %}" class="sync-form inv-row">
+            {% csrf_token %}
+            <span class="inv-row-label">Proposed dividends</span>
+            <select name="scope" class="form-control form-control-sm sync-scope-input" aria-label="Dividend scope">
+              <option value="recent">2 newest fiscal years</option>
+              <option value="all">Full history (all years)</option>
+            </select>
+            <span class="sync-sep">or</span>
+            <input type="text" name="year" class="form-control form-control-sm sync-date-input" placeholder="One year e.g. 2081/2082" autocomplete="off" aria-label="One fiscal year">
+            <button type="submit" class="btn btn-warning btn-sm sync-btn" data-loading-label="Scraping...">Sync Dividends</button>
+          </form>
+          <form method="POST" action="{% url 'trigger_market_cap_sync' %}" class="sync-form inv-row">
+            {% csrf_token %}
+            <span class="inv-row-label">Market cap</span>
+            <span class="inv-row-text">Whole-market capitalisation totals, newest page. The close sync does this daily.</span>
+            <button type="submit" class="btn btn-outline-dark btn-sm sync-btn" data-loading-label="Syncing...">Sync Market Cap</button>
+          </form>
+          <form method="POST" action="{% url 'trigger_market_depth_sync' %}" class="sync-form inv-row">
+            {% csrf_token %}
+            <span class="inv-row-label">Market depth</span>
+            <input type="text" id="invDepthFromDate" name="from_date" class="form-control form-control-sm sync-date-input" placeholder="From date" autocomplete="off" aria-label="Market depth from date">
+            <span class="sync-sep">&rarr;</span>
+            <input type="text" id="invDepthToDate" name="to_date" class="form-control form-control-sm sync-date-input" placeholder="To date" autocomplete="off" aria-label="Market depth to date">
+            <span class="inv-row-text">TMS top-5 book captures, up to 31 days per run. Blank = feed's latest.</span>
+            <button type="submit" class="btn btn-outline-dark btn-sm sync-btn" data-loading-label="Syncing...">Sync Market Depth</button>
+          </form>
+        </div>
+      </details>
+
+      <details class="inv-card inv-details inv-details-card" id="invRecentRows">
+        <summary><h5>Recent adjusted-price rows</h5><span class="inv-card-sub">Newest {{ records|length }} rows. Edit only to correct a bad close; deletes cannot be undone.</span></summary>
+        <div class="inv-details-body">
+          <div class="inv-daterow">
+            <input type="text" id="invRowFilter" class="form-control form-control-sm" placeholder="Filter by ticker…" aria-label="Filter rows by ticker" autocomplete="off" style="max-width:220px;">
+            <span class="text-muted small" id="invRowFilterCount"></span>
+          </div>
+          <div class="panel-outer">
         <table class="minimal-table">
           <thead>
             <tr>
@@ -311,7 +327,9 @@
             {% endfor %}
           </tbody>
         </table>
-      </div>
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════

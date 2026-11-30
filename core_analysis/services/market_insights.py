@@ -1082,6 +1082,21 @@ def _build_payload_locked(fast=False):
     # end-of-day database below so they don't show prior-session prices.
     live_stale = False
 
+    # The official-date checks below only run when an official headline exists.
+    # With the contributors page still loading and the sub-index feed down there
+    # is nothing to compare against, and the live feed was trusted blindly — it
+    # has served a months-old session (Jun 8) badged LIVE over Nov EOD data.
+    # The settled EOD database is always available: a live feed older than its
+    # latest session is stale. `_eod()` is memoised and the heatmap loads it on
+    # every build anyway, so this costs no extra query.
+    if is_live and live_feed_date:
+        _eod()
+        if eod_date and str(live_feed_date)[:10] < eod_date.isoformat():
+            is_live = False
+            live_time = None
+            live_stale = True
+            as_of = eod_date.isoformat()
+
     # Sector performance comes from the NepseSubIndices feed. The NEPSE headline
     # prefers the contributors page below because that source tracks the live
     # exchange headline during the session, while NepseSubIndices has been

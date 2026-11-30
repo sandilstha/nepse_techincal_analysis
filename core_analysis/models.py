@@ -822,6 +822,13 @@ class FundaFundamentalSnapshot(models.Model):
     period = models.CharField(max_length=20, help_text="e.g. '2024/25 Q4'")
     fiscal_year_ad = models.CharField(max_length=10, blank=True, default="")
     quarter = models.PositiveSmallIntegerField(default=0)
+    # ``period`` above dates the KeyStats the Stock 360 cards show. The source
+    # publishes a new quarter's statements first, so the newest data actually
+    # saved can be later than that; the sync panel reports this one.
+    latest_period = models.CharField(
+        max_length=20, blank=True, default="", db_default="",
+        help_text="Newest quarter saved to FinancialStatement, any statement",
+    )
 
     ks = models.JSONField(default=dict, help_text="Canonical keystats: eps, pe, roe, …")
     trend = models.JSONField(default=list, help_text="Annual revenue / net-income points")
@@ -1389,3 +1396,96 @@ class MarketDepthSnapshot(models.Model):
 
     def __str__(self):
         return f"{self.symbol} @ {self.captured_at:%Y-%m-%d %H:%M:%S}"
+
+
+class HydroPlant(models.Model):
+    """A power plant (>1 MW) in DoED's Royalty Management System register.
+
+    Source: http://36.253.137.33/rmsdoed/Core/Home/PlantIndex. ``doed_id`` is
+    DoED's own plant id (the same id the energy page takes as ``PlantId``).
+    ``symbol`` is the matched NEPSE listing of the promoter company, blank for
+    NEA-owned and unlisted promoters. Dates are Bikram Sambat strings as DoED
+    publishes them (``2060/05/07``).
+    """
+    doed_id = models.IntegerField(primary_key=True)
+    license_no = models.CharField(max_length=20, blank=True, default="")
+    name = models.CharField(max_length=255)
+    company_doed_id = models.IntegerField(null=True, blank=True)
+    company_name = models.CharField(max_length=255, blank=True, default="")
+    symbol = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    address = models.CharField(max_length=255, blank=True, default="")
+    river = models.CharField(max_length=120, blank=True, default="")
+    capacity_kw = models.FloatField(null=True, blank=True)
+    issue_date_bs = models.CharField(max_length=10, blank=True, default="")
+    cod_bs = models.CharField(max_length=10, blank=True, default="")
+    validity_bs = models.CharField(max_length=10, blank=True, default="")
+    # Location, from the plant's DoED detail page. DoED's own lat/lon fields
+    # are often blank, in DMS ranges, or placeholders outside Nepal, so
+    # loc_source records what the map uses: "doed" (parsed and inside the
+    # plant's district), "district" (district centre, approximate) or "".
+    district = models.CharField(max_length=60, blank=True, default="")
+    province = models.CharField(max_length=40, blank=True, default="")
+    municipality = models.CharField(max_length=120, blank=True, default="")
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    loc_source = models.CharField(max_length=10, blank=True, default="")
+    coords_raw = models.CharField(max_length=255, blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_plants"
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.capacity_kw or 0:.0f} kW)"
+
+
+class HydroEnergyMonth(models.Model):
+    """One plant-month of energy sold to NEA, from DoED's Energy Generation page.
+
+    ``revenue`` is DoED's "Amount paid by NEA" — the plant's energy sales for the
+    month. ``royalty`` / ``royalty_chargeable`` gives the effective energy-royalty
+    rate (2% in the first 15 years after COD, 10% after).
+    """
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="months")
+    fiscal_year = models.CharField(max_length=8)          # "082/83"
+    # Actual BS month of the energy. DoED labels each row one month early
+    # (FY 082/83 runs 2082/3 .. 2083/2 for Shrawan 2082 .. Ashadh 2083), so the
+    # sync stores label + 1 here and keeps DoED's own label in doed_label.
+    bs_year = models.IntegerField()
+    bs_month = models.IntegerField()
+    doed_label = models.CharField(max_length=8, blank=True, default="")
+    metered_kwh = models.FloatField(null=True, blank=True)
+    additional_kwh = models.FloatField(null=True, blank=True)
+    total_kwh = models.FloatField(null=True, blank=True)
+    rate = models.FloatField(null=True, blank=True)
+    revenue = models.FloatField(null=True, blank=True)
+    royalty_chargeable = models.FloatField(null=True, blank=True)
+    royalty = models.FloatField(null=True, blank=True)
+    remarks = models.CharField(max_length=255, blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_energy_months"
+        unique_together = ("plant", "bs_year", "bs_month")
+        ordering = ["plant_id", "bs_year", "bs_month"]
+
+
+class HydroRoyaltyYear(models.Model):
+    """A plant's royalty account for one fiscal year (DoED RoyaltyReceivedPlantWise).
+
+    due is the balance still unpaid (previous balance + receivable -
+    received). Royalty is ~2% of sales, so a company that leaves a completed
+    year's royalty unpaid is usually short of cash (SOHL, FY 082/83).
+    """
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="royalty_years")
+    fiscal_year = models.CharField(max_length=8)
+    prev_balance = models.FloatField(null=True, blank=True)
+    receivable = models.FloatField(null=True, blank=True)
+    received = models.FloatField(null=True, blank=True)
+    due = models.FloatField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_royalty_years"
+        unique_together = ("plant", "fiscal_year")

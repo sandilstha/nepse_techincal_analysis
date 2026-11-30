@@ -61,17 +61,44 @@
 
 .nd-controls {
   display: flex;
-  flex-wrap: wrap;
-  /* Row gap is larger than the column gap: when these wrap onto a second line
-     the uppercase field captions would otherwise sit almost against the inputs
-     above them. */
-  gap: 16px 14px;
+  /* Every filter and the download buttons stay on ONE line. On a viewport too
+     narrow to hold them the row scrolls sideways rather than wrapping, so the
+     controls never stack and the download pair never drops to a second line. */
+  flex-wrap: nowrap;
+  gap: 14px;
   align-items: flex-end;
   margin-bottom: 16px;
+  overflow-x: auto;
+  padding-bottom: 2px;   /* keeps the scrollbar clear of the inputs' focus rings */
 }
-.nd-grow { flex: 1 1 240px; }
+/* Fixed-width fields keep their natural size; only the filter field flexes. */
+.nd-controls > .dsx-field { flex: 0 0 auto; }
+.nd-grow { flex: 1 1 160px; min-width: 150px; }
 .nd-grow .dsx-select { width: 100%; box-sizing: border-box; text-transform: none; }
 .nd-narrow { min-width: 110px; }
+
+/* Download cluster — sits at the end of the controls row, pushed right so it
+   reads as an action rather than another filter. */
+.nd-export { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.nd-export-label {
+  font: 700 var(--fs-xs)/1 'Manrope', system-ui, sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.nd-dl-btn {
+  appearance: none;
+  cursor: pointer;
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 7px 14px;
+  font: 700 var(--fs-xs)/1 'Manrope', system-ui, sans-serif;
+  letter-spacing: .02em;
+}
+.nd-dl-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.nd-dl-btn:disabled { opacity: .5; cursor: default; }
 
 .nd-pager {
   display: flex;

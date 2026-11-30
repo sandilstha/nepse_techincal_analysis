@@ -29,6 +29,20 @@
   background: var(--accent, #22c55e); border-color: var(--accent, #22c55e);
   color: #06210f;
 }
+/* A <button> used as a chip (the flow-mode switch) must shed the native look. */
+button.mfd-chip { cursor: pointer; font-family: inherit; line-height: 1.2; }
+
+/* KPI tiles — the summary strip on the "By Fund" view. */
+.mfd-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+.mfd-kpi {
+  min-width: 92px; padding: 10px 14px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--line); text-align: center;
+}
+.mfd-kpi-v { font-size: 22px; font-weight: 800; line-height: 1.1; }
+.mfd-kpi-l {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--ink-3); margin-top: 3px;
+}
 
 /* ---------- controls row ---------- */
 .mfd-bar {

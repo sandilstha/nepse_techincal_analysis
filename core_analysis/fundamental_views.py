@@ -324,7 +324,17 @@ def fundamental_data_api(request):
                 selected = p
                 break
     if selected is None:
-        selected = period_list[0]
+        # Open on the newest period that has Key Stats: the source publishes a
+        # new quarter's statements before its key stats, and a period without
+        # them renders with no headline or KPI cards. Newer periods stay pickable.
+        with_ks = set(
+            base.filter(fs_type="KS").order_by()
+            .values_list("fiscal_year_ad", "quarter").distinct()
+        )
+        selected = next(
+            (p for p in period_list if (p["fy"], p["quarter"]) in with_ks),
+            period_list[0],
+        )
 
     period_qs = base.filter(
         fiscal_year_ad=selected["fy"], quarter=selected["quarter"]

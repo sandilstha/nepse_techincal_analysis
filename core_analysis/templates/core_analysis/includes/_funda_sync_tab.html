@@ -22,7 +22,7 @@
       <p class="funda-sync-note"><b>Mutual funds are not in this list, and should not be.</b>
          A fund files no balance sheet or income statement — it has no revenue or ROE — so
          there is nothing here to pull for one. Their equivalent is NAV and discount to NAV:
-         use <b>Sync Fund NAV</b> in the toolbar above. Debentures and preference shares are
+         use <b>Sync Fund NAV</b> in the Mutual funds section below. Debentures and preference shares are
          absent for the same reason.</p>
     </div>
 
@@ -154,6 +154,7 @@
   .funda-co-toggle{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;
     color:var(--ink-2,#6b7684);cursor:pointer;white-space:nowrap}
   .funda-co-toggle input{cursor:pointer;margin:0}
+  .funda-co-due{margin-left:auto;flex:0 0 auto;font-size:11px;font-weight:700;font-style:normal;padding:2px 7px;border-radius:20px;color:#b7791f;background:rgba(183,121,31,.14)}
   .funda-co-done{margin-left:auto;flex:0 0 auto;font-size:11px;font-weight:700;padding:2px 7px;border-radius:20px;
     background:rgba(31,174,126,.14);color:#1a8f68;white-space:nowrap}
   .funda-one-msg{max-width:640px;margin:0 0 14px;padding:9px 12px;border-radius:9px;font-size:13px;line-height:1.45;
@@ -387,7 +388,8 @@
     coList.innerHTML = shown.length
       ? shown.map(function(c){
           var badge = c.synced
-            ? '<em class="funda-co-done">synced'+(c.period ? ' · '+esc(c.period) : '')+'</em>' : '';
+            ? '<em class="funda-co-done">synced'+(c.period ? ' · '+esc(c.period) : '')+'</em>'
+            : (c.period ? '<em class="funda-co-due">update due · has '+esc(c.period)+'</em>' : '');
           return '<label class="funda-co-opt"><input type="checkbox" data-s="'+esc(c.symbol)+'"'+
                  (chosen[c.symbol] ? ' checked' : '')+'><b>'+esc(c.symbol)+'</b>'+
                  '<span>'+esc(c.name || '')+'</span>'+badge+'</label>';
@@ -396,7 +398,7 @@
     var n = selectedSyms().length;
     var pending = companies.filter(function(c){ return !c.synced; }).length;
     coCount.textContent = n ? n + ' selected'
-      : 'all ' + companies.length + (pending < companies.length ? ' · ' + pending + ' not synced' : '');
+      : 'all ' + companies.length + (pending ? ' · ' + pending + ' to update' : ' · all up to date');
     syncBtnLabel();
   }
   function loadCompanies(sector){
@@ -491,7 +493,7 @@
     var syms = plannedSyms();
     if(!companies.length){ showMsg('No companies loaded for '+sector+' yet.', 'err'); return; }
     if(!syms.length){
-      showMsg('Every company in '+sector+' is already synced. Tick specific companies, '+
+      showMsg('Every company in '+sector+' is up to date. Tick specific companies, '+
               'or switch on “re-sync already synced”, to pull them again.', 'ok');
       return;
     }

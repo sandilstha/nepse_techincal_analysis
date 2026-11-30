@@ -1029,6 +1029,208 @@ def broker_flow_radar(range_key="today", start=None, end=None):
     return {"ok": True, "days": len(agg.get("dates") or []), "rows": rows}
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Market Summary + Broker Profile
+# ─────────────────────────────────────────────────────────────────────────────
+SUMMARY_TOP_N = 10
+SUMMARY_TURNOVER_N = 15
+
+
+def _broker_totals(agg):
+    """{broker: [buy_qty, buy_amt, sell_qty, sell_amt]} across every stock."""
+    totals = {}
+    for idx, side_map in ((0, agg["buy"]), (2, agg["sell"])):
+        for broker_cells in side_map.values():
+            for broker, (qty, amt) in broker_cells.items():
+                cell = totals.setdefault(broker, [0.0, 0.0, 0.0, 0.0])
+                cell[idx] += qty
+                cell[idx + 1] += amt
+    return totals
+
+
+def _turnover_rank(totals, broker):
+    """(rank, of) of ``broker`` by gross (buy + sell) turnover; rank None if idle."""
+    order = sorted(totals, key=lambda b: totals[b][1] + totals[b][3], reverse=True)
+    try:
+        return order.index(broker) + 1, len(order)
+    except ValueError:
+        return None, len(order)
+
+
+def _pair_flows(agg, brokers=None):
+    """Net flow per (broker, stock): one row per pair that traded.
+
+    ``brokers`` limits the scan to a selection; None scans the whole market.
+    Net amount is bought minus sold value, so it matches the rupees that actually
+    changed hands rather than net qty × some average.
+    """
+    pairs = {}
+    for idx, side_map in ((0, agg["buy"]), (2, agg["sell"])):
+        for sym, broker_cells in side_map.items():
+            for broker, (qty, amt) in broker_cells.items():
+                if brokers is not None and broker not in brokers:
+                    continue
+                cell = pairs.setdefault((broker, sym), [0.0, 0.0, 0.0, 0.0])
+                cell[idx] += qty
+                cell[idx + 1] += amt
+    sector = agg.get("sector") or {}
+    rows = []
+    for (broker, sym), (bq, ba_, sq, sa) in pairs.items():
+        rows.append({
+            "broker": broker,
+            "symbol": sym,
+            "sector": sector.get(sym) or "",
+            "buy_quantity": round(bq),
+            "buy_amount": round(ba_, 2),
+            "sell_quantity": round(sq),
+            "sell_amount": round(sa, 2),
+            "net_quantity": round(bq - sq),
+            "net_amount": round(ba_ - sa, 2),
+            "avg_buy": round(ba_ / bq, 2) if bq else 0.0,
+            "avg_sell": round(sa / sq, 2) if sq else 0.0,
+        })
+    return rows
+
+
+def _top_net(rows, n, side):
+    """Largest net accumulations (side='buy') or releases (side='sell')."""
+    if side == "buy":
+        picked = [r for r in rows if r["net_amount"] > 0]
+        picked.sort(key=lambda r: r["net_amount"], reverse=True)
+    else:
+        picked = [r for r in rows if r["net_amount"] < 0]
+        picked.sort(key=lambda r: r["net_amount"])
+    return picked[:n]
+
+
+def market_summary(range_key="today", start=None, end=None):
+    """Market-wide broker summary: KPIs, net buyer/seller rankings, turnover
+    leaders and the single biggest broker×stock accumulations / releases."""
+    agg = _window_aggregate(range_key, start, end)
+    if not agg:
+        return {"ok": False, "kpis": {}}
+    bnames = broker_names()
+    totals = _broker_totals(agg)
+
+    brokers = []
+    for broker, (bq, ba_, sq, sa) in totals.items():
+        if ba_ + sa <= 0:
+            continue
+        brokers.append({
+            "broker": broker,
+            "broker_name": bnames.get(str(broker), ""),
+            "buy_amount": round(ba_, 2),
+            "sell_amount": round(sa, 2),
+            "turnover": round(ba_ + sa, 2),
+            "net_amount": round(ba_ - sa, 2),
+        })
+    brokers.sort(key=lambda r: r["turnover"], reverse=True)
+    gross = sum(r["turnover"] for r in brokers)
+    top10 = sum(r["turnover"] for r in brokers[:10])
+
+    net_buyers = sorted((r for r in brokers if r["net_amount"] > 0),
+                        key=lambda r: r["net_amount"], reverse=True)
+    net_sellers = sorted((r for r in brokers if r["net_amount"] < 0),
+                         key=lambda r: r["net_amount"])
+
+    pairs = _pair_flows(agg)
+    for r in pairs:
+        r["broker_name"] = bnames.get(str(r["broker"]), "")
+    symbols = set(agg["buy"]) | set(agg["sell"])
+
+    return {
+        "ok": True,
+        "days": len(agg.get("dates") or []),
+        "dates": [min(agg.get("dates") or [""]), max(agg.get("dates") or [""])],
+        "kpis": {
+            # Every trade has one buying and one selling broker, so the sum of all
+            # brokers' buying IS the market turnover (buy + sell would double it).
+            "market_turnover": round(sum(r["buy_amount"] for r in brokers), 2),
+            "active_brokers": len(brokers),
+            "total_brokers": max(len(bnames), len(brokers)),
+            "top10_share_pct": round(100.0 * top10 / gross, 2) if gross else 0.0,
+            "net_buying_brokers": len(net_buyers),
+            "net_selling_brokers": len(net_sellers),
+            "stocks_traded": len(symbols),
+        },
+        "top_net_buyers": net_buyers[:SUMMARY_TOP_N],
+        "top_net_sellers": net_sellers[:SUMMARY_TOP_N],
+        "top_turnover": brokers[:SUMMARY_TURNOVER_N],
+        "biggest_accumulations": _top_net(pairs, SUMMARY_TOP_N, "buy"),
+        "biggest_releases": _top_net(pairs, SUMMARY_TOP_N, "sell"),
+    }
+
+
+def broker_profile(broker, range_key="today", start=None, end=None):
+    """One broker's book for a window: totals, rank, net accumulation / release
+    with average prices, sector tilt by net value and every stock it traded."""
+    b = _typed_broker(broker)
+    agg = _window_aggregate(range_key, start, end)
+    if not agg:
+        return {"ok": False, "summary": {}, "stocks": []}
+    if b is None:
+        return {"ok": True, "summary": {}, "stocks": []}
+
+    totals = _broker_totals(agg)
+    bq, ba_, sq, sa = totals.get(b, [0.0, 0.0, 0.0, 0.0])
+    market_turnover = sum(t[1] for t in totals.values())
+    rank, of = _turnover_rank(totals, b)
+
+    # Chukul-style "turnover rank · latest session" — always the newest day,
+    # whatever window is selected, so it reads as today's standing.
+    latest_rank = {"rank": None, "of": 0, "turnover": 0.0, "date": None}
+    latest = get_latest_trading_date()
+    day = get_day_aggregate(latest) if latest else None
+    if day:
+        day_totals = _broker_totals(day)
+        r_, of_ = _turnover_rank(day_totals, b)
+        t = day_totals.get(b, [0.0, 0.0, 0.0, 0.0])
+        latest_rank = {"rank": r_, "of": of_, "turnover": round(t[1] + t[3], 2), "date": latest}
+
+    stocks = _pair_flows(agg, {b})
+    stocks.sort(key=lambda r: r["buy_amount"] + r["sell_amount"], reverse=True)
+
+    sec_net = {}
+    for r in stocks:
+        key = r["sector"] or "Others"
+        cell = sec_net.setdefault(key, [0.0, 0.0])
+        cell[0] += r["net_amount"]
+        cell[1] += r["buy_amount"] + r["sell_amount"]
+    sectors = [
+        {"sector": k, "net_amount": round(v[0], 2), "turnover": round(v[1], 2)}
+        for k, v in sec_net.items()
+    ]
+    sectors.sort(key=lambda r: r["net_amount"], reverse=True)
+
+    return {
+        "ok": True,
+        "broker": b,
+        "broker_name": broker_names().get(str(b), ""),
+        "days": len(agg.get("dates") or []),
+        "dates": [min(agg.get("dates") or [""]), max(agg.get("dates") or [""])],
+        "summary": {
+            "buy_quantity": round(bq),
+            "sell_quantity": round(sq),
+            "buy_amount": round(ba_, 2),
+            "sell_amount": round(sa, 2),
+            "net_amount": round(ba_ - sa, 2),
+            "turnover": round(ba_ + sa, 2),
+            "market_share_pct": round(100.0 * (ba_ + sa) / (2 * market_turnover), 2)
+            if market_turnover else 0.0,
+            "stocks_traded": len(stocks),
+            "net_bought": sum(1 for r in stocks if r["net_amount"] > 0),
+            "net_sold": sum(1 for r in stocks if r["net_amount"] < 0),
+            "rank": rank,
+            "rank_of": of,
+        },
+        "latest_rank": latest_rank,
+        "top_accumulation": _top_net(stocks, SUMMARY_TOP_N, "buy"),
+        "top_release": _top_net(stocks, SUMMARY_TOP_N, "sell"),
+        "sectors": sectors,
+        "stocks": stocks,
+    }
+
+
 # HHI concentration bands (0-10000 scale). Aligned with the DOJ/FTC merger
 # guidelines so the label is a recognised market-structure read, not invented.
 HHI_MODERATE = 1500

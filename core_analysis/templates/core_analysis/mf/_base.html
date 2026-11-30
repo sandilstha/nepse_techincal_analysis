@@ -49,6 +49,7 @@
     <a href="{% url 'mf_list_page' %}" class="mfd-chip {% if mf_screen == 'list' %}on{% endif %}">Fund List</a>
     <a href="{% url 'mf_financials_page' %}" class="mfd-chip {% if mf_screen == 'financials' %}on{% endif %}">Financials</a>
     <a href="{% url 'mf_holdings_page' %}" class="mfd-chip {% if mf_screen == 'holdings' %}on{% endif %}">Holdings</a>
+    <a href="{% url 'mf_flows_page' %}" class="mfd-chip {% if mf_screen == 'flows' %}on{% endif %}">Holding Changes</a>
     <a href="{% url 'mf_sector_page' %}" class="mfd-chip {% if mf_screen == 'sector' %}on{% endif %}">Sector Allocation</a>
     <a href="{% url 'mf_assets_page' %}" class="mfd-chip {% if mf_screen == 'assets' %}on{% endif %}">Assets Allocation</a>
     <a href="{% url 'mutual_fund' %}" class="mfd-chip">NAV &amp; Discount</a>
@@ -65,7 +66,10 @@
       assets:    "{% url 'mf_assets_api' %}",
       sector:    "{% url 'mf_sector_api' %}",
       holdings:  "{% url 'mf_company_holdings_api' %}",
-      financials:"{% url 'mf_financials_api' %}"
+      financials:"{% url 'mf_financials_api' %}",
+      flowsCompany:"{% url 'mf_flows_company_api' %}",
+      flowsFund: "{% url 'mf_flows_fund_api' %}",
+      flowsTrail:"{% url 'mf_flows_trail_api' %}"
     },
     latestPeriod: "{{ overview.latest_period|escapejs }}",
     periods: [{% for p in overview.periods %}"{{ p|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]

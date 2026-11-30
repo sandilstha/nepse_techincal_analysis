@@ -425,6 +425,21 @@ def broker_flow_radar_api(request):
 
 @require_GET
 @_validated_query
+def market_summary_api(request):
+    return _safe(ba.market_summary, **_window(request))
+
+
+@require_GET
+@_validated_query
+def broker_profile_api(request):
+    brokers = _brokers(request)
+    if len(brokers) != 1:
+        raise QueryValidationError("Choose exactly one broker.")
+    return _safe(ba.broker_profile, brokers[0], **_window(request))
+
+
+@require_GET
+@_validated_query
 def accumulation_api(request):
     """Stock-first Accumulation / Distribution radar.
 

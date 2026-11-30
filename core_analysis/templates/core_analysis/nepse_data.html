@@ -80,14 +80,6 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
         <input type="text" id="nd-broker" class="dsx-select" inputmode="numeric" placeholder="e.g. 41">
       </label>
     {% endif %}
-    {% if 'order' in controls %}
-      <label class="dsx-field">Order by
-        <select id="nd-order" class="dsx-select">
-          <option value="time">Latest trades first</option>
-          <option value="quantity">Largest trades first</option>
-        </select>
-      </label>
-    {% endif %}
     {% if 'margin_all' in controls %}
       <label class="dsx-field">Show
         <select id="nd-all" class="dsx-select">
@@ -109,6 +101,13 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
     <label class="dsx-field nd-grow">Filter rows
       <input type="text" id="nd-q" class="dsx-select" placeholder="Type to filter the table…">
     </label>
+
+    {# Download the full filtered report (all rows, current filters). #}
+    <div class="nd-export" role="group" aria-label="Download report">
+      <span class="nd-export-label">Download</span>
+      <button type="button" class="nd-dl-btn" id="nd-dl-csv">CSV</button>
+      <button type="button" class="nd-dl-btn" id="nd-dl-xlsx">Excel</button>
+    </div>
   </div>
 
   <div class="nd-note" id="nd-note" hidden></div>
@@ -135,6 +134,7 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
   window.ND = {
     slug: "{{ slug|escapejs }}",
     api: "{% url 'nepse_data_api' slug %}",
+    exportUrl: "{% url 'nepse_data_export' slug %}",
     symbolsUrl: "{% url 'nepse_data_symbols' %}",
     columns: JSON.parse(document.getElementById("nd-columns-json").textContent),
     controls: JSON.parse(document.getElementById("nd-controls-json").textContent),

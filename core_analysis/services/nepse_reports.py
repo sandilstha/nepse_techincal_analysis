@@ -854,6 +854,52 @@ def _floor_sheet(p):
     return {"rows": rows, "meta": meta}
 
 
+def floor_sheet_export_rows(p):
+    """Every trade for one session (with the page's filters), for CSV download.
+
+    The on-screen report is capped at ALL_MAX because the browser builds a DOM
+    row per trade; a file has no such limit, and a busy session now exceeds it
+    (74k trades on 2026-10-30). So the export reads the database directly and
+    yields rows one at a time — ``iterator()`` keeps memory flat however large
+    the day is. Returns ``(date, row_iterator)``; rows match the report columns.
+    """
+    from core_analysis.models import NepseFloorsheet as FSH
+    from datetime import date as _d
+
+    day = p.get("date") or p.get("end") or p.get("start") or latest_floorsheet_date()
+    if not day:
+        return None, iter(())
+    day = day if not isinstance(day, str) else _d.fromisoformat(day)
+
+    qs = FSH.objects.filter(business_date=day)
+    sym = (p.get("symbol") or "").strip().upper()
+    broker = (p.get("broker") or "").strip()
+    if sym:
+        qs = qs.filter(stock_symbol=sym)
+    if broker:
+        qs = qs.filter(Q(buyer=broker) | Q(seller=broker))
+    # Same orders the page offers for a single session.
+    if (p.get("order") or "time").strip() == "quantity":
+        qs = qs.order_by("-quantity", "-id")
+    else:
+        qs = qs.order_by("-trade_time", "-contract_no")
+
+    cols = ("business_date", "contract_no", "stock_symbol", "buyer", "seller",
+            "quantity", "rate", "amount", "trade_time")
+
+    def _rows():
+        for i, r in enumerate(qs.values_list(*cols).iterator(chunk_size=5000), 1):
+            bd, contract, symbol, buyer, seller, qty, rate, amount, t = r
+            yield {
+                "sn": i, "date": bd.isoformat(), "contract": contract,
+                "symbol": symbol, "buyer": buyer, "seller": seller,
+                "qty": int(qty or 0), "rate": _f(rate), "amount": _f(amount),
+                "time": t.strftime("%H:%M:%S") if t else "",
+            }
+
+    return day, _rows()
+
+
 def _margin_trade(p):
     """Securities eligible for margin lending, from the maintained local list."""
     from core_analysis.models import MarginEligibleCompany as M
@@ -1024,9 +1070,10 @@ REPORTS = {
     },
     "floor-sheet": {
         "title": "Today's Floor Sheet",
-        "blurb": "Every executed trade, with buying and selling broker. "
-                 "Pick a symbol or broker to browse the full history.",
-        "controls": ["daterange", "symbol", "broker", "order"],
+        "blurb": "Every executed trade for one session, with buying and selling "
+                 "broker. Pick a date, then filter by symbol or broker.",
+        # One session at a time: a single Date picker, not From/To.
+        "controls": ["date", "symbol", "broker"],
         "builder": _floor_sheet,
         "columns": [
             {"key": "sn", "label": "SN", "type": "int"},
@@ -1099,8 +1146,17 @@ def index_names():
     hit = cache.get(key)
     if hit is not None:
         return hit
-    out = sorted(
-        I.objects.values_list("sector_name", flat=True).distinct()
+    # order_by("sector_name") is load-bearing, not cosmetic: the model's
+    # Meta.ordering is ("-business_date", "sector_name"), and when a
+    # values_list(...).distinct() is MATERIALISED those ordering columns are
+    # folded into SELECT DISTINCT. business_date then makes every (name, date)
+    # pair distinct, so the picker filled with one "Banking SubIndex" per
+    # session (64k rows) instead of 17 names. Ordering by the selected column
+    # alone clears the default ordering and lets DISTINCT collapse to the names.
+    out = list(
+        I.objects.order_by("sector_name")
+        .values_list("sector_name", flat=True)
+        .distinct()
     )
     cache.set(key, out, _TTL)
     return out

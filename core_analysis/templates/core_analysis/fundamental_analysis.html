@@ -12,6 +12,7 @@
   <link rel="stylesheet" media="print" onload="this.media='all'"
         href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
 <body>
 <div class="mi-shell">
@@ -39,13 +40,15 @@
   {% include "core_analysis/includes/_primary_nav.html" with active_section='fundamentals' %}
 
   {% comment %}
-    Two desks, both CROSS-SECTIONAL. The single-company view lives on Stock 360
+    Cross-sectional desks only. The single-company view lives on Stock 360
     and stays there — /fundamentals/<SYMBOL>/ redirects to it, so old links work.
   {% endcomment %}
   <div class="dsx-tabs" role="tablist">
     <button class="dsx-tab active" data-tab="industry" role="tab">Industry Analysis</button>
     <button class="dsx-tab" data-tab="smart" role="tab">Smart Stock Score</button>
     <button class="dsx-tab" data-tab="morningstar" role="tab">Morning Star</button>
+    <button class="dsx-tab" data-tab="grading" role="tab">Sector Grading</button>
+    <button class="dsx-tab" data-tab="hydro" role="tab">Hydropower</button>
     {% if bonds %}<button class="dsx-tab" data-tab="bonds" role="tab">Bonds &amp; Debentures</button>{% endif %}
   </div>
 
@@ -147,6 +150,129 @@
     </div>
   </section>
 
+  <!-- ── Sector Grading (Quality + Valuation, the desk's Excel workbooks) ── -->
+  <section class="dsx-panel" id="panel-grading">
+    <div class="dsx-controls">
+      <div class="dsx-field">Sector
+        <select id="sg-sector" class="dsx-select dsx-sector"></select>
+      </div>
+      <div class="dsx-field">Grade
+        <select id="sg-grade" class="dsx-select">
+          <option value="">All</option>
+          <option>A+</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option>
+        </select>
+      </div>
+      <div class="dsx-field">Size
+        <select id="sg-size" class="dsx-select">
+          <option value="">All</option><option>Large</option><option>Mid</option><option>Small</option>
+        </select>
+      </div>
+      <button type="button" id="sg-refresh" class="dsx-analyze">Refresh</button>
+      <button type="button" id="sg-csv" class="dsx-csv" disabled
+              title="Download the ranked grading table with every metric and score">Download CSV</button>
+    </div>
+    <div class="dsx-kpis" id="sg-kpis"></div>
+    <div class="dsx-card">
+      <div class="dsx-card-head neutral dsx-ad-head">
+        <span>SECTOR GRADING — QUALITY + VALUATION (1 = BEST, 5 = WORST)</span>
+        <span class="dsx-ad-sub"><span id="sg-sub"></span></span>
+      </div>
+      <div class="dsx-table-wrap"><table class="dsx-table dsx-ad-table" id="sg-table"></table></div>
+      <div class="dsx-ad-note" id="sg-note"></div>
+    </div>
+  </section>
+
+  <!-- ── Hydropower (DoED royalty register: plants, monthly energy sales, map) ── -->
+  <section class="dsx-panel" id="panel-hydro">
+      <div class="dsx-controls">
+        <div class="dsx-field">View
+          <div class="dsx-seg" id="hd-view" data-group="hd-view" title="Table of companies, table of all plants, or the map">
+            <button type="button" class="dsx-pill active" data-val="companies">Listed companies</button>
+            <button type="button" class="dsx-pill" data-val="plants">All plants</button>
+            <button type="button" class="dsx-pill hd-map-pill" data-val="map">🗺 Map — plants &amp; rivers</button>
+          </div>
+        </div>
+        <div class="dsx-field">Search
+          <input id="hd-search" class="dsx-select hd-search" type="search" placeholder="Symbol, company, plant or river">
+        </div>
+        <div class="dsx-field">Show
+          <select id="hd-filter" class="dsx-select">
+            <option value="">All</option>
+            <option value="flag">Royalty step-up / license warnings</option>
+            <option value="up">Generation up YoY</option>
+            <option value="down">Generation down YoY</option>
+          </select>
+        </div>
+        <button type="button" id="hd-refresh" class="dsx-analyze">Refresh</button>
+        <a id="hd-csv" class="dsx-csv hd-csv" href="{% url 'hydro_api' %}?format=csv"
+           title="Download the listed-company table">Download CSV</a>
+      </div>
+
+      <div class="dsx-kpis" id="hd-kpis"></div>
+
+      <div class="dsx-card hd-detail" id="hd-detail" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="hd-detail-title">—</span>
+          <span class="dsx-ad-sub"><button type="button" class="hd-close" id="hd-close" aria-label="Close detail">✕</button></span>
+        </div>
+        <div class="hd-chart-wrap">
+          <div class="hd-legend">
+            <span><i class="hd-sw hd-sw-wet"></i>Wet months (GWh)</span>
+            <span><i class="hd-sw hd-sw-dry"></i>Dry months, Poush–Chaitra</span>
+            <span><i class="hd-sw hd-sw-prev"></i>Same month last year</span>
+          </div>
+          <div id="hd-chart" class="hd-chart"></div>
+        </div>
+        <div class="dsx-table-wrap hd-month-wrap"><table class="dsx-table" id="hd-months"></table></div>
+      </div>
+
+      <div class="dsx-card hd-map-card" id="hd-map-card" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span>HYDROPOWER PLANTS OF NEPAL — SIZED BY CAPACITY, ON RIVERS &amp; TERRAIN</span>
+          <span class="dsx-ad-sub"><span id="hd-map-sub"></span></span>
+        </div>
+        <div class="hd-map-layout">
+          <div id="hd-map" class="hd-map" role="region" aria-label="Map of hydropower plants in Nepal"></div>
+          <aside class="hd-rivers">
+            <div class="hd-rivers-head">Rivers by installed capacity</div>
+            <div id="hd-rivers" class="hd-rivers-list"></div>
+          </aside>
+        </div>
+        <div class="dsx-ad-note">
+          Circle size = capacity. <b>Green</b> = NEPSE-listed company, <b>blue</b> = NEA, <b>purple</b> = other promoters.
+          A <b>solid</b> circle uses the coordinates DoED publishes; a <b>dashed</b> circle is placed at its district's
+          centre because DoED's coordinates are missing or wrong (blank, or a placeholder outside Nepal), so it is approximate.
+          Rivers come from the Esri World Hydro overlay; switch base maps (terrain, streets, satellite) at the top right.
+          Click a river on the right to show only its plants. Search and the Show filter apply to the map too.
+        </div>
+      </div>
+
+      <div class="dsx-card" id="hd-table-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="hd-table-title">LISTED HYDRO COMPANIES — TRAILING 12 MONTHS OF ENERGY SALES</span>
+          <span class="dsx-ad-sub"><span id="hd-sub"></span></span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="hd-table">
+          <tbody><tr><td class="dsx-empty">Loading DoED data…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note" id="hd-note">
+          <b>Source:</b> Department of Electricity Development, Royalty Management System
+          (<a href="http://36.253.137.33/rmsdoed/Core/Home" target="_blank" rel="noopener">rmsdoed</a>) — plants above 1 MW.
+          <b>Generation</b> is energy sold to NEA; <b>Revenue</b> is the energy-sales base DoED charges royalty on
+          (its "amount paid by NEA" column is broken for some plants).
+          <b>Load factor</b> = 12-month generation ÷ (capacity × 8,760 h), shown only with a full 12 months.
+          <b>YoY</b> compares each month with the same month a year earlier (needs 10+ matching months).
+          <b>Royalty</b>: 2% of energy revenue for the first 15 years after COD, then 10% — the step-up cuts net revenue by about 8%.
+          <b>License left</b>: years until the generation license expires and the plant is handed to the government.
+          <b>Royalty paid</b>: share of the last completed fiscal year's royalty actually paid to DoED (over 100% = older arrears cleared).
+          Royalty is only ~2% of sales, so a company that leaves more than half a completed year unpaid (and at least Rs 1 M)
+          is flagged <b>Royalty arrears</b> — usually a sign of cash strain, e.g. NEA paying it late.
+          DoED posts months with a lag of about three months, and BS→AD dates are approximate (± a few days).
+          Click a row for the monthly chart. Grades come from the Sector Grading tab.
+        </div>
+      </div>
+    </section>
+
   {% if bonds %}
   <!-- ── Bonds & Debentures (valuation sheet, grouped by issuer) ───────── -->
   <section class="dsx-panel" id="panel-bonds">
@@ -224,6 +350,13 @@
 <script>
   window.MS_CONFIG = { scanUrl: "{% url 'morningstar_scan_api' %}" };
   window.CS_CONFIG = { scanUrl: "{% url 'canslim_scan_api' %}" };
+  window.SG_CONFIG = { url: "{% url 'sector_grading_api' %}", stockUrl: "/stock/" };
+  window.HD_CONFIG = {
+    api: "{% url 'hydro_api' %}",
+    series: "{% url 'hydro_series_api' %}",
+    stockUrl: "/stock/",
+    districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}"
+  };
   window.IA_CONFIG = {
     matrixUrl: "{% url 'industry_matrix_api' %}",
     periodsUrl: "{% url 'industry_periods_api' %}"
@@ -232,6 +365,9 @@
 <script defer src="{% static 'core_analysis/js/fundamentals-desk.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/canslim.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/morningstar.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/sector-grading.js' %}?v={{ asset_version }}"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
 <script>
   /* Bonds tab: client-side filter by issuer and valuation call. */
   document.addEventListener("DOMContentLoaded", function () {

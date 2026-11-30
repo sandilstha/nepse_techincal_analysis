@@ -895,23 +895,48 @@
       apply();
     };
 
-    setupFlatpickrSingle('inventoryBusinessDate');
-    // Sync Price defaults to a single latest trading day (both From and To set
-    // to the current trading day), same as Sync Floorsheet below.
-    setupFlatpickrRange('headerSyncFromDate', 'headerSyncToDate');
+    // Raw Inventory Manager: one date range shared by Sync Price, Sync
+    // Floorsheet and Sync & Calculate. Defaults to a single latest trading day
+    // (From = To); each form copies the pair into its hidden inputs on submit.
+    setupFlatpickrRange('invFromDate', 'invToDate');
     (function () {
-      const syncTo = document.getElementById('headerSyncToDate');
-      const syncFrom = document.getElementById('headerSyncFromDate');
-      if (syncTo && syncFrom && syncTo.value) setDateInputValue(syncFrom, syncTo.value);
+      const to = document.getElementById('invToDate');
+      const from = document.getElementById('invFromDate');
+      if (to && from && to.value) setDateInputValue(from, to.value);
+      document.querySelectorAll('form.inv-shared-dates').forEach((form) => {
+        form.addEventListener('submit', () => {
+          const f = form.querySelector('input[name="from_date"]');
+          const t = form.querySelector('input[name="to_date"]');
+          if (f) f.value = (from && from.value) || '';
+          if (t) t.value = (to && to.value) || '';
+        });
+      });
     })();
-    setupFlatpickrRange('headerCalcFromDate', 'headerCalcToDate', { defaultMonthRange: true });
-    // Floorsheet defaults to a single latest trading day: both From and To are
-    // set to the current (latest) trading day. The user can widen it as needed.
-    setupFlatpickrRange('headerFloorFromDate', 'headerFloorToDate');
+    setupFlatpickrRange('invDepthFromDate', 'invDepthToDate');
     (function () {
-      const floorTo = document.getElementById('headerFloorToDate');
-      const floorFrom = document.getElementById('headerFloorFromDate');
-      if (floorTo && floorFrom && floorTo.value) setDateInputValue(floorFrom, floorTo.value);
+      const to = document.getElementById('invDepthToDate');
+      const from = document.getElementById('invDepthFromDate');
+      if (to && from && to.value) setDateInputValue(from, to.value);
+    })();
+    // Ticker filter on the recent adjusted-price rows (client side: the table
+    // only ever holds the newest 100 rows).
+    (function () {
+      const box = document.getElementById('invRowFilter');
+      const count = document.getElementById('invRowFilterCount');
+      if (!box) return;
+      const rows = Array.from(document.querySelectorAll('#invRecentRows tr.inventory-row'));
+      const apply = () => {
+        const q = box.value.trim().toUpperCase();
+        let shown = 0;
+        rows.forEach((row) => {
+          const tick = (row.querySelector('.td-ticker') || {}).textContent || '';
+          const on = !q || tick.toUpperCase().indexOf(q) !== -1;
+          row.style.display = on ? '' : 'none';
+          if (on) shown += 1;
+        });
+        if (count) count.textContent = q ? `${shown} of ${rows.length}` : '';
+      };
+      box.addEventListener('input', apply);
     })();
     setupFlatpickrRange('t3FromDate', 't3ToDate', { defaultMonthRange: true });
     setupFlatpickrRange('emaFromDate', 'emaToDate', { defaultMonthRange: true });

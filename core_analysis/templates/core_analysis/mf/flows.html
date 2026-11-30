@@ -1,0 +1,153 @@
+{% extends "core_analysis/mf/_base.html" %}
+{% block title %}Fund Holding Changes{% endblock %}
+{% block heading %}Holding Changes — month by month{% endblock %}
+{% block subheading %}Pick a scheme to see each holding's units, newest month first, and how they rise or fall{% endblock %}
+
+{% block content %}
+<div class="mfd-bar">
+  <div class="mfd-field">
+    <label for="flow-fund">Scheme</label>
+    <select id="flow-fund" class="mfd-select" style="min-width:200px"></select>
+  </div>
+  <div class="mfd-field">
+    <label for="flow-sector">Sector</label>
+    <select id="flow-sector" class="mfd-select" style="min-width:180px">
+      <option value="">All sectors</option>
+    </select>
+  </div>
+  <div class="mfd-field">
+    <label for="flow-months">Window</label>
+    <select id="flow-months" class="mfd-select" style="min-width:120px">
+      <option value="3">3 months</option>
+      <option value="6">6 months</option>
+      <option value="12" selected>12 months</option>
+    </select>
+  </div>
+  <div class="mfd-spacer"></div>
+  <button type="button" class="mfd-btn" id="flow-export">Export CSV</button>
+</div>
+
+<div id="flow-summary" class="mfd-kpis" hidden></div>
+<div class="mfd-wrap"><table class="mfd-table" id="flow-table"></table></div>
+<div class="mfd-note" id="flow-note"></div>
+
+{# Full scheme list (ticker + name) for the filterable picker. #}
+<script id="flow-funds" type="application/json">[
+  {% for f in fund_symbols %}{"v":"{{ f.symbol|escapejs }}","name":"{{ f.fund_name|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
+]</script>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var M = window.MFD;
+  var table = null, fundRows = null;
+  var els = {
+    fund: document.getElementById("flow-fund"),
+    sector: document.getElementById("flow-sector"),
+    months: document.getElementById("flow-months"),
+    table: document.getElementById("flow-table"),
+    note: document.getElementById("flow-note"),
+    summary: document.getElementById("flow-summary")
+  };
+
+  var FUNDS = [];
+  try { FUNDS = JSON.parse(document.getElementById("flow-funds").textContent) || []; } catch (e) {}
+
+  var ACTION_CLS = {new:"mfd-pos", add:"mfd-pos", trim:"mfd-neg", exit:"mfd-neg", hold:"mfd-muted", nodata:"mfd-muted"};
+  function signedNum(v) {
+    if (v == null) return '<span class="mfd-muted">—</span>';
+    return '<span class="' + M.cls(v) + '">' + (v > 0 ? "+" : "") + M.num(v, 0) + "</span>";
+  }
+  function empty(msg) {
+    els.table.innerHTML = '<tbody><tr><td class="mfd-empty">' + M.esc(msg) + "</td></tr></tbody>";
+    els.summary.hidden = true;
+  }
+  function kpi(label, val, cls) {
+    return '<div class="mfd-kpi"><div class="mfd-kpi-v '+(cls||"")+'">'+(val||0)+'</div>'
+      + '<div class="mfd-kpi-l">'+label+'</div></div>';
+  }
+
+  // Filterable scheme picker: the dropdown shows TICKERS only; the search box
+  // matches on ticker OR fund name, so a scheme is easy to find without the long
+  // name cluttering the list.
+  // Populate the scheme dropdown with all funds (ticker + name). The native
+  // select supports type-to-jump, so no separate search box is needed.
+  function fillFunds() {
+    var keep = els.fund.value;
+    els.fund.innerHTML = FUNDS.map(function (f) {
+      var label = f.v + (f.name ? "  —  " + f.name : "");
+      return '<option value="' + M.esc(f.v) + '">' + M.esc(label) + "</option>";
+    }).join("");
+    if (!FUNDS.length) return false;
+    els.fund.value = FUNDS.some(function (f) { return f.v === keep; }) ? keep : FUNDS[0].v;
+    return true;
+  }
+
+  function load() {
+    if (!els.fund.value) return empty("No scheme selected.");
+    M.getJSON(M.urls.flowsFund, {symbol: els.fund.value, months: els.months.value}).then(function (d) {
+      if (!d.ok) return empty(d.error || "No data.");
+      // Holding name first, then one column per month newest→oldest (Current,
+      // Previous, then earlier). Each cell is the units (kitta); the bracketed
+      // figure is the change from the month in the column to its right.
+      var cols = [
+        {key:"script", label:"Holding / Share", fmt:function(r){
+          return '<a href="/mutual-fund/desk/holdings/?script='+encodeURIComponent(r.script)+'">'+M.esc(r.script)+'</a>'
+            + (r.company_name ? ' <span class="mfd-muted">'+M.esc(r.company_name)+'</span>' : ''); }}
+      ];
+      var last = d.periods.length - 1;
+      d.periods.slice().reverse().forEach(function (period, ri) {
+        var i = last - ri;
+        cols.push({key:"m"+i, label: period, fmt:function(r){
+          var c = r.cells[i];
+          if (!c || c.kitta == null) return '<span class="mfd-muted">—</span>';
+          var tail = (c.delta == null || c.delta === 0) ? "" :
+            ' <span class="'+M.cls(c.delta)+'">('+(c.delta>0?"+":"")+M.num(c.delta,0)+')</span>';
+          return M.num(c.kitta, 0) + tail;
+        }, raw:function(r){ return r.cells[i] ? r.cells[i].kitta : null; }});
+      });
+      table = new M.Table(els.table, cols, {empty:"This scheme reported no holdings."});
+      fundRows = d.rows;
+
+      var keep = els.sector.value;
+      els.sector.innerHTML = '<option value="">All sectors</option>'
+        + (d.sectors || []).map(function (s) {
+            return '<option value="' + M.esc(s) + '">' + M.esc(s) + '</option>'; }).join("");
+      els.sector.value = (d.sectors || []).indexOf(keep) !== -1 ? keep : "";
+      applySector();
+
+      var s = d.summary;
+      els.summary.hidden = false;
+      els.summary.innerHTML = kpi("Added", s.added, "mfd-pos") + kpi("New", s.new, "mfd-pos")
+        + kpi("Trimmed", s.trimmed, "mfd-neg") + kpi("Exited", s.exited, "mfd-neg")
+        + kpi("Held", s.held, "");
+      els.note.innerHTML = "<b>" + M.esc(d.symbol) + (d.fund_name ? " — " + M.esc(d.fund_name) : "")
+        + "</b> · " + d.position_count + " holdings. Each column is one month's holding "
+        + "<b>units (kitta)</b>, newest first — <b>Current</b> (" + M.esc(d.latest_period)
+        + "), then <b>Previous</b>, then earlier months. The bracketed figure is the change "
+        + "from the month to its right. Rows are largest current holding first; click any month "
+        + "header to sort by it.";
+    }).catch(function(){ empty("Failed to load."); });
+  }
+
+  function applySector() {
+    if (!table || !fundRows) return;
+    var sec = els.sector.value;
+    var rows = (!sec ? fundRows : fundRows.filter(function (r) { return r.sector === sec; }))
+      .slice().sort(function (a, b) { return (b.latest_kitta || 0) - (a.latest_kitta || 0); });
+    table.setRows(rows, null);
+  }
+
+  els.fund.addEventListener("change", load);
+  els.sector.addEventListener("change", applySector);
+  els.months.addEventListener("change", load);
+  document.getElementById("flow-export").addEventListener("click", function () {
+    if (table) table.csv("mf-holding-changes-" + els.fund.value + ".csv");
+  });
+
+  if (fillFunds()) load();
+  else empty("No schemes synced yet.");
+});
+</script>
+{% endblock %}

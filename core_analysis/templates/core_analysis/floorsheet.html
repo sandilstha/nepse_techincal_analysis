@@ -45,6 +45,8 @@
        title="How every metric on this page is calculated — methodology SOP"
        aria-label="Methodology SOP for the whole page">?</a>
     <button class="dsx-tab active" data-tab="adradar">A/D Radar</button>
+    <button class="dsx-tab" data-tab="summary">Market Summary</button>
+    <button class="dsx-tab" data-tab="profile">Broker Profile</button>
     <button class="dsx-tab" data-tab="flowmap">Broker Flow Map</button>
     <button class="dsx-tab" data-tab="flowradar">Broker Flow Radar</button>
     <button class="dsx-tab" data-tab="favorites">Broker Analysis</button>
@@ -238,6 +240,77 @@
         <span class="r sortable" data-sort="hhi" data-type="num" title="Herfindahl concentration of all-broker trading (0 fragmented · 10000 single broker)">Conc. (HHI)</span>
       </div>
       <div class="dsx-ad" id="fav-ad"></div>
+    </div>
+  </section>
+
+  <!-- Market Summary: market-wide broker KPIs, net rankings, biggest pair flows -->
+  <section class="dsx-panel" id="panel-summary">
+    <div class="dsx-controls">
+      {% include "core_analysis/includes/_date_range.html" with prefix="sum" %}
+      <button type="button" id="sum-analyze" class="dsx-analyze">Analyze</button>
+      <span class="dsx-sum-asof" id="sum-asof"></span>
+    </div>
+    <div class="dsx-kpis" id="sum-kpis"></div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>TOP NET BUYING BROKERS</span><span>net amount · turnover</span></div>
+        <div class="dsx-hbars" id="sum-buyers"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>TOP NET SELLING BROKERS</span><span>net amount · turnover</span></div>
+        <div class="dsx-hbars" id="sum-sellers"></div>
+      </div>
+    </div>
+    <div class="dsx-card dsx-sum-gap">
+      <div class="dsx-card-head neutral dsx-sum-head">
+        <span>TOP 15 BROKERS BY TURNOVER</span>
+        <span class="dsx-legend"><i class="dsx-sw buy"></i>Buy <i class="dsx-sw sell"></i>Sell · click a broker to open its profile</span>
+      </div>
+      <div class="dsx-stack" id="sum-turnover"></div>
+    </div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>BIGGEST ACCUMULATIONS</span><span>one broker, one stock, net bought</span></div>
+        <div class="dsx-hbars" id="sum-acc"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>BIGGEST RELEASES</span><span>one broker, one stock, net sold</span></div>
+        <div class="dsx-hbars" id="sum-rel"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Broker Profile: one broker's book — totals, rank, net flows, sector tilt, every stock -->
+  <section class="dsx-panel" id="panel-profile">
+    <div class="dsx-controls">
+      <label class="dsx-field">Broker
+        <select id="prof-broker" class="dsx-select"></select>
+      </label>
+      {% include "core_analysis/includes/_date_range.html" with prefix="prof" %}
+      <button type="button" id="prof-analyze" class="dsx-analyze">Analyze</button>
+      <span class="dsx-sum-asof" id="prof-asof"></span>
+    </div>
+    <div class="dsx-kpis" id="prof-kpis"></div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>TOP NET ACCUMULATION</span><span>net amount · net qty @ avg buy</span></div>
+        <div class="dsx-hbars" id="prof-acc"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>TOP NET RELEASE</span><span>net amount · net qty @ avg sell</span></div>
+        <div class="dsx-hbars" id="prof-rel"></div>
+      </div>
+    </div>
+    <div class="dsx-card dsx-sum-gap">
+      <div class="dsx-card-head neutral dsx-sum-head"><span>SECTOR TILT</span><span>net amount per sector · bought ▸ / ◂ sold</span></div>
+      <div class="dsx-tilt" id="prof-sectors"></div>
+    </div>
+    <div class="dsx-card">
+      <div class="dsx-card-head neutral dsx-sum-head">
+        <span>STOCKS TRADED</span>
+        <input type="text" id="prof-search" class="dsx-multi-search dsx-prof-search" placeholder="Search symbol…" aria-label="Search symbol">
+      </div>
+      <div class="dsx-table-wrap"><table class="dsx-table" id="prof-stocks"></table></div>
     </div>
   </section>
 

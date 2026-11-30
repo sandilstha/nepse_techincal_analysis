@@ -1263,3 +1263,159 @@
 
 /* Thread from a displaced scatter label back to the dot it names. */
 .ms-sc-leader { stroke: var(--ink-3, #7c88a8); stroke-width: 0.6; opacity: 0.45; }
+
+/* ── Market Summary + Broker Profile ─────────────────────────────────── */
+.dsx-sum-asof { margin-left: auto; align-self: center; font: 500 0.75rem/1.2 'Manrope', sans-serif; color: var(--ink-3); }
+.dsx-sum-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dsx-sum-head > span:last-child, .dsx-sum-head .dsx-legend {
+  font: 500 0.6875rem/1.2 'Manrope', sans-serif; text-transform: none; letter-spacing: 0; opacity: .85;
+}
+.dsx-sum-gap { margin: 16px 0; }
+.dsx-grid-2 + .dsx-sum-gap { margin-top: 16px; }
+
+/* ranked bar list */
+.dsx-hbars { padding: 6px 14px 10px; }
+.dsx-hbar {
+  display: grid; grid-template-columns: minmax(90px, 1.3fr) minmax(60px, 1.6fr) auto minmax(90px, auto);
+  align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line);
+  font: 500 0.8125rem/1.2 'Manrope', sans-serif; color: var(--ink-1);
+}
+.dsx-hbar:last-child { border-bottom: 0; }
+.dsx-hbar-link { cursor: pointer; }
+.dsx-hbar-link:hover { background: var(--surface-2); }
+.dsx-hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsx-hbar-by { color: var(--ink-3); font-size: 0.75rem; }
+.dsx-hbar-track { height: 10px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.dsx-hbar-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.dsx-hbar-fill.buy, .dsx-stack-seg.buy, .dsx-tilt-bar.buy, .dsx-sw.buy { background: var(--up); }
+.dsx-hbar-fill.sell, .dsx-stack-seg.sell, .dsx-tilt-bar.sell, .dsx-sw.sell { background: var(--down); }
+.dsx-hbar-val { font-weight: 700; text-align: right; white-space: nowrap; }
+.dsx-hbar-val.num-pos, .dsx-tilt-val.num-pos, .dsx-kpi-val .num-pos { color: var(--up); }
+.dsx-hbar-val.num-neg, .dsx-tilt-val.num-neg, .dsx-kpi-val .num-neg { color: var(--down); }
+.dsx-hbar-sub { color: var(--ink-3); font-size: 0.75rem; text-align: right; white-space: nowrap; }
+
+/* stacked buy|sell turnover */
+.dsx-stack { padding: 8px 14px 12px; }
+.dsx-stack-row {
+  display: grid; grid-template-columns: minmax(120px, 230px) 1fr 90px; align-items: center; gap: 12px;
+  padding: 5px 4px; cursor: pointer; border-radius: 4px; font: 500 0.8125rem/1.2 'Manrope', sans-serif;
+}
+.dsx-stack-row:hover { background: var(--surface-2); }
+.dsx-stack-label { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-1); }
+.dsx-stack-track { display: flex; gap: 2px; height: 14px; }
+.dsx-stack-seg { display: block; height: 100%; }
+.dsx-stack-seg.buy { border-radius: 4px 0 0 4px; }
+.dsx-stack-seg.sell { border-radius: 0 4px 4px 0; }
+.dsx-stack-val { color: var(--ink-2); text-align: right; white-space: nowrap; }
+.dsx-legend { display: inline-flex; align-items: center; gap: 6px; }
+.dsx-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+
+/* sector tilt (diverging) */
+.dsx-tilt { padding: 8px 14px 12px; }
+.dsx-tilt-row {
+  display: grid; grid-template-columns: minmax(110px, 200px) 1fr 100px; align-items: center; gap: 12px;
+  padding: 5px 0; font: 500 0.8125rem/1.2 'Manrope', sans-serif;
+}
+.dsx-tilt-label { text-align: right; color: var(--ink-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsx-tilt-track { position: relative; height: 14px; }
+.dsx-tilt-mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--ink-3); opacity: .5; }
+.dsx-tilt-bar { position: absolute; top: 0; height: 100%; }
+.dsx-tilt-bar.buy { border-radius: 0 4px 4px 0; }
+.dsx-tilt-bar.sell { border-radius: 4px 0 0 4px; }
+.dsx-tilt-val { text-align: right; font-weight: 700; white-space: nowrap; }
+.dsx-prof-search { max-width: 220px; text-transform: none; }
+
+@media (max-width: 640px) {
+  .dsx-hbar { grid-template-columns: 1fr auto; }
+  .dsx-hbar-track { grid-column: 1 / -1; order: 3; }
+  .dsx-stack-row, .dsx-tilt-row { grid-template-columns: 1fr; gap: 4px; }
+  .dsx-stack-label, .dsx-tilt-label { text-align: left; }
+}
+/* A long broker name must not widen the picker past the screen. */
+#panel-profile .dsx-field { min-width: 0; max-width: 100%; }
+#prof-broker { width: 300px; max-width: 100%; }
+
+/* ── Sector Grading tab (Fundamental Analysis) ─────────────────────────── */
+.sg-grade { display: inline-block; min-width: 30px; text-align: center; padding: 1px 8px; border-radius: 999px;
+            border: 1px solid; font-size: 11px; font-weight: 800; }
+.sg-sig { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.sg-sig.sg-pos { background: var(--up-soft, rgba(34,197,94,.15)); color: var(--up, #22c55e); }
+.sg-sig.sg-mid { background: rgba(234,179,8,.14); color: #ca8a04; }
+.sg-sig.sg-neg { background: var(--down-soft, rgba(239,68,68,.15)); color: var(--down, #ef4444); }
+.sg-stale { color: #d97706; font-weight: 600; }
+.sg-bar { display: inline-block; vertical-align: middle; width: 90px; height: 6px; border-radius: 3px;
+          background: var(--line, rgba(128,128,128,.25)); overflow: hidden; margin-right: 6px; }
+.sg-bar > span { display: block; height: 100%; }
+.sg-bar-num { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--ink-3, #8b93a7); }
+#sg-table td, #sg-table th { white-space: nowrap; }
+
+/* ── Hydropower desk ───────────────────────────────────────────────────── */
+.hd-search { width: 240px; max-width: 100%; text-transform: none; }
+a.hd-csv { display: inline-flex; align-items: center; text-decoration: none; }
+.hd-row { cursor: pointer; }
+.hd-row:hover td { background: var(--surface-2); }
+.hd-row.hd-selected td { background: rgba(59,130,246,.12); }
+.hd-th { cursor: pointer; user-select: none; white-space: nowrap; }
+.hd-sym { font-weight: 800; color: var(--accent, #3b82f6); text-decoration: none; }
+.hd-sub { font-size: 11px; color: var(--ink-3, #8b93a7); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hd-dim { color: var(--ink-3, #8b93a7); }
+.hd-pos { color: var(--up, #22c55e); font-weight: 600; }
+.hd-neg { color: var(--down, #ef4444); font-weight: 600; }
+.hd-warn { color: #d97706; font-weight: 700; }
+.hd-flag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+           background: rgba(234,179,8,.14); color: #ca8a04; white-space: nowrap; }
+.hd-grade-Ap, .hd-grade-A { color: var(--up, #22c55e); }
+.hd-grade-B { color: #3b82f6; }
+.hd-grade-C { color: #ca8a04; }
+.hd-grade-D, .hd-grade-E { color: var(--down, #ef4444); }
+.hd-detail { margin-bottom: 14px; }
+.hd-close { background: none; border: 0; color: var(--ink-2); cursor: pointer; font-size: 14px; }
+.hd-chart-wrap { padding: 10px 14px 4px; }
+.hd-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--ink-2); margin-bottom: 4px; }
+.hd-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.hd-sw-wet, .hd-bar-wet { background: #3b82f6; fill: #3b82f6; }
+.hd-sw-dry, .hd-bar-dry { background: #d97706; fill: #d97706; }
+.hd-sw-prev { background: none; border-top: 2px dashed var(--ink-3, #8b93a7); height: 0; width: 14px; border-radius: 0; }
+.hd-svg { width: 100%; height: auto; display: block; }
+.hd-grid { stroke: var(--line, rgba(148,163,184,.18)); stroke-width: 1; }
+.hd-ax { fill: var(--ink-3, #8b93a7); font: 500 10px 'Manrope', system-ui, sans-serif; }
+.hd-ax2 { font-size: 9px; opacity: .8; }
+.hd-prev { fill: none; stroke: var(--ink-2, #94a3b8); stroke-width: 1.6; stroke-dasharray: 4 3; }
+.hd-month-wrap { max-height: 360px; }
+#hd-note a { color: var(--accent, #3b82f6); }
+.hd-bar-part { opacity: .35; }
+
+/* Hydropower map */
+.hd-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; }
+.hd-map { height: 620px; min-height: 420px; background: #0b1220; }
+.hd-rivers { border-left: 1px solid var(--line, rgba(148,163,184,.18)); display: flex; flex-direction: column; min-height: 0; }
+.hd-rivers-head { padding: 9px 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.hd-rivers-list { overflow: auto; max-height: 580px; padding: 0 6px 8px; }
+.hd-river { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; width: 100%;
+            text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px; cursor: pointer;
+            color: var(--ink-1); font: 600 12px/1.25 'Manrope', system-ui, sans-serif; }
+.hd-river:hover { background: var(--surface-2); }
+.hd-river.hd-river-on { background: rgba(59,130,246,.18); outline: 1px solid rgba(59,130,246,.5); }
+.hd-river > span:first-child { grid-column: 1; }
+.hd-river b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+.hd-river-n { grid-column: 1; font-size: 10.5px; font-weight: 500; color: var(--ink-3); }
+.hd-map-legend { background: rgba(15,23,42,.85); color: #e2e8f0; padding: 6px 9px; border-radius: 6px;
+                 font: 600 11px 'Manrope', sans-serif; display: flex; flex-direction: column; gap: 3px; }
+.hd-map-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.hd-map-legend i.hd-lg-dash { background: none; border: 1.5px dashed #cbd5e1; }
+.hd-pop { font: 500 12px/1.35 'Manrope', system-ui, sans-serif; min-width: 220px; }
+.hd-pop table { margin-top: 6px; border-collapse: collapse; width: 100%; }
+.hd-pop td { padding: 1px 0; vertical-align: top; }
+.hd-pop td:first-child { color: #64748b; padding-right: 10px; white-space: nowrap; }
+.hd-pop .hd-sub { color: #64748b; max-width: none; white-space: normal; }
+.hd-pop-btn { margin-top: 8px; width: 100%; padding: 5px; border-radius: 6px; border: 1px solid #2563eb; background: #2563eb;
+              color: #fff; font: 700 12px 'Manrope', sans-serif; cursor: pointer; }
+@media (max-width: 900px) {
+  .hd-map-layout { grid-template-columns: 1fr; }
+  .hd-map { height: 460px; }
+  .hd-rivers { border-left: 0; border-top: 1px solid var(--line, rgba(148,163,184,.18)); }
+  .hd-rivers-list { max-height: 260px; }
+}
+/* Hydropower view pills: make the map easy to find */
+.hd-map-pill { font-weight: 800; }
+.hd-map-pill:not(.active) { border-color: rgba(34,197,94,.55); color: #22c55e; }

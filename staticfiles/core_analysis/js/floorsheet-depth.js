@@ -50,6 +50,10 @@
       var sel = el("md-symbol");
       sel.innerHTML = rows.slice().sort(function (a, b) { return a.symbol < b.symbol ? -1 : 1; })
         .map(function (r) { return "<option value=\"" + r.symbol + "\">" + r.symbol + " (" + r.snapshots + ")</option>"; }).join("");
+      // Default to the most-captured script: the alphabetical first one often has
+      // a single capture, which replays as an empty book.
+      var busiest = rows.reduce(function (a, r) { return !a || r.snapshots > a.snapshots ? r : a; }, null);
+      if (busiest) sel.value = busiest.symbol;
       el("md-ov-sub").textContent = rows.length + " scripts · " + fmt(d.snapshots) + " captures";
       el("md-kpis").innerHTML =
         "<div class='dsx-kpi'><span>" + rows.length + "</span>Scripts captured</div>" +

@@ -382,6 +382,12 @@ def _fetch_page(session, url, label):
     next_url = payload.get("next")
     if next_url:
         next_url = urljoin(response.url, next_url)
+        # With a Host override the upstream paginates with that host; re-point
+        # "next" at the address we actually connect to. See sync_nepse_data.
+        if os.environ.get("NEPSE_API_HOST_HEADER", "").strip():
+            here, nxt = urlparse(url), urlparse(next_url)
+            next_url = urlunparse((here.scheme, here.netloc, nxt.path,
+                                   nxt.params, nxt.query, nxt.fragment))
     return payload, next_url
 
 
@@ -400,6 +406,11 @@ def _configure_session(session, api_base_url="", api_token="", api_key="", api_c
     if origin:
         session.headers["Origin"] = origin
         session.headers["Referer"] = f"{origin}/"
+    # See sync_nepse_data: send a Host header the upstream accepts (e.g. localhost)
+    # when its ALLOWED_HOSTS refuses the LAN IP/hostname. Empty -> no override.
+    host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+    if host_header:
+        session.headers["Host"] = host_header
     if api_token:
         auth_header = os.environ.get("NEPSE_API_AUTH_HEADER", "Authorization").strip() or "Authorization"
         auth_prefix = os.environ.get("NEPSE_API_AUTH_PREFIX", "Bearer").strip()

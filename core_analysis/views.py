@@ -1451,16 +1451,22 @@ def build_dashboard_context(request):
 
     # Life-insurance "Other Indicators" entry form — staff-only inventory tab.
     life_tickers, life_recent, life_spec = [], [], []
+    data_status = None
     if active_tab == "inventory":
         from core_analysis.models import LifeInsuranceIndicator
+        from core_analysis.services import data_status as ds
         from core_analysis.services import life_indicators as li
         by_sec = li.tickers_by_sector()
         life_tickers = [{"sector": sec, "tickers": by_sec.get(sec, [])} for sec in li.SPECS]
         life_recent = list(LifeInsuranceIndicator.objects.order_by("-updated_at")[:20])
         life_spec = li.form_spec()
+        # Freshness strip at the top of the tab — staff only, like the rows.
+        if request.user.is_staff:
+            data_status = ds.build()
 
     return {
         "records": queryset,
+        "data_status": data_status,
         "life_tickers": life_tickers,
         "life_recent": life_recent,
         "life_spec": life_spec,
@@ -1749,48 +1755,11 @@ def crud_operations_handler(request):
         action = request.POST.get("action")
 
         if action == "create":
-            company_symbol = (request.POST.get("company") or "").upper().strip()
-            business_date_raw = (request.POST.get("business_date") or "").strip()
-            external_id_raw = (request.POST.get("external_id") or "").strip()
-            security_id_raw = (request.POST.get("security_id") or "").strip()
-            close_price_raw = (request.POST.get("close_price_adj") or "").strip()
-
-            try:
-                business_date = date.fromisoformat(business_date_raw)
-                external_id = int(external_id_raw)
-                security_id = int(security_id_raw)
-                close_price_adj = Decimal(close_price_raw)
-            except (TypeError, ValueError, InvalidOperation):
-                messages.error(request, "Inventory create failed: enter a valid ticker, date, IDs, and close price.")
-                return redirect("crud_dashboard")
-
-            if not company_symbol:
-                messages.error(request, "Inventory create failed: company ticker is required.")
-                return redirect("crud_dashboard")
-            if close_price_adj <= 0:
-                messages.error(request, "Inventory create failed: close price must be greater than zero.")
-                return redirect("crud_dashboard")
-
-            company_profile, _ = CompanyProfile.objects.get_or_create(
-                symbol=company_symbol,
-                defaults={"security_name": f"Manual profile reference {company_symbol}"},
-            )
-            try:
-                StockPriceAdjustment.objects.create(
-                    external_id=external_id,
-                    business_date=business_date,
-                    company=company_profile,
-                    security_id=security_id,
-                    open_price=0, high_price=0, low_price=0, close_price=0,
-                    open_price_adj=0, high_price_adj=0, low_price_adj=0,
-                    close_price_adj=close_price_adj,
-                    adjustment_factor=Decimal("1.0"),
-                )
-                # Invalidate symbol cache so new company appears in dropdowns
-                cache.delete("nepse_symbol_lists")
-                messages.success(request, f"Inventory row added for {company_symbol} on {business_date}.")
-            except IntegrityError:
-                messages.error(request, "Inventory create failed: this external ID or ticker/date row already exists.")
+            # Removed: daily rows come from the syncs. The form used to create
+            # zero-OHLC rows and placeholder companies from a typo, so a stray
+            # POST (old tab, bookmark) is refused rather than honoured.
+            messages.error(request, "Manual stock rows are no longer accepted; run Sync Price instead.")
+            return redirect("crud_dashboard")
 
         elif action == "update":
             record_id = request.POST.get("record_id")
@@ -2043,4 +2012,52 @@ def trigger_floorsheet_sync_view(request):
     except Exception as e:
         messages.error(request, f"Floorsheet sync failed: {str(e)}")
 
+    return redirect("crud_dashboard")
+
+
+@staff_member_required
+@require_POST
+def trigger_market_cap_sync_view(request):
+    """Pull the newest whole-market cap totals. The close sync does this daily;
+    the button is for the days it did not run."""
+    try:
+        call_command("sync_market_cap", pages=1)
+        messages.success(request, "Market cap sync completed.")
+    except Exception as e:
+        messages.error(request, f"Market cap sync failed: {str(e)}")
+    return redirect("crud_dashboard")
+
+
+@staff_member_required
+@require_POST
+def trigger_market_depth_sync_view(request):
+    """Pull TMS top-5 depth captures for a date range (default: feed's latest)."""
+    from_date_raw = (request.POST.get("from_date") or "").strip()
+    to_date_raw = (request.POST.get("to_date") or "").strip()
+    try:
+        from_date = date.fromisoformat(from_date_raw) if from_date_raw else None
+        to_date = date.fromisoformat(to_date_raw) if to_date_raw else None
+    except ValueError:
+        messages.error(request, "Invalid market depth sync date format. Use YYYY-MM-DD.")
+        return redirect("crud_dashboard")
+    if from_date and to_date and from_date > to_date:
+        messages.error(request, "Market depth sync start date cannot be after the end date.")
+        return redirect("crud_dashboard")
+    if from_date and to_date and (to_date - from_date).days + 1 > 31:
+        messages.error(request, "Market depth sync from the web dashboard is limited to 31 days.")
+        return redirect("crud_dashboard")
+
+    try:
+        kwargs = {}
+        if from_date:
+            kwargs["from_date"] = from_date
+        if to_date:
+            kwargs["to_date"] = to_date
+        call_command("sync_market_depth", **kwargs)
+        messages.success(
+            request,
+            f"Market depth sync completed (from={from_date_raw or 'latest'}, to={to_date_raw or 'latest'}).",
+        )
+    except Exception as e:
+        messages.error(request, f"Market depth sync failed: {str(e)}")
     return redirect("crud_dashboard")

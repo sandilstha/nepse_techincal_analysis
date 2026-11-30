@@ -138,7 +138,7 @@
     var bits = [];
     if (m.date) bits.push(m.date);
     if (m.symbol) bits.push(m.symbol);
-    if (m.from && m.to) bits.push(m.from + " → " + m.to);
+    if (m.from && m.to) bits.push(m.from === m.to ? m.from : m.from + " → " + m.to);
     if (m.n) bits.push(m.n + " sessions");
     // Always state the total; showing only the page count reads as "that's all
     // the data there is".
@@ -159,21 +159,6 @@
     }
     el("nd-caption").textContent = bits.join("  ·  ");
 
-    // "All" cannot be honoured when the server pages — it would mean shipping
-    // millions of rows — so drop the option rather than leave a control that
-    // silently does something else.
-    if (srv) {
-      // Trade-time / largest-trade ordering only applies within one session —
-      // across dates it would cost a filesort of millions of rows. Disable it
-      // rather than leave a control that quietly does nothing.
-      var ord = el("nd-order");
-      if (ord) {
-        ord.disabled = m.single_day === false;
-        ord.title = ord.disabled
-          ? "Available for a single session — set From and To to the same date."
-          : "";
-      }
-    }
 
     var pager = el("nd-pager");
     pager.hidden = srv
@@ -215,22 +200,29 @@
     note.textContent = msgs.join(" ");
   }
 
-  function load(opts) {
-    opts = opts || {};
-    // Any change other than paging invalidates the current page number.
-    if (!opts.keepPage) state.page = 1;
+  // The active filter widgets as query params — shared by the table loader and
+  // the CSV / Excel download, so a download is exactly the report on screen.
+  function collectFilters() {
     var p = new URLSearchParams();
-    ["date", "symbol", "start", "end", "n", "broker", "order"].forEach(function (k) {
+    ["date", "symbol", "start", "end", "n", "broker"].forEach(function (k) {
       var node = el("nd-" + k);
       if (node && node.value) p.set(k, node.value);
     });
-    // Harmless on client-paged reports, which ignore both.
-    p.set("page", state.page);
-    p.set("page_size", state.pageSize);   // may be "all"
     var idx = el("nd-index");
     if (idx && idx.value) p.set("sector", idx.value);
     var all = el("nd-all");
     if (all && all.value) p.set("all", all.value);
+    return p;
+  }
+
+  function load(opts) {
+    opts = opts || {};
+    // Any change other than paging invalidates the current page number.
+    if (!opts.keepPage) state.page = 1;
+    var p = collectFilters();
+    // Harmless on client-paged reports, which ignore both.
+    p.set("page", state.page);
+    p.set("page_size", state.pageSize);   // may be "all"
 
     el("nd-caption").textContent = "Loading…";
     el("nd-table").innerHTML = '<tbody><tr><td class="dsx-loading">Loading…</td></tr></tbody>';
@@ -252,6 +244,47 @@
         el("nd-table").innerHTML = '<tbody><tr><td class="dsx-empty">' +
           "Could not load this report. Reload the page and try again.</td></tr></tbody>";
         el("nd-note").hidden = true;
+      });
+  }
+
+  // ── CSV / Excel download ────────────────────────────────────────────────
+  // Fetches to a blob rather than navigating, so a refusal (e.g. the floor
+  // sheet declining a too-wide window) surfaces in the note bar instead of
+  // replacing the page with a raw error.
+  function download(fmt, btn) {
+    var p = collectFilters();
+    p.set("format", fmt);
+    var label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    fetch(ND.exportUrl + "?" + p.toString(), {
+      headers: { "X-Requested-With": "XMLHttpRequest" }
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          return res.json().then(
+            function (d) { throw new Error((d && d.error) || "Export failed."); },
+            function () { throw new Error("Export failed."); }
+          );
+        }
+        var disp = res.headers.get("Content-Disposition") || "";
+        var m = /filename="?([^"]+)"?/.exec(disp);
+        var name = m ? m[1] : (ND.slug + "." + (fmt === "xlsx" ? "xlsx" : "csv"));
+        return res.blob().then(function (b) { return { blob: b, name: name }; });
+      })
+      .then(function (o) {
+        var href = URL.createObjectURL(o.blob);
+        var a = document.createElement("a");
+        a.href = href; a.download = o.name;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(href); }, 1500);
+        var note = el("nd-note"); if (note) note.hidden = true;
+      })
+      .catch(function (e) {
+        var note = el("nd-note");
+        if (note) { note.hidden = false; note.textContent = e.message || "Could not export this report."; }
+      })
+      .finally(function () {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
       });
   }
 
@@ -394,11 +427,15 @@
   document.addEventListener("DOMContentLoaded", function () {
     seedDates();
 
-    ["nd-date", "nd-start", "nd-end", "nd-n", "nd-index", "nd-all", "nd-broker",
-     "nd-order"].forEach(function (id) {
+    ["nd-date", "nd-start", "nd-end", "nd-n", "nd-index", "nd-all", "nd-broker"].forEach(function (id) {
       var n = el(id);
       if (n) n.addEventListener("change", load);
     });
+
+    var dcsv = el("nd-dl-csv");
+    if (dcsv) dcsv.addEventListener("click", function () { download("csv", this); });
+    var dxlsx = el("nd-dl-xlsx");
+    if (dxlsx) dxlsx.addEventListener("click", function () { download("xlsx", this); });
 
     var q = el("nd-q");
     if (q) {

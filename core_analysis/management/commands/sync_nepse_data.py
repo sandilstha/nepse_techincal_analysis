@@ -431,6 +431,18 @@ def _fetch_page(session, url, label):
     next_url = payload.get("next")
     if next_url:
         next_url = urljoin(response.url, next_url)
+        # With a Host override, the upstream builds its absolute "next" link from
+        # that header (e.g. http://localhost/...page=2), which won't route back to
+        # the feed. Keep only the path+query and re-point it at the address we
+        # actually connect to.
+        # Only a link built from that override host is re-pointed; any other
+        # host is left as-is so the same-origin guard still sees it.
+        host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+        nxt = urlparse(next_url)
+        if host_header and (nxt.hostname or "").lower() == urlparse("//" + host_header).hostname:
+            here = urlparse(url)
+            next_url = urlunparse((here.scheme, here.netloc, nxt.path,
+                                   nxt.params, nxt.query, nxt.fragment))
     return payload, next_url
 
 
@@ -449,6 +461,14 @@ def _configure_session(session, api_base_url="", api_token="", api_key="", api_c
     if origin:
         session.headers["Origin"] = origin
         session.headers["Referer"] = f"{origin}/"
+    # Some upstream data servers run Django with a restrictive ALLOWED_HOSTS that
+    # only lists localhost, so a request addressed to their LAN IP/hostname is
+    # refused with 400 DisallowedHost. NEPSE_API_HOST_HEADER lets us send a
+    # Host header the server accepts (e.g. "localhost") while still connecting to
+    # its real address. Empty by default -> no override, no effect on anyone else.
+    host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+    if host_header:
+        session.headers["Host"] = host_header
     if api_token:
         auth_header = os.environ.get("NEPSE_API_AUTH_HEADER", "Authorization").strip() or "Authorization"
         auth_prefix = os.environ.get("NEPSE_API_AUTH_PREFIX", "Bearer").strip()
