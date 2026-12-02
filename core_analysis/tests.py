@@ -3776,7 +3776,7 @@ class DebentureAuctionTests(TestCase):
         self.assertEqual(data["lots"][0]["coupon_pct"], 10.0)
         self.assertEqual([f["fund"] for f in data["funds"]], ["fund a", "fund b"])
         self.assertEqual((data["bids"], data["buy_target"]), ({"AAAD85": 1050.5}, "around 3 crore"))
-        r = self.client.get(f"/fundamentals/auction/?id={auc.id}&lo=6&hi=7")
+        r = self.client.get(f"/fundamentals/auction/?id={auc.id}&rate=6")
         body = r.json()
         self.assertTrue(body["ok"])
         rows = {x["symbol"]: x for x in body["rows"]}
@@ -3784,8 +3784,7 @@ class DebentureAuctionTests(TestCase):
         self.assertEqual(rows["AAAD85"]["status"], "no price")
         self.assertIsNotNone(rows["AAAD85"]["bid_ytm"])
         self.assertEqual(body["kpis"]["budget"], 50000000)
-        csv_resp = self.client.get(f"/fundamentals/auction/?id={auc.id}&format=csv")
-        self.assertIn("Bid for 6% YTM", csv_resp.content.decode())
+        self.assertIn("Fair price at 6%", self.client.get(f"/fundamentals/auction/?id={auc.id}&rate=6&format=csv").content.decode())
 
     def test_book_closure_rule_full_coupon_until_last_buy_day(self):
         from datetime import date
@@ -3808,3 +3807,15 @@ class DebentureAuctionTests(TestCase):
         d = da.build(source="all", today=date(2026, 12, 2))
         self.assertEqual((d["source"], d["auction"]["id"], d["rows"][0]["units"]), ("all", "all", 1_000_000))
         self.assertEqual(self.client.get("/fundamentals/auction/?id=all").json()["source"], "all")
+
+
+    def test_valuation_against_interest_rate(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        self.assertEqual(da.valuation(7.0, 6.0), "Undervalued")
+        self.assertEqual(da.valuation(5.0, 6.0), "Overvalued")
+        self.assertEqual(da.valuation(6.1, 6.0), "Fair")
+        today = date(2026, 12, 2)
+        flows = da.cash_flows(10.0, date(2030, 1, 1), today)
+        fair = da.present_value(flows, today, 0.06)
+        self.assertAlmostEqual(da.irr(flows, today, fair), 0.06, places=6)   # priced at fair -> yields the rate

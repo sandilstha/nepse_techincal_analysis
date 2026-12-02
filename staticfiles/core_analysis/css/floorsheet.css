@@ -1516,3 +1516,7 @@ a.hd-csv { display: inline-flex; align-items: center; text-decoration: none; }
 .da-nc-soon { color: var(--up, #22c55e); font-weight: 700; }
 .da-nc-ex { opacity: .55; }
 .da-rule { border-left: 3px solid var(--accent); }
+.da-val { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.da-val-undervalued { background: rgba(34, 197, 94, .15); color: var(--up, #22c55e); }
+.da-val-overvalued { background: rgba(220, 38, 38, .16); color: #ef4444; }
+.da-val-fair { background: rgba(100, 116, 139, .16); color: var(--ink-2); }

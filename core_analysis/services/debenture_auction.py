@@ -276,28 +276,58 @@ class _Lot:
         self.bid_rate = None
 
 
-def build(auction_id=None, today: date | None = None, targets=None, source: str = "auction") -> dict:
-    """Live YTM sheet. ``source`` "auction" (a stored auction) or "all" (every listed debenture).
+FAIR_BAND_PCT = 0.25     # YTM within ±0.25 percentage points of the rate counts as "Fair"
+DEFAULT_RATE_PCT = 6.0   # used only when the bond register has no benchmark
 
-    ``targets`` overrides the two target YTMs (in %).
+
+def benchmark_rate():
+    """Current interest rate to compare against: the bond register's benchmark (govt bond) yield."""
+    from core_analysis.models import BondValuation
+
+    b = (BondValuation.objects.exclude(benchmark_pct=None).order_by("-valuation_date")
+         .values("benchmark_pct", "valuation_date").first())
+    if b:
+        return {"pct": round(float(b["benchmark_pct"]), 3),
+                "as_of": b["valuation_date"].isoformat() if b["valuation_date"] else None,
+                "label": "Benchmark (government bond) yield from the bond register"}
+    return {"pct": DEFAULT_RATE_PCT, "as_of": None, "label": "Default rate"}
+
+
+def valuation(ytm_pct, rate_pct):
+    """Undervalued = yields more than the rate (price below fair); Overvalued = yields less."""
+    if ytm_pct is None or rate_pct is None:
+        return None
+    if ytm_pct >= rate_pct + FAIR_BAND_PCT:
+        return "Undervalued"
+    if ytm_pct <= rate_pct - FAIR_BAND_PCT:
+        return "Overvalued"
+    return "Fair"
+
+
+def build(auction_id=None, today: date | None = None, rate=None, source: str = "all") -> dict:
+    """Live YTM sheet against the current interest rate.
+
+    ``source`` "all" (every listed debenture, default) or "auction" (a stored auction, ``auction_id``
+    or the latest). ``rate`` is the interest rate in % to value against; default = benchmark_rate().
+    Fair price = present value of the remaining cash flows at that rate.
     """
     from core_analysis.models import BondValuation, DebentureAuction
 
     today = today or date.today()
     auctions = list(DebentureAuction.objects.values("id", "name"))
+    bench = benchmark_rate()
+    rate_pct = bench["pct"] if rate is None else float(rate)
     if source == "all":
         auc = None
         lots = [_Lot(b) for b in BondValuation.objects.exclude(maturity_date=None).order_by("maturity_date", "symbol")]
         if not lots:
             return {"ok": False, "error": "Bond register is empty (load_bond_valuations).", "auctions": auctions}
-        t_lo, t_hi = targets or (6.0, 7.0)
     else:
         auc = (DebentureAuction.objects.filter(pk=auction_id).first() if auction_id
                else DebentureAuction.objects.first())
         if not auc:
             return {"ok": False, "error": "No auction loaded yet. Run: python manage.py import_debenture_auction <file.xlsx>",
                     "auctions": auctions}
-        t_lo, t_hi = targets or (auc.target_ytm_low, auc.target_ytm_high)
         lots = list(auc.lots.all())
     prices = _latest_prices([l.symbol for l in lots])
     rows = []
@@ -306,8 +336,8 @@ def build(auction_id=None, today: date | None = None, targets=None, source: str 
         pdate, price = prices.get(l.symbol, (None, None))
         matured = l.maturity_date is not None and l.maturity_date <= today
         days_left = (l.maturity_date - today).days if l.maturity_date else None
-        ytm = irr(flows, today, price) if price else None
-        bid_ytm = irr(flows, today, l.bid_rate) if l.bid_rate else None
+        ytm = _pct(irr(flows, today, price) if price else None)
+        fair = round(present_value(flows, today, rate_pct / 100.0), 2) if flows else None
         stale = (today - pdate).days if pdate else None
         status = ("matured" if matured else "no price" if price is None
                   else "matures soon" if days_left is not None and days_left <= 30
@@ -320,35 +350,38 @@ def build(auction_id=None, today: date | None = None, targets=None, source: str 
             "price": price, "price_date": pdate.isoformat() if pdate else None, "price_age": stale,
             "value": round(price * l.units, 2) if price and l.units else None,
             "total_cash": round(sum(a for _, a in flows), 2) if flows else None,
-            "ytm": _pct(ytm), "simple_ytm": _pct(simple_yield(flows, today, price) if price else None),
-            "bid_lo": round(present_value(flows, today, t_lo / 100.0), 2) if flows else None,
-            "bid_hi": round(present_value(flows, today, t_hi / 100.0), 2) if flows else None,
-            "bid_rate": l.bid_rate, "bid_ytm": _pct(bid_ytm),
+            "ytm": ytm, "simple_ytm": _pct(simple_yield(flows, today, price) if price else None),
+            "fair": fair,
+            "gap_pct": round((price - fair) / fair * 100, 2) if price and fair else None,
+            "spread_bp": round((ytm - rate_pct) * 100) if ytm is not None else None,
+            "valuation": None if matured or status == "matures soon" else valuation(ytm, rate_pct),
+            "bid_rate": l.bid_rate, "bid_ytm": _pct(irr(flows, today, l.bid_rate) if l.bid_rate else None),
             "bid_value": round(l.bid_rate * l.units, 2) if l.bid_rate and l.units else None,
             "status": status,
             "next_coupon": next_coupon(l.coupon_pct, l.maturity_date, today, l.frequency, l.par_value),
-            # [days from today, amount] so the page can re-price any bid or target without a round trip
+            # [days from today, amount] so the page can re-price any bid or rate without a round trip
             "flows": [[(d - today).days, round(a, 4)] for d, a in flows],
         })
     funds = [{"fund": f.fund, "budget": f.budget} for f in auc.funds.all()] if auc else []
     live = [r for r in rows if r["status"] != "matured"]
-    bids = [r for r in rows if r["bid_rate"]]
     return {
         "ok": True, "today": today.isoformat(), "auctions": auctions, "source": "all" if auc is None else "auction",
+        "rate": rate_pct, "benchmark": bench, "fair_band": FAIR_BAND_PCT,
         "rules": {"book_close_days": BOOK_CLOSE_DAYS, "settle_days": SETTLE_DAYS, "coupon_soon_days": COUPON_SOON_DAYS},
         "auction": ({"id": "all", "name": "All listed debentures", "buy_target": "", "source_file": "bond register",
                      "auction_date": None} if auc is None else
                     {"id": auc.id, "name": auc.name, "buy_target": auc.buy_target, "source_file": auc.source_file,
                      "auction_date": auc.auction_date.isoformat() if auc.auction_date else None}),
-        "targets": [t_lo, t_hi], "rows": rows, "funds": funds,
+        "rows": rows, "funds": funds,
         "kpis": {
             "lots": len(rows), "live": len(live), "matured": len(rows) - len(live),
             "offer_value": round(sum(r["value"] or 0 for r in live), 2),
             "budget": round(sum(f["budget"] for f in funds), 2),
-            "bids": len(bids),
+            "bids": sum(1 for r in rows if r["bid_rate"]),
             "coupon_soon": sum(1 for r in live if r["next_coupon"] and r["next_coupon"]["eligible"]
                                and r["next_coupon"]["days_to_buy_by"] <= COUPON_SOON_DAYS),
-            "above_t2": sum(1 for r in live if r["ytm"] is not None and r["ytm"] >= t_hi and r["status"] != "matures soon"),
+            "undervalued": sum(1 for r in live if r["valuation"] == "Undervalued"),
+            "overvalued": sum(1 for r in live if r["valuation"] == "Overvalued"),
             "latest_price": max((r["price_date"] for r in rows if r["price_date"]), default=None),
         },
     }

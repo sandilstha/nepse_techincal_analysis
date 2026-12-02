@@ -1,4 +1,4 @@
-/* Latest YTM tab — live debenture YTM, bid price for a target YTM, next coupon (book closure), auction budget. */
+/* Latest YTM tab — live debenture YTM vs the current interest rate (fair price, under/overvalued), next coupon (book closure), auction bids. */
 (function () {
   "use strict";
   var CFG = window.DA_CONFIG || {};
@@ -50,9 +50,15 @@
     var b = savedBids()["qty:" + r.symbol];
     return b != null ? b : null;
   }
-  function targets() {
-    var lo = parseFloat(el("da-t1").value), hi = parseFloat(el("da-t2").value);
-    return [isNaN(lo) ? data.targets[0] : lo, isNaN(hi) ? data.targets[1] : hi];
+  // Current interest rate (%) every debenture is valued against; blank = the benchmark.
+  function rate() {
+    var v = parseFloat(el("da-rate").value);
+    return isNaN(v) ? data.benchmark.pct : v;
+  }
+  function valuation(ytm, r) {
+    if (ytm == null) return null;
+    var band = data.fair_band || 0.25;
+    return ytm >= r + band ? "Undervalued" : ytm <= r - band ? "Overvalued" : "Fair";
   }
 
   var STATUS = {
@@ -64,13 +70,15 @@
   };
 
   function computed() {
-    var t = targets();
+    var rt = rate();
     return data.rows.map(function (r) {
       var bid = bidFor(r), qty = qtyFor(r);
       var o = Object.assign({}, r);
       o.bid = bid;
-      o.t1 = r.flows.length ? pv(r.flows, t[0] / 100) : null;
-      o.t2 = r.flows.length ? pv(r.flows, t[1] / 100) : null;
+      o.fair = r.flows.length ? pv(r.flows, rt / 100) : null;
+      o.gap_pct = o.fair && r.price ? (r.price - o.fair) / o.fair * 100 : null;
+      o.spread_bp = r.ytm == null ? null : Math.round((r.ytm - rt) * 100);
+      o.valuation = r.status === "matured" || r.status === "matures soon" ? null : valuation(r.ytm, rt);
       o.bidYtm = bid ? irr(r.flows, bid) : null;
       o.qty = qty;
       o.cost = bid && qty ? bid * qty : null;
@@ -82,15 +90,17 @@
   var COLS = [
     { k: "symbol", h: "Debenture" },
     { k: "status", h: "Status" },
-    { k: "units", h: "Units on offer", num: 1 },
+    { k: "units", h: "Units", num: 1 },
     { k: "coupon", h: "Coupon", num: 1 },
     { k: "maturity", h: "Maturity" },
     { k: "years_left", h: "Yrs", num: 1 },
     { k: "price", h: "LTP", num: 1 },
     { k: "ytm", h: "YTM at LTP", num: 1 },
+    { k: "spread_bp", h: "Spread vs RATE", num: 1 },
+    { k: "fair", h: "Fair price @ RATE", num: 1 },
+    { k: "gap_pct", h: "LTP vs fair", num: 1 },
+    { k: "valuation", h: "Valuation" },
     { k: "nc_by", h: "Next coupon · last buy day" },
-    { k: "t1", h: "Bid @ T1", num: 1 },
-    { k: "t2", h: "Bid @ T2", num: 1 },
     { k: "bid", h: "Our bid", num: 1 },
     { k: "bidYtm", h: "YTM at our bid", num: 1 },
     { k: "qty", h: "Units to buy", num: 1 },
@@ -121,13 +131,14 @@
   }
 
   function render() {
-    var t = targets(), rows = computed();
+    var rt = rate(), rows = computed();
     var q = (el("da-search").value || "").trim().toLowerCase(), show = el("da-show").value;
     rows = rows.filter(function (r) {
       if (q && r.symbol.toLowerCase().indexOf(q) < 0) return false;
       if (show === "bids" && !r.bid) return false;
       if (show === "live" && r.status === "matured") return false;
-      if (show === "t2" && !(r.ytm != null && r.ytm >= t[1] && r.status !== "matured")) return false;
+      if (show === "under" && r.valuation !== "Undervalued") return false;
+      if (show === "over" && r.valuation !== "Overvalued") return false;
       if (show === "coupon" && !couponSoon(r)) return false;
       return true;
     });
@@ -140,15 +151,20 @@
       });
     }
     var head = "<thead><tr>" + COLS.map(function (c) {
-      var h = c.h.replace("T1", t[0] + "%").replace("T2", t[1] + "%");
+      var h = c.h.replace("RATE", rt + "%");
       var arrow = c.k === sortKey ? (sortDir < 0 ? " ▾" : " ▴") : "";
       return "<th class='da-th" + (c.num ? " num" : "") + "' data-k='" + c.k + "'>" + h + arrow + "</th>";
     }).join("") + "</tr></thead>";
     var body = rows.map(function (r) {
       var st = STATUS[r.status] || ["", ""];
       var dead = r.status === "matured";
-      var ytmCls = r.ytm == null ? "" : r.ytm >= t[1] ? "hd-pos" : r.ytm < t[0] ? "hd-neg" : "";
-      var bidCls = r.bidYtm == null ? "" : r.bidYtm >= t[1] ? "hd-pos" : r.bidYtm < t[0] ? "hd-neg" : "";
+      var tone = function (v) { return v === "Undervalued" ? "hd-pos" : v === "Overvalued" ? "hd-neg" : ""; };
+      var ytmCls = tone(r.valuation);
+      var bidCls = tone(valuation(r.bidYtm, rt));
+      var valTag = r.valuation
+        ? "<span class='da-val da-val-" + r.valuation.toLowerCase() + "' title='YTM " + (r.ytm == null ? "—" : r.ytm.toFixed(2)) +
+          "% vs rate " + rt + "%'>" + r.valuation + "</span>"
+        : "<span class='hd-dim'>—</span>";
       var ageNote = r.price_date ? "Last trade " + r.price_date + (r.price_age ? " (" + r.price_age + " days ago)" : "") : "";
       return "<tr class='da-row" + (dead ? " da-dead" : "") + "' data-sym='" + esc(r.symbol) + "'>" +
         "<td><b>" + esc(r.symbol) + "</b></td>" +
@@ -160,9 +176,11 @@
         "<td class='num' title='" + esc(ageNote) + "'>" + num(r.price, 1) + "</td>" +
         "<td class='num " + ytmCls + "' title='Simple yield (workbook method): " + (r.simple_ytm == null ? "—" : r.simple_ytm.toFixed(2) + "%") + "'>" +
           (r.ytm == null ? "<span class='hd-dim'>—</span>" : r.ytm.toFixed(2) + "%") + "</td>" +
+        "<td class='num " + ytmCls + "'>" + (r.spread_bp == null ? "<span class='hd-dim'>—</span>" : (r.spread_bp > 0 ? "+" : "") + r.spread_bp + " bp") + "</td>" +
+        "<td class='num'>" + num(r.fair, 2) + "</td>" +
+        "<td class='num " + ytmCls + "'>" + (r.gap_pct == null ? "<span class='hd-dim'>—</span>" : (r.gap_pct > 0 ? "+" : "") + r.gap_pct.toFixed(1) + "%") + "</td>" +
+        "<td>" + valTag + "</td>" +
         "<td>" + couponCell(r) + "</td>" +
-        "<td class='num'>" + num(r.t1, 2) + "</td>" +
-        "<td class='num'>" + num(r.t2, 2) + "</td>" +
         "<td class='num'>" + (dead ? "" : "<input class='da-in' type='number' step='0.01' min='0' data-f='bid' value='" + (r.bid == null ? "" : r.bid) + "' placeholder='—'>") + "</td>" +
         "<td class='num " + bidCls + "'>" + (r.bidYtm == null ? "<span class='hd-dim'>—</span>" : r.bidYtm.toFixed(2) + "%") + "</td>" +
         "<td class='num'>" + (dead ? "" : "<input class='da-in da-qty' type='number' step='1' min='0' data-f='qty' value='" + (r.qty == null ? "" : r.qty) + "' placeholder='0'>") + "</td>" +
@@ -184,18 +202,24 @@
       return "<div class='dsx-kpi'><span class='dsx-kpi-label'>" + label + "</span><span class='dsx-kpi-val " + (cls || "") + "'>" +
         val + "</span><span class='dsx-kpi-sub'>" + sub + "</span></div>";
     }
-    var left = k.budget - cost, t = targets();
+    var left = k.budget - cost, rt = rate(), b = data.benchmark;
+    var under = rows.filter(function (r) { return r.valuation === "Undervalued"; }).length;
+    var over = rows.filter(function (r) { return r.valuation === "Overvalued"; }).length;
+    var rateKpi = kpi("Current interest rate", rt + "%",
+      rt === b.pct ? "govt bond benchmark" + (b.as_of ? ", " + esc(b.as_of) : "") : "your rate · benchmark " + b.pct + "%");
+    var valKpi = kpi("Undervalued / Overvalued", "<span class='num-pos'>" + under + "</span> / <span class='num-neg'>" + over + "</span>",
+      "YTM above / below " + rt + "% (±" + (data.fair_band || 0.25) + "% = fair)");
     if (data.source === "all") {
       el("da-kpis").innerHTML =
+        rateKpi + valKpi +
         kpi("Listed debentures", k.live + " / " + k.lots, k.matured ? k.matured + " matured, still in the register" : "all still live") +
-        kpi("YTM ≥ " + t[1] + "% at LTP", k.above_t2, "excluding lots maturing within 30 days", k.above_t2 ? "num-pos" : "") +
         kpi("Coupon buy window open", k.coupon_soon, "last buy day within 15 days — full 6-month coupon", k.coupon_soon ? "num-pos" : "") +
-        kpi("Planned cost", crore(cost), picked.length + " lines typed on this page") +
-        kpi("Avg YTM at our bids", wy == null ? "—" : wy.toFixed(2) + "%", "weighted by cost") +
-        kpi("Prices to", esc(k.latest_price || "—"), "latest NEPSE close per debenture");
+        kpi("Prices to", esc(k.latest_price || "—"), "latest NEPSE close per debenture") +
+        (picked.length ? kpi("Planned cost", crore(cost), picked.length + " lines typed on this page") +
+          kpi("Avg YTM at our bids", wy == null ? "—" : wy.toFixed(2) + "%", "weighted by cost") : "");
       return;
     }
-    el("da-kpis").innerHTML =
+    el("da-kpis").innerHTML = rateKpi + valKpi +
       kpi("Debentures on offer", k.live + " / " + k.lots, k.matured ? k.matured + " already matured" : "all still live", k.matured ? "num-neg" : "") +
       kpi("Offer value at LTP", crore(k.offer_value), "units × last price, live lots") +
       kpi("Fund budget", crore(k.budget), data.funds.map(function (f) { return esc(f.fund) + " " + crore(f.budget); }).join(" · ") || "no budgets") +
@@ -208,8 +232,7 @@
 
   function load() {
     loading = true;
-    var url = CFG.api + "?id=" + encodeURIComponent(el("da-list").value || "") +
-      "&lo=" + encodeURIComponent(el("da-t1").value) + "&hi=" + encodeURIComponent(el("da-t2").value);
+    var url = CFG.api + "?id=" + encodeURIComponent(el("da-list").value || "") + "&rate=" + encodeURIComponent(el("da-rate").value);
     fetch(url).then(function (r) { return r.json(); }).then(function (d) {
       loading = false;
       if (!d.ok) {
@@ -217,12 +240,11 @@
         return;
       }
       data = d;
-      var opts = d.auctions.map(function (a) { return "<option value='" + a.id + "'>" + esc(a.name) + "</option>"; }).join("") +
-        "<option value='all'>All listed debentures</option>";
-      el("da-list").innerHTML = opts;
-      el("da-list").value = String(d.auction.id);
-      el("da-title").textContent = ("Latest YTM — " + d.auction.name).toUpperCase();
-      document.querySelector(".da-auction-only") && [].forEach.call(document.querySelectorAll(".da-auction-only"), function (x) { x.hidden = d.source === "all"; });
+      el("da-list").innerHTML = "<option value=''>All listed debentures</option>" +
+        d.auctions.map(function (a) { return "<option value='" + a.id + "'>" + esc(a.name) + "</option>"; }).join("");
+      el("da-list").value = d.source === "all" ? "" : String(d.auction.id);
+      if (el("da-rate").value === "") el("da-rate").value = d.benchmark.pct;
+      el("da-title").textContent = "LATEST YTM VS CURRENT INTEREST RATE";
       render();
     }).catch(function () {
       loading = false;
@@ -232,13 +254,13 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     if (!el("panel-auction")) return;
-    ["da-t1", "da-t2"].forEach(function (id) { el(id).addEventListener("input", function () { if (data) render(); }); });
+    el("da-rate").addEventListener("input", function () { if (data) render(); });
     el("da-search").addEventListener("input", function () { if (data) render(); });
     el("da-show").addEventListener("change", function () { if (data) render(); });
     el("da-refresh").addEventListener("click", load);
     el("da-list").addEventListener("change", function () { sortKey = null; load(); });
     el("da-csv").addEventListener("click", function () {
-      el("da-csv").href = CFG.api + "?format=csv&id=" + encodeURIComponent(el("da-list").value || "") + "&lo=" + encodeURIComponent(el("da-t1").value) + "&hi=" + encodeURIComponent(el("da-t2").value);
+      el("da-csv").href = CFG.api + "?format=csv&id=" + encodeURIComponent(el("da-list").value || "") + "&rate=" + encodeURIComponent(el("da-rate").value);
     });
     el("da-reset").addEventListener("click", function () {
       if (!data) return;

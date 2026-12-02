@@ -375,18 +375,17 @@
             <option value="">Loading…</option>
           </select>
         </div>
-        <div class="dsx-field">Target YTM 1 (%)
-          <input id="da-t1" class="dsx-select da-target" type="number" step="0.25" value="6" title="Bid price that gives this yield">
-        </div>
-        <div class="dsx-field">Target YTM 2 (%)
-          <input id="da-t2" class="dsx-select da-target" type="number" step="0.25" value="7" title="Bid price that gives this yield">
+        <div class="dsx-field">Current interest rate (%)
+          <input id="da-rate" class="dsx-select da-target" type="number" step="0.05"
+                 title="Rate to value every debenture against. Starts at the government bond benchmark; type a fixed-deposit or other rate to compare.">
         </div>
         <div class="dsx-field">Show
           <select id="da-show" class="dsx-select">
             <option value="">All debentures</option>
+            <option value="under">Undervalued only</option>
+            <option value="over">Overvalued only</option>
             <option value="live">Not matured</option>
             <option value="bids">Only with our bid</option>
-            <option value="t2">YTM at LTP ≥ target 2</option>
             <option value="coupon">Coupon buy window open (≤ 15 days)</option>
           </select>
         </div>
@@ -406,20 +405,29 @@
           <span class="dsx-ad-sub"><span id="da-sub"></span></span>
         </div>
         <div class="dsx-table-wrap"><table class="dsx-table" id="da-table">
-          <tbody><tr><td class="dsx-empty">Loading auction…</td></tr></tbody>
+          <tbody><tr><td class="dsx-empty">Loading debentures…</td></tr></tbody>
         </table></div>
+        <div class="dsx-ad-note da-rule">
+          <b>Overvalued or undervalued — compare the YTM with the current interest rate.</b>
+          <b>Fair price</b> = what the remaining coupons and principal are worth at the current interest rate.
+          <b>Undervalued</b> (green): LTP below the fair price, so the debenture yields <i>more</i> than the rate — cheap.
+          <b>Overvalued</b> (red): LTP above the fair price, so it yields <i>less</i> than the rate — expensive.
+          <b>Fair</b>: YTM within ±0.25% of the rate. <b>Spread</b> = YTM minus the rate in basis points (100 bp = 1%).
+          The rate starts at the bond register's government-bond benchmark (date shown above); type a fixed-deposit rate
+          or your required return to compare against that instead — everything re-values instantly.
+          A bank debenture normally yields somewhat above the government rate because of credit risk.
+        </div>
         <div class="dsx-ad-note">
-          Lots, fund budgets and the planned bids come from the auction workbook
-          (<code>python manage.py import_debenture_auction "file.xlsx"</code>); <b>LTP</b> is the latest NEPSE close,
+          <b>List</b>: all listed debentures (bond register) or a stored auction — lots, fund budgets and planned bids come from the
+          auction workbook (<code>python manage.py import_debenture_auction "file.xlsx"</code>). <b>LTP</b> is the latest NEPSE close,
           so the sheet is always current. Hover an LTP for its trade date.
           <b>Cash flows</b>: coupons of par × coupon ÷ 2 on about 14 January and 16 July (end of Poush / Ashadh),
           then par plus interest for the extra days at maturity — the same schedule as the workbook.
           <b>YTM</b> = yearly yield if bought at that price and held to maturity (internal rate of return; NEPSE debentures trade flat,
           so the price already includes accrued interest). Hover a YTM for the workbook's simpler yield.
-          <b>Bid @ x%</b> = the highest price that still gives x% — bid at or below it.
           <b>Our bid</b> and <b>Units to buy</b> can be typed in; the YTM, cost and budget update at once and are remembered in this browser
           (Reset my edits goes back to the workbook's bids).
-          Green YTM = at or above target 2, red = below target 1.           <b>Matured</b> lots have been repaid — drop them;
+          <b>Matured</b> lots have been repaid — drop them;
           <b>matures soon</b> (≤ 30 days) shows a huge annualised yield on a tiny gain.
         </div>
         <div class="dsx-ad-note da-rule">

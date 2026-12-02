@@ -30,9 +30,10 @@ class Command(BaseCommand):
         self.stdout.write(f"{auc.name}: {len(data['lots'])} debentures, {len(data['funds'])} funds "
                           f"(Rs {sum(f['budget'] for f in data['funds']):,.0f}), {len(data['bids'])} planned bids"
                           + (f", buy target {data['buy_target']}" if data["buy_target"] else ""))
-        res = da.build(auc.id)
+        res = da.build(auc.id, source="auction")
+        self.stdout.write(f"valued at {res['rate']:g}% ({res['benchmark']['label']})")
         for r in res["rows"]:
             self.stdout.write(f"  {r['symbol']:<11} {r['status']:<14} price {r['price'] or '-':>8}  "
                               f"YTM {r['ytm'] if r['ytm'] is not None else '-':>7}  "
-                              f"bid@{res['targets'][0]:g}% {r['bid_lo'] or '-':>8}  bid {r['bid_rate'] or '-'}")
+                              f"fair {r['fair'] or '-':>8}  {r['valuation'] or '':<11} bid {r['bid_rate'] or '-'}")
         self.stdout.write(self.style.SUCCESS("done"))
