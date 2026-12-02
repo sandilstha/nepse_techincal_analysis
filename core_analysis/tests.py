@@ -3686,3 +3686,125 @@ class ChecklistTrackTests(TestCase):
         r = self.client.get("/fundamentals/checklist/track/")
         self.assertEqual(r.status_code, 200)
         self.assertFalse(r.json()["ok"])
+
+
+class HydroResearchTests(TestCase):
+    HEAD = ("Symbol,Company,Review Priority,Risk / Event Tags,Direct Hydro Capacity (MW),Project Stage,"
+            "Contracted Energy (GWh/yr),Energy Basis,MCAP per GWh (NPR m),MCAP per MW (NPR m),"
+            "Issuer Rating (latest),Rating Band,Rating Agency,Rating Date,Direct Projects & Status,"
+            "Investments / Subsidiaries / Associates,Construction / COD Progress (dated),"
+            "Credit & Operational Watchouts,Promoters / Major Shareholders")
+
+    def _csv(self, *rows):
+        return ",,,\n,,ANALYST VIEW,,\n" + self.HEAD + "\n" + "\n".join(rows) + "\n"
+
+    def test_parse_and_sync_replaces(self):
+        from core_analysis.models import HydroCompanyResearch
+        from core_analysis.services import hydro_research as hr
+        text = self._csv('upper,Upper Tamakoshi,HIGH,DEBT,456.0,Operating,"2,281.0",PPA,,,D,C / D,ICRA,27-May-26,'
+                         '"456 MW, operating","a\nb",x,y,z',
+                         "SOHL,Solu,ROUTINE,,82,Operating,444.7,Ref,,,,,,,p,i,c,w,pr")
+        rows = hr.parse_sheet(text)
+        self.assertEqual([r["symbol"] for r in rows], ["UPPER", "SOHL"])
+        self.assertEqual(rows[0]["contracted_gwh"], 2281.0)
+        self.assertEqual(rows[0]["rating_date"].isoformat(), "2026-05-27")
+        self.assertEqual(rows[0]["investments"], "a\nb")
+        self.assertIsNone(rows[1]["mcap_per_mw"])
+        hr.sync(text, log=lambda *a: None)
+        self.assertEqual(HydroCompanyResearch.objects.count(), 2)
+        res = hr.sync(self._csv("SOHL,Solu,HIGH,,82,Operating,,,,,,,,,,,,,"), log=lambda *a: None)
+        self.assertEqual((res["rows"], res["removed"]), (1, 1))
+        self.assertEqual(HydroCompanyResearch.objects.get().review_priority, "HIGH")
+
+    def test_changed_headings_refused(self):
+        from core_analysis.services import hydro_research as hr
+        with self.assertRaises(ValueError):
+            hr.parse_sheet("Symbol,Name\nAAA,x\n")
+        with self.assertRaises(ValueError):
+            hr.sync(self._csv(), log=lambda *a: None)       # no rows -> never wipe
+
+    def test_hydro_api_includes_research(self):
+        from core_analysis import hydro_views
+        from core_analysis.models import HydroCompanyResearch
+        HydroCompanyResearch.objects.create(symbol="UPPER", company="Upper", review_priority="HIGH", capacity_mw=456)
+        with patch.object(hydro_views.doed_hydro, "build_hydro_desk", return_value={"ok": True, "companies": []}):
+            r = self.client.get("/hydro/api/")
+        rs = r.json()["research"]
+        self.assertEqual((rs[0]["symbol"], rs[0]["review_priority"], rs[0]["capacity_mw"]), ("UPPER", "HIGH", 456))
+
+
+class DebentureAuctionTests(TestCase):
+    def test_cash_flows_follow_poush_ashadh_schedule(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        # ADBLD83 as in the workbook: 10.35%, matures 10 Feb 2027, seen on 2 Dec 2026
+        flows = da.cash_flows(10.35, date(2027, 2, 10), date(2026, 12, 2))
+        self.assertEqual([d for d, _ in flows], [date(2027, 1, 14), date(2027, 2, 10)])
+        self.assertAlmostEqual(flows[0][1], 51.75)
+        self.assertAlmostEqual(flows[1][1], 1000 + 1000 * 0.1035 * 27 / 365, places=6)   # extra 27 days
+        self.assertEqual(da.cash_flows(10.0, date(2026, 8, 22), date(2026, 12, 2)), [])    # matured
+
+    def test_bid_price_and_yield_round_trip(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        today = date(2026, 12, 2)
+        flows = da.cash_flows(10.5, date(2030, 4, 12), today)
+        bid7 = da.present_value(flows, today, 0.07)
+        self.assertAlmostEqual(da.irr(flows, today, bid7), 0.07, places=6)
+        self.assertGreater(da.present_value(flows, today, 0.06), bid7)                    # lower yield -> higher price
+        self.assertIsNone(da.irr([], today, 1000))
+
+    def test_import_workbook_and_api(self):
+        import os, tempfile
+        from datetime import datetime
+        import openpyxl
+        from core_analysis.services import debenture_auction as da
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "NEA Debenture list"
+        ws.append(["s.n", "Script", "Units", "Coupon", "maturity", "years to maturity", "LTP", "Frequency", "par value"])
+        ws.append([1, "AAAD85", 1000, 0.10, datetime(2029, 7, 1), 2.5, 1100, 2, 1000])
+        ws.append([2, "BBBD83", 500, 0.09, datetime(2026, 8, 1), -0.3, 1000, 2, 1000])
+        w2 = wb.create_sheet("working")
+        for r in (["fund a", 20000000], ["fund b", 30000000], ["Total", 50000000], [None],
+                  ["Script", "rate"], ["AAAD85", 1050.5], ["buy target ", "around 3 crore"]):
+            w2.append(r)
+        path = os.path.join(tempfile.mkdtemp(), "auction.xlsx")
+        wb.save(path)
+        auc, data = da.import_workbook(path, "Test auction")
+        self.assertEqual([l["symbol"] for l in data["lots"]], ["AAAD85", "BBBD83"])
+        self.assertEqual(data["lots"][0]["coupon_pct"], 10.0)
+        self.assertEqual([f["fund"] for f in data["funds"]], ["fund a", "fund b"])
+        self.assertEqual((data["bids"], data["buy_target"]), ({"AAAD85": 1050.5}, "around 3 crore"))
+        r = self.client.get(f"/fundamentals/auction/?id={auc.id}&lo=6&hi=7")
+        body = r.json()
+        self.assertTrue(body["ok"])
+        rows = {x["symbol"]: x for x in body["rows"]}
+        self.assertEqual(rows["BBBD83"]["status"], "matured")
+        self.assertEqual(rows["AAAD85"]["status"], "no price")
+        self.assertIsNotNone(rows["AAAD85"]["bid_ytm"])
+        self.assertEqual(body["kpis"]["budget"], 50000000)
+        csv_resp = self.client.get(f"/fundamentals/auction/?id={auc.id}&format=csv")
+        self.assertIn("Bid for 6% YTM", csv_resp.content.decode())
+
+    def test_book_closure_rule_full_coupon_until_last_buy_day(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        cd = date(2027, 1, 14)
+        by = da.last_buy_day(cd)
+        self.assertEqual(by, date(2027, 1, 4))                     # book close 7 Jan, T+2 -> Mon 4 Jan
+        on_time = da.cash_flows(10.0, date(2028, 7, 30), by)
+        late = da.cash_flows(10.0, date(2028, 7, 30), date(2027, 1, 5))
+        self.assertEqual(on_time[0], (cd, 50.0))                   # full 6-month coupon, Rs 50 per 1,000
+        self.assertNotIn(cd, [d for d, _ in late])                 # one day late: goes to the seller
+        self.assertFalse(da.next_coupon(10.0, date(2028, 7, 30), date(2027, 1, 5))["eligible"])
+
+    def test_all_listed_source(self):
+        from datetime import date
+        from core_analysis.models import BondValuation
+        from core_analysis.services import debenture_auction as da
+        BondValuation.objects.create(symbol="ZZZD90", security_name="Z debenture", coupon_pct=9,
+                                     maturity_date=date(2030, 1, 1), issue_size=1_000_000_000)
+        d = da.build(source="all", today=date(2026, 12, 2))
+        self.assertEqual((d["source"], d["auction"]["id"], d["rows"][0]["units"]), ("all", "all", 1_000_000))
+        self.assertEqual(self.client.get("/fundamentals/auction/?id=all").json()["source"], "all")

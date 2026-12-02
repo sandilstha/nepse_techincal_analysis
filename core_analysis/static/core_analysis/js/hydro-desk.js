@@ -92,6 +92,51 @@
   ];
 
   // ── KPIs ─────────────────────────────────────────────────────────────────
+  // Analyst research view (hydro_company_research, from the analyst Google Sheet).
+  var PRIO_RANK = { HIGH: 3, MEDIUM: 2, ROUTINE: 1 };
+  function doedMw(sym) {
+    var c = data && data.companies ? data.companies.filter(function (x) { return x.symbol === sym; })[0] : null;
+    return c ? c.mw : null;
+  }
+  var RESEARCH_COLS = [
+    { k: "symbol", h: "Symbol", f: function (r) { return "<b>" + esc(r.symbol) + "</b>"; } },
+    { k: "company", h: "Company", f: function (r) { return esc(r.company); } },
+    { k: "prio_rank", h: "Priority", num: 1, f: function (r) {
+      return r.review_priority ? "<span class='hd-prio hd-prio-" + esc(r.review_priority.toLowerCase()) + "'>" + esc(r.review_priority) + "</span>" : "—"; } },
+    { k: "risk_tags", h: "Risk / event tags", f: function (r) {
+      return r.risk_tags ? r.risk_tags.split("|").map(function (t) { return "<span class='hd-tag'>" + esc(t.trim()) + "</span>"; }).join(" ") : ""; } },
+    { k: "capacity_mw", h: "MW", num: 1, f: function (r) { return num(r.capacity_mw, 1); } },
+    { k: "doed_mw", h: "DoED MW", num: 1, f: function (r) { return r.doed_mw == null ? "<span class='hd-dim'>—</span>" : num(r.doed_mw, 1); } },
+    { k: "project_stage", h: "Stage", f: function (r) { return esc(r.project_stage || "—"); } },
+    { k: "contracted_gwh", h: "GWh/yr", num: 1, f: function (r) { return num(r.contracted_gwh, 1); } },
+    { k: "energy_basis", h: "Energy basis", f: function (r) { return "<span class='hd-dim'>" + esc(r.energy_basis || "") + "</span>"; } },
+    { k: "issuer_rating", h: "Rating", f: function (r) { return esc(r.issuer_rating || "—"); } },
+    { k: "rating_band", h: "Band", f: function (r) { return esc(r.rating_band || ""); } },
+    { k: "rating_agency", h: "Agency", f: function (r) { return esc(r.rating_agency || ""); } },
+    { k: "rating_date", h: "Rated", f: function (r) { return esc(r.rating_date || "—"); } }
+  ];
+  function researchRows() {
+    return (data.research || []).map(function (r) {
+      r.prio_rank = PRIO_RANK[r.review_priority] || 0;
+      r.doed_mw = doedMw(r.symbol);
+      return r;
+    });
+  }
+  function researchHtml(r) {
+    function block(t, v) {
+      return v ? "<div class='hd-rs-block'><div class='hd-rs-h'>" + t + "</div><div class='hd-rs-t'>" + esc(v) + "</div></div>" : "";
+    }
+    return "<div class='hd-rs'>" +
+      block("Direct projects &amp; status", r.direct_projects) +
+      block("Investments / subsidiaries / associates", r.investments) +
+      block("Construction / COD progress", r.construction_progress) +
+      block("Credit &amp; operational watchouts", r.watchouts) +
+      block("Promoters / major shareholders", r.promoters) +
+      "<div class='hd-rs-foot'>Analyst sheet, synced " + esc(r.synced_at || "—") +
+      " · <a href='?tab=hydro#" + encodeURIComponent(r.symbol) + "' data-open='" + esc(r.symbol) + "'>Show " + esc(r.symbol) + " monthly generation</a>" +
+      "</div></div>";
+  }
+
   function renderKpis() {
     var k = data.kpis;
     function kpi(label, val, sub, cls) {
@@ -111,12 +156,16 @@
 
   // ── table ────────────────────────────────────────────────────────────────
   function rowsFor() {
-    var rows = view === "companies" ? data.companies : data.plants;
+    var research = view === "research";
+    var rows = research ? researchRows() : view === "companies" ? data.companies : data.plants;
     var q = (el("hd-search").value || "").trim().toLowerCase();
-    var f = el("hd-filter").value;
+    var f = research ? "" : el("hd-filter").value;
     rows = rows.filter(function (r) {
       if (q) {
-        var hay = [r.symbol, r.name, r.company, r.plant_names, r.river].join(" ").toLowerCase();
+        var hay = (research
+          ? [r.symbol, r.company, r.review_priority, r.risk_tags, r.project_stage, r.issuer_rating, r.rating_band,
+             r.rating_agency, r.direct_projects, r.investments, r.construction_progress, r.watchouts, r.promoters]
+          : [r.symbol, r.name, r.company, r.plant_names, r.river]).join(" ").toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       if (f === "flag" && !r.flag) return false;
@@ -124,7 +173,7 @@
       if (f === "down" && !(r.yoy < 0)) return false;
       return true;
     });
-    var cols = view === "companies" ? COMPANY_COLS : PLANT_COLS;
+    var cols = colsFor();
     var col = cols.filter(function (c) { return c.k === sortKey; })[0];
     rows = rows.slice().sort(function (a, b) {
       var x = a[sortKey], y = b[sortKey];
@@ -138,26 +187,38 @@
     return rows;
   }
 
+  function colsFor() { return view === "research" ? RESEARCH_COLS : view === "companies" ? COMPANY_COLS : PLANT_COLS; }
+
   function renderTable() {
     el("hd-map-card").hidden = view !== "map";
     el("hd-table-card").hidden = view === "map";
+    el("hd-note").hidden = view === "research";
+    el("hd-note-research").hidden = view !== "research";
+    el("hd-filter").disabled = view === "research";
+    el("hd-table").classList.toggle("hd-research", view === "research");
+    el("hd-csv").href = CFG.api + (view === "research" ? "?format=research_csv" : "?format=csv");
+    el("hd-csv").title = view === "research" ? "Download the analyst research table" : "Download the listed-company table";
     if (view === "map") { renderMap(); return; }
-    var cols = view === "companies" ? COMPANY_COLS : PLANT_COLS;
+    var cols = colsFor();
     var rows = rowsFor();
     var head = "<thead><tr>" + cols.map(function (c) {
       var arrow = c.k === sortKey ? (sortDir < 0 ? " ▾" : " ▴") : "";
       return "<th class='hd-th" + (c.num ? " num" : "") + "' data-k='" + c.k + "'>" + c.h + arrow + "</th>";
     }).join("") + "</tr></thead>";
     var body = rows.length ? rows.map(function (r) {
-      var key = view === "companies" ? r.symbol : r.id;
+      var key = view === "plants" ? r.id : r.symbol;
       var sel = selected && String(selected.key) === String(key) ? " hd-selected" : "";
-      return "<tr class='hd-row" + sel + "' data-key='" + esc(key) + "'>" + cols.map(function (c) {
+      var tr = "<tr class='hd-row" + sel + "' data-key='" + esc(key) + "'>" + cols.map(function (c) {
         return "<td" + (c.num ? " class='num'" : "") + ">" + c.f(r) + "</td>";
       }).join("") + "</tr>";
+      if (view === "research" && sel) tr += "<tr class='hd-rs-row'><td colspan='" + cols.length + "'>" + researchHtml(r) + "</td></tr>";
+      return tr;
     }).join("") : "<tr><td colspan='" + cols.length + "' class='dsx-empty'>Nothing matches.</td></tr>";
     el("hd-table").innerHTML = head + "<tbody>" + body + "</tbody>";
     el("hd-sub").textContent = rows.length + " shown";
-    el("hd-table-title").textContent = view === "companies"
+    el("hd-table-title").textContent = view === "research"
+      ? "ANALYST RESEARCH — PRIORITY, CREDIT RATING & WATCHOUTS (CLICK A ROW FOR NOTES)"
+      : view === "companies"
       ? "LISTED HYDRO COMPANIES — TRAILING 12 MONTHS OF ENERGY SALES"
       : "ALL PLANTS IN DoED'S REGISTER — TRAILING 12 MONTHS";
   }
@@ -338,7 +399,7 @@
 
   // View pills: Listed companies | All plants | Map.
   function setView(v) {
-    view = v; sortKey = "gen12_gwh"; sortDir = -1; selected = null;
+    view = v; sortKey = v === "research" ? "prio_rank" : "gen12_gwh"; sortDir = -1; selected = null;
     [].forEach.call(el("hd-view").querySelectorAll(".dsx-pill"), function (p) {
       p.classList.toggle("active", p.getAttribute("data-val") === v);
     });
@@ -364,6 +425,7 @@
       // Deep link: /fundamentals/?tab=hydro#UPPER opens that company's detail; #map the map.
       var h = decodeURIComponent((location.hash || "").slice(1)).toUpperCase();
       if (h === "MAP") { setView("map"); return; }
+      if (h === "RESEARCH") { setView("research"); return; }
       if (h && !selected && data.companies.some(function (c) { return c.symbol === h; })) openDetail(h);
     }).catch(function () {
       loading = false;
@@ -396,8 +458,24 @@
         renderTable();
         return;
       }
+      var link = e.target.closest("a[data-open]");
+      if (link) {                                   // research notes -> that company's monthly chart
+        e.preventDefault();
+        var sym = link.getAttribute("data-open");
+        setView("companies");
+        if (data.companies.some(function (c) { return c.symbol === sym; })) openDetail(sym);
+        return;
+      }
+      if (e.target.closest("a, .hd-rs-row")) return;
       var tr = e.target.closest("tr.hd-row");
-      if (tr) openDetail(tr.getAttribute("data-key"));
+      if (!tr) return;
+      if (view === "research") {
+        var k2 = tr.getAttribute("data-key");
+        selected = selected && selected.key === k2 ? null : { key: k2 };
+        renderTable();
+        return;
+      }
+      openDetail(tr.getAttribute("data-key"));
     });
     // Inside the Fundamentals page: fetch only when the Hydropower tab opens.
     var panel = el("panel-hydro"), tab = document.querySelector(".dsx-tab[data-tab='hydro']");

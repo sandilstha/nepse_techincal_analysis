@@ -51,6 +51,7 @@
     <button class="dsx-tab" data-tab="hydro" role="tab">Hydropower</button>
     <button class="dsx-tab" data-tab="checklist" role="tab">Daily Checklist</button>
     {% if bonds %}<button class="dsx-tab" data-tab="bonds" role="tab">Bonds &amp; Debentures</button>{% endif %}
+    <button class="dsx-tab" data-tab="auction" role="tab">Latest YTM</button>
   </div>
 
   <!-- ── Industry Analysis ─────────────────────────────────────────────── -->
@@ -190,6 +191,7 @@
           <div class="dsx-seg" id="hd-view" data-group="hd-view" title="Table of companies, table of all plants, or the map">
             <button type="button" class="dsx-pill active" data-val="companies">Listed companies</button>
             <button type="button" class="dsx-pill" data-val="plants">All plants</button>
+            <button type="button" class="dsx-pill" data-val="research" title="Analyst sheet: priority, risk tags, credit rating, projects, watchouts, promoters">📋 Analyst research</button>
             <button type="button" class="dsx-pill hd-map-pill" data-val="map">🗺 Map — plants &amp; rivers</button>
           </div>
         </div>
@@ -270,6 +272,15 @@
           is flagged <b>Royalty arrears</b> — usually a sign of cash strain, e.g. NEA paying it late.
           DoED posts months with a lag of about three months, and BS→AD dates are approximate (± a few days).
           Click a row for the monthly chart. Grades come from the Sector Grading tab.
+        </div>
+        <div class="dsx-ad-note" id="hd-note-research" hidden>
+          <b>Source:</b> hydropower analyst Google Sheet ("Core Database" tab), stored in our database and
+          refreshed every Monday 10:00 (<code>sync_hydro_research</code>). <b>Priority</b> is the analyst's review priority
+          (HIGH = look first). <b>MW</b> is the company's <i>direct</i> capacity from the sheet; <b>DoED MW</b> is the capacity
+          in DoED's register for comparison — a big gap usually means subsidiaries or a plant not yet in the register.
+          <b>Rating</b> = latest issuer credit rating (ICRA / CARE / INFOMERICS). Click a row for the full notes:
+          projects, investments, construction progress, watchouts and promoters. Click a heading to sort.
+          Search matches any text, e.g. <i>high</i>, <i>ICRA</i>, <i>debt</i>.
         </div>
       </div>
     </section>
@@ -356,6 +367,76 @@
 
   {% if bonds %}
   <!-- ── Bonds & Debentures (valuation sheet, grouped by issuer) ───────── -->
+  <!-- ── Latest YTM: live debenture YTM + auction bid sheet ───────────── -->
+  <section class="dsx-panel" id="panel-auction">
+      <div class="dsx-controls">
+        <div class="dsx-field">List
+          <select id="da-list" class="dsx-select" title="A stored auction, or every listed debenture">
+            <option value="">Loading…</option>
+          </select>
+        </div>
+        <div class="dsx-field">Target YTM 1 (%)
+          <input id="da-t1" class="dsx-select da-target" type="number" step="0.25" value="6" title="Bid price that gives this yield">
+        </div>
+        <div class="dsx-field">Target YTM 2 (%)
+          <input id="da-t2" class="dsx-select da-target" type="number" step="0.25" value="7" title="Bid price that gives this yield">
+        </div>
+        <div class="dsx-field">Show
+          <select id="da-show" class="dsx-select">
+            <option value="">All debentures</option>
+            <option value="live">Not matured</option>
+            <option value="bids">Only with our bid</option>
+            <option value="t2">YTM at LTP ≥ target 2</option>
+            <option value="coupon">Coupon buy window open (≤ 15 days)</option>
+          </select>
+        </div>
+        <div class="dsx-field">Search
+          <input id="da-search" class="dsx-select hd-search" type="search" placeholder="Debenture symbol">
+        </div>
+        <button type="button" id="da-refresh" class="dsx-analyze">Refresh</button>
+        <a id="da-csv" class="dsx-csv hd-csv" href="{% url 'debenture_auction_api' %}?format=csv" title="Download the bid sheet">Download CSV</a>
+        <button type="button" id="da-reset" class="dsx-csv hd-csv" title="Forget bid and unit edits made on this page">Reset my edits</button>
+      </div>
+
+      <div class="dsx-kpis" id="da-kpis"></div>
+
+      <div class="dsx-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="da-title">LATEST YTM</span>
+          <span class="dsx-ad-sub"><span id="da-sub"></span></span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="da-table">
+          <tbody><tr><td class="dsx-empty">Loading auction…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note">
+          Lots, fund budgets and the planned bids come from the auction workbook
+          (<code>python manage.py import_debenture_auction "file.xlsx"</code>); <b>LTP</b> is the latest NEPSE close,
+          so the sheet is always current. Hover an LTP for its trade date.
+          <b>Cash flows</b>: coupons of par × coupon ÷ 2 on about 14 January and 16 July (end of Poush / Ashadh),
+          then par plus interest for the extra days at maturity — the same schedule as the workbook.
+          <b>YTM</b> = yearly yield if bought at that price and held to maturity (internal rate of return; NEPSE debentures trade flat,
+          so the price already includes accrued interest). Hover a YTM for the workbook's simpler yield.
+          <b>Bid @ x%</b> = the highest price that still gives x% — bid at or below it.
+          <b>Our bid</b> and <b>Units to buy</b> can be typed in; the YTM, cost and budget update at once and are remembered in this browser
+          (Reset my edits goes back to the workbook's bids).
+          Green YTM = at or above target 2, red = below target 1.           <b>Matured</b> lots have been repaid — drop them;
+          <b>matures soon</b> (≤ 30 days) shows a huge annualised yield on a tiny gain.
+        </div>
+        <div class="dsx-ad-note da-rule">
+          <b>Nepal coupon rule — buy by the last eligible day, get the full 6 months' interest.</b>
+          Debentures here trade <i>flat</i> (no accrued interest is added to the price), so whoever is on the register on the
+          <b>book-closure date</b> receives the <b>whole</b> half-year coupon, even if bought only a few days earlier;
+          the seller gets nothing for the months held. Example: 10% coupon, Rs 1,000 unit → Rs 50 per unit (before tax)
+          for a buy on the last eligible day. Buy one day late and the coupon goes to the seller.
+          <b>Next coupon</b> shows the payment date, the amount and the <b>last buy day</b>: green = window open (≤ 15 days left),
+          grey "ex" = too late, that coupon is no longer counted in the YTM.
+          The last buy day is an <b>estimate</b> — book closure assumed 7 days before the payment date (about 14 Jan / 16 Jul),
+          then 2 trading days back for T+2 settlement. Always confirm the issuer's book-closure notice.
+          It is not free money: the price usually falls by about the coupon after book closure, and the YTM already includes this.
+        </div>
+      </div>
+  </section>
+
   <section class="dsx-panel" id="panel-bonds">
     <div class="dsx-controls">
       <div class="dsx-field">Issuer
@@ -384,10 +465,21 @@
       </div>
       <div class="dsx-table-wrap">
         <table class="dsx-table" id="bd-table">
-          <thead><tr>
-            <th>Issuer</th><th>Bond</th><th class="num">Coupon</th><th>Maturity</th><th class="num">Yrs</th>
-            <th class="num">Size (Rs bn)</th><th class="num">Price</th><th class="num">YTM</th><th class="num">Spread (bp)</th>
-            <th class="num">Fair value</th><th class="num">Gap</th><th>Call</th><th class="num">Mod. dur.</th>
+          <thead><tr class="bd-head">
+            <th data-t="text">Issuer</th><th data-t="text">Bond</th><th class="num" data-t="num">Coupon</th>
+            <th data-t="date">Maturity</th><th class="num" data-t="num">Yrs</th>
+            <th class="num" data-t="num">Size (Rs bn)</th><th class="num" data-t="num">Price</th><th class="num" data-t="num">YTM</th>
+            <th class="num" data-t="num">Spread (bp)</th><th class="num" data-t="num">Fair value</th><th class="num" data-t="num">Gap</th>
+            <th data-t="text">Call</th><th class="num" data-t="num">Mod. dur.</th>
+          </tr>
+          <tr class="bd-filters">
+            <th><input type="search" placeholder="NABIL"></th><th><input type="search" placeholder="name"></th>
+            <th><input type="search" placeholder="&gt;10"></th><th><input type="search" placeholder="&lt;2030"></th>
+            <th><input type="search" placeholder="1-5"></th><th><input type="search" placeholder="&gt;1"></th>
+            <th><input type="search" placeholder="&lt;1000"></th><th><input type="search" placeholder="&gt;9"></th>
+            <th><input type="search" placeholder="&gt;0"></th><th><input type="search" placeholder=""></th>
+            <th><input type="search" placeholder="&lt;0"></th><th><input type="search" placeholder="Under"></th>
+            <th><input type="search" placeholder="&lt;3"></th>
           </tr></thead>
           <tbody>
           {% for g in bonds.groups %}
@@ -399,17 +491,17 @@
             <tr class="bd-row" data-issuer="{{ g.symbol|default:'-' }}" data-call="{{ b.valuation }}">
               <td>{{ g.symbol|default:"—" }}</td>
               <td><b>{{ b.symbol }}</b><div class="dsx-ad-sub">{{ b.security_name }}</div></td>
-              <td class="num">{{ b.coupon_pct|floatformat:2 }}%</td>
-              <td>{{ b.maturity_date|date:"Y-m-d" }}</td>
-              <td class="num">{{ b.years_to_maturity|floatformat:2 }}</td>
-              <td class="num">{{ b.issue_size_bn|floatformat:2|default:"—" }}</td>
-              <td class="num">{{ b.price|floatformat:2|default:"—" }}{% if b.price_quality and b.price_quality != "Adequate" %}<div class="dsx-ad-sub">{{ b.price_quality }}</div>{% endif %}</td>
-              <td class="num">{% if b.ytm_pct is not None %}{{ b.ytm_pct|floatformat:3 }}%{% else %}—{% endif %}</td>
-              <td class="num">{% if b.spread_bp is not None %}{{ b.spread_bp }}{% else %}—{% endif %}</td>
-              <td class="num">{{ b.fair_value|floatformat:2|default:"—" }}</td>
-              <td class="num {% if b.valuation_tone == 'pos' %}up{% elif b.valuation_tone == 'neg' %}down{% endif %}">{% if b.variance_pct is not None %}{% if b.variance_pct >= 0 %}+{% endif %}{{ b.variance_pct|floatformat:2 }}%{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.coupon_pct|default_if_none:''|stringformat:'s' }}">{{ b.coupon_pct|floatformat:2 }}%</td>
+              <td data-v="{{ b.maturity_date|date:'Y-m-d' }}">{{ b.maturity_date|date:"Y-m-d" }}</td>
+              <td class="num" data-v="{{ b.years_to_maturity|default_if_none:''|stringformat:'s' }}">{{ b.years_to_maturity|floatformat:2 }}</td>
+              <td class="num" data-v="{{ b.issue_size_bn|default_if_none:''|stringformat:'s' }}">{{ b.issue_size_bn|floatformat:2|default:"—" }}</td>
+              <td class="num" data-v="{{ b.price|default_if_none:''|stringformat:'s' }}">{{ b.price|floatformat:2|default:"—" }}{% if b.price_quality and b.price_quality != "Adequate" %}<div class="dsx-ad-sub">{{ b.price_quality }}</div>{% endif %}</td>
+              <td class="num" data-v="{{ b.ytm_pct|default_if_none:''|stringformat:'s' }}">{% if b.ytm_pct is not None %}{{ b.ytm_pct|floatformat:3 }}%{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.spread_bp|default_if_none:''|stringformat:'s' }}">{% if b.spread_bp is not None %}{{ b.spread_bp }}{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.fair_value|default_if_none:''|stringformat:'s' }}">{{ b.fair_value|floatformat:2|default:"—" }}</td>
+              <td data-v="{{ b.variance_pct|default_if_none:''|stringformat:'s' }}" class="num {% if b.valuation_tone == 'pos' %}up{% elif b.valuation_tone == 'neg' %}down{% endif %}">{% if b.variance_pct is not None %}{% if b.variance_pct >= 0 %}+{% endif %}{{ b.variance_pct|floatformat:2 }}%{% else %}—{% endif %}</td>
               <td><span class="dsx-tag bd-{{ b.valuation_tone }}">{{ b.valuation|default:"—" }}</span></td>
-              <td class="num">{{ b.modified_duration|floatformat:2|default:"—" }}</td>
+              <td class="num" data-v="{{ b.modified_duration|default_if_none:''|stringformat:'s' }}">{{ b.modified_duration|floatformat:2|default:"—" }}</td>
             </tr>
             {% endfor %}
           {% endfor %}
@@ -421,6 +513,9 @@
         benchmark rate in basis points. Fair value discounts the cash flows at the benchmark plus tolerance;
         Gap is price versus fair value. Undervalued means the YTM beats the benchmark by more than the tolerance,
         Overvalued means it falls short. Refresh the sheet with <code>manage.py load_bond_valuations</code>.
+        <b>Headings:</b> click to sort (again to reverse, a third time to go back to grouping by company);
+        type in the box under a heading to filter — text such as <code>NABIL</code>, or for numbers
+        <code>&gt;10</code>, <code>&lt;5</code>, <code>9-11</code>; for Maturity <code>&lt;2030</code> or <code>2031</code>.
       </div>
     </div>
   </section>
@@ -438,6 +533,7 @@
     stockUrl: "/stock/",
     districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}"
   };
+  window.DA_CONFIG = { api: "{% url 'debenture_auction_api' %}" };
   window.CK_CONFIG = { api: "{% url 'daily_checklist_api' %}", track: "{% url 'checklist_track_api' %}", stockUrl: "/stock/" };
   window.IA_CONFIG = {
     matrixUrl: "{% url 'industry_matrix_api' %}",
@@ -451,26 +547,97 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/daily-checklist.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/debenture-auction.js' %}?v={{ asset_version }}"></script>
 <script>
-  /* Bonds tab: client-side filter by issuer and valuation call. */
+  /* Bonds tab: issuer / valuation dropdowns, a filter box under each heading, click-to-sort headings. */
   document.addEventListener("DOMContentLoaded", function () {
+    var table = document.getElementById("bd-table");
     var iss = document.getElementById("bd-issuer"), call = document.getElementById("bd-call");
-    if (!iss || !call) return;
+    if (!table || !iss || !call) return;
+    var tbody = table.tBodies[0];
+    var original = Array.prototype.slice.call(tbody.rows);          // grouped order, restored on 3rd click
+    var heads = Array.prototype.slice.call(table.querySelectorAll("tr.bd-head th"));
+    var inputs = Array.prototype.slice.call(table.querySelectorAll("tr.bd-filters input"));
+    var sortCol = -1, sortDir = 0;                                  // 0 = grouped, 1 = asc, -1 = desc
+
+    function cellVal(tr, i) {
+      var td = tr.cells[i];
+      if (!td) return "";
+      return td.hasAttribute("data-v") ? td.getAttribute("data-v") : td.textContent.trim();
+    }
+    var OP = /^(>=|<=|>|<|=)\s*(.+)$/, RANGE = /^(-?\d+(?:\.\d+)?)\s*(?:-|to)\s*(-?\d+(?:\.\d+)?)$/;
+    function matches(raw, shown, q, type) {
+      q = q.trim();
+      if (!q) return true;
+      var m = q.match(OP), r = q.match(RANGE);
+      if (type === "num" && (m || r)) {
+        var v = parseFloat(raw);
+        if (isNaN(v)) return false;
+        if (r) { var lo = Math.min(+r[1], +r[2]), hi = Math.max(+r[1], +r[2]); return v >= lo && v <= hi; }
+        var x = parseFloat(m[2]);
+        if (isNaN(x)) return true;
+        return { ">": v > x, "<": v < x, ">=": v >= x, "<=": v <= x, "=": v === x }[m[1]];
+      }
+      if (type === "date" && m) {                                   // compare as text: 2030 < 2030-05-01
+        if (!raw) return false;
+        var k = m[2].trim();
+        return { ">": raw > k && raw.indexOf(k) !== 0, "<": raw < k, ">=": raw >= k, "<=": raw < k || raw.indexOf(k) === 0, "=": raw.indexOf(k) === 0 }[m[1]];
+      }
+      return shown.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+    }
+
     function apply() {
       var i = iss.value, c = call.value, shown = 0;
-      document.querySelectorAll("#bd-table tr.bd-row").forEach(function (tr) {
+      var qs = inputs.map(function (inp) { return inp.value; });
+      var rows = table.querySelectorAll("tr.bd-row");
+      rows.forEach(function (tr) {
         var ok = (!i || tr.dataset.issuer === i) && (!c || tr.dataset.call === c);
+        for (var k = 0; ok && k < qs.length; k++) {
+          if (qs[k]) ok = matches(cellVal(tr, k), tr.cells[k] ? tr.cells[k].textContent.trim() : "", qs[k], heads[k].dataset.t);
+        }
         tr.hidden = !ok; if (ok) shown++;
       });
-      document.querySelectorAll("#bd-table tr.bd-group").forEach(function (tr) {
+      table.querySelectorAll("tr.bd-group").forEach(function (g) {
         var any = false;
-        document.querySelectorAll("#bd-table tr.bd-row").forEach(function (r) {
-          if (!r.hidden && r.dataset.issuer === tr.dataset.issuer) any = true;
-        });
-        tr.hidden = !any;
+        rows.forEach(function (r) { if (!r.hidden && r.dataset.issuer === g.dataset.issuer) any = true; });
+        g.hidden = sortDir !== 0 || !any;                          // no company headers while sorted
       });
       var sub = document.getElementById("bd-sub"); if (sub) sub.textContent = shown + " shown";
     }
+
+    function sortBy(col) {
+      if (col !== sortCol) { sortCol = col; sortDir = heads[col].dataset.t === "text" ? 1 : -1; }
+      else if (sortDir === (heads[col].dataset.t === "text" ? 1 : -1)) sortDir = -sortDir;
+      else { sortDir = 0; sortCol = -1; }
+      heads.forEach(function (h, k) {
+        h.classList.toggle("bd-sorted", k === sortCol);
+        h.setAttribute("data-dir", k === sortCol ? (sortDir > 0 ? "▴" : "▾") : "");
+      });
+      var order;
+      if (sortDir === 0) order = original;
+      else {
+        var type = heads[col].dataset.t;
+        var bonds = original.filter(function (tr) { return tr.classList.contains("bd-row"); });
+        order = bonds.slice().sort(function (a, b) {
+          var x = cellVal(a, col), y = cellVal(b, col);
+          var xe = x === "" || x === "—", ye = y === "" || y === "—";
+          if (xe && ye) return 0;
+          if (xe) return 1;                                        // blanks always last
+          if (ye) return -1;
+          if (type === "num") return (parseFloat(x) - parseFloat(y)) * sortDir;
+          return x.localeCompare(y) * sortDir;
+        }).concat(original.filter(function (tr) { return tr.classList.contains("bd-group"); }));
+      }
+      order.forEach(function (tr) { tbody.appendChild(tr); });
+      apply();
+    }
+
+    heads.forEach(function (h, k) {
+      h.classList.add("bd-sortable");
+      h.title = "Click to sort; click again to reverse; a third time to group by company";
+      h.addEventListener("click", function () { sortBy(k); });
+    });
+    inputs.forEach(function (inp) { inp.addEventListener("input", apply); });
     iss.addEventListener("change", apply); call.addEventListener("change", apply);
   });
 </script>

@@ -36,6 +36,7 @@ from .views import (
 from .seasonal_views import seasonal_export
 from .grading_views import sector_grading_api
 from .hydro_views import hydro_api, hydro_desk_view, hydro_series_api
+from .auction_views import debenture_auction_api
 from .checklist_views import checklist_sop_view, checklist_track_api, daily_checklist_api
 from .insights_views import (
     market_insights_view,
@@ -154,6 +155,7 @@ urlpatterns = [
     path('fundamentals/morningstar/', morningstar_scan_api, name='morningstar_scan_api'),
     path('fundamentals/grading/', sector_grading_api, name='sector_grading_api'),
     path('fundamentals/checklist/', daily_checklist_api, name='daily_checklist_api'),
+    path('fundamentals/auction/', debenture_auction_api, name='debenture_auction_api'),
     path('fundamentals/checklist/sop/', checklist_sop_view, name='checklist_sop'),
     path('fundamentals/checklist/track/', checklist_track_api, name='checklist_track_api'),
     path('fundamentals/morningstar/sop/', morningstar_sop_view, name='morningstar_sop'),

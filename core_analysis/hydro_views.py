@@ -32,8 +32,27 @@ def hydro_desk_view(request):
     return redirect(reverse("fundamental_analysis") + "?tab=hydro")
 
 
+_RESEARCH_CSV = [
+    ("symbol", "Symbol"), ("company", "Company"), ("review_priority", "Review priority"), ("risk_tags", "Risk / event tags"),
+    ("capacity_mw", "Direct capacity MW"), ("project_stage", "Project stage"), ("contracted_gwh", "Contracted energy GWh/yr"),
+    ("energy_basis", "Energy basis"), ("issuer_rating", "Issuer rating"), ("rating_band", "Rating band"),
+    ("rating_agency", "Rating agency"), ("rating_date", "Rating date"), ("direct_projects", "Direct projects & status"),
+    ("investments", "Investments / subsidiaries / associates"), ("construction_progress", "Construction / COD progress"),
+    ("watchouts", "Credit & operational watchouts"), ("promoters", "Promoters / major shareholders"), ("synced_at", "Synced"),
+]
+
+
 @require_GET
 def hydro_api(request):
+    if request.GET.get("format") == "research_csv":
+        resp = HttpResponse(content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = 'attachment; filename="hydro_analyst_research.csv"'
+        resp.write("\ufeff")                      # Excel: read as UTF-8
+        w = csv.writer(resp)
+        w.writerow([h for _, h in _RESEARCH_CSV])
+        for r in _research_rows():
+            w.writerow(["" if r.get(k) is None else r.get(k) for k, _ in _RESEARCH_CSV])
+        return resp
     data = doed_hydro.build_hydro_desk(force=request.GET.get("refresh") == "1")
     if request.GET.get("format") == "csv":
         resp = HttpResponse(content_type="text/csv")
@@ -43,7 +62,23 @@ def hydro_api(request):
         for c in data.get("companies", []):
             w.writerow(["" if c.get(k) is None else c.get(k) for k, _ in _CSV_COLS])
         return resp
+    if data.get("ok"):
+        data = dict(data, research=_research_rows())
     return JsonResponse(data, status=200 if data.get("ok") else 503)
+
+
+def _research_rows():
+    """Analyst sheet rows (hydro_company_research, synced weekly) for the 'Analyst research' view."""
+    from core_analysis.models import HydroCompanyResearch
+    fields = ["symbol", "company", "review_priority", "risk_tags", "capacity_mw", "project_stage",
+              "contracted_gwh", "energy_basis", "issuer_rating", "rating_band", "rating_agency",
+              "rating_date", "direct_projects", "investments", "construction_progress", "watchouts",
+              "promoters", "synced_at"]
+    rows = list(HydroCompanyResearch.objects.values(*fields))
+    for r in rows:
+        r["rating_date"] = r["rating_date"].isoformat() if r["rating_date"] else None
+        r["synced_at"] = r["synced_at"].date().isoformat() if r["synced_at"] else None
+    return rows
 
 
 @require_GET

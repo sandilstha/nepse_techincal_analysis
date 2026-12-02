@@ -1528,6 +1528,103 @@ class PromoterLockIn(models.Model):
         return f"{self.symbol} lock-in till {self.promoter_lockin_till or '-'}"
 
 
+class HydroCompanyResearch(models.Model):
+    """Analyst view of one listed hydropower company (one row per symbol).
+
+    Source: a published Google Sheet, "Core Database" tab (sync_hydro_research,
+    weekly). Capacity is the company's *direct* MW, not part-owned subsidiaries.
+    Text fields are kept exactly as written in the sheet.
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    company = models.CharField(max_length=255, blank=True, default="")
+    review_priority = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    risk_tags = models.CharField(max_length=255, blank=True, default="")
+    capacity_mw = models.FloatField(null=True, blank=True)
+    project_stage = models.CharField(max_length=40, blank=True, default="")
+    contracted_gwh = models.FloatField(null=True, blank=True)
+    energy_basis = models.CharField(max_length=60, blank=True, default="")
+    mcap_per_gwh = models.FloatField(null=True, blank=True)
+    mcap_per_mw = models.FloatField(null=True, blank=True)
+    issuer_rating = models.CharField(max_length=40, blank=True, default="")
+    rating_band = models.CharField(max_length=40, blank=True, default="")
+    rating_agency = models.CharField(max_length=40, blank=True, default="")
+    rating_date = models.DateField(null=True, blank=True)
+    rating_date_raw = models.CharField(max_length=20, blank=True, default="")
+    direct_projects = models.TextField(blank=True, default="")
+    investments = models.TextField(blank=True, default="")
+    construction_progress = models.TextField(blank=True, default="")
+    watchouts = models.TextField(blank=True, default="")
+    promoters = models.TextField(blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_company_research"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.capacity_mw or 0:g} MW ({self.review_priority or '-'})"
+
+
+class DebentureAuction(models.Model):
+    """A debenture auction we plan to bid in (e.g. the NEA Retirement Fund sale).
+
+    Lots (debentures on offer) and fund budgets hang off it. Prices and YTM are
+    never stored: the Debenture Auction tab recomputes them from the latest
+    NEPSE close every time, so the sheet cannot go stale.
+    """
+    name = models.CharField(max_length=120, unique=True)
+    auction_date = models.DateField(null=True, blank=True)
+    target_ytm_low = models.FloatField(default=6.0, help_text="First target YTM %, for the bid-price column")
+    target_ytm_high = models.FloatField(default=7.0, help_text="Second target YTM %")
+    buy_target = models.CharField(max_length=120, blank=True, default="", help_text="e.g. 'around 12-15 crore'")
+    source_file = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "debenture_auctions"
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.name
+
+
+class DebentureAuctionLot(models.Model):
+    """One debenture offered in an auction: units on offer, terms, and our planned bid."""
+    auction = models.ForeignKey(DebentureAuction, on_delete=models.CASCADE, related_name="lots")
+    symbol = models.CharField(max_length=30)
+    units = models.BigIntegerField(null=True, blank=True)
+    coupon_pct = models.FloatField(null=True, blank=True)
+    maturity_date = models.DateField(null=True, blank=True)
+    frequency = models.PositiveSmallIntegerField(default=2, help_text="Coupons per year")
+    par_value = models.FloatField(default=1000.0)
+    bid_rate = models.FloatField(null=True, blank=True, help_text="Our planned bid price per unit")
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "debenture_auction_lots"
+        ordering = ["auction", "position", "symbol"]
+        constraints = [models.UniqueConstraint(fields=["auction", "symbol"], name="uniq_auction_lot_symbol")]
+
+    def __str__(self):
+        return f"{self.auction_id}:{self.symbol}"
+
+
+class DebentureAuctionFund(models.Model):
+    """Budget one fund puts into an auction (e.g. SFF Rs 4 crore)."""
+    auction = models.ForeignKey(DebentureAuction, on_delete=models.CASCADE, related_name="funds")
+    fund = models.CharField(max_length=60)
+    budget = models.FloatField()
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "debenture_auction_funds"
+        ordering = ["auction", "position"]
+
+    def __str__(self):
+        return f"{self.fund} {self.budget:,.0f}"
+
+
 class ChecklistPick(models.Model):
     """One Daily Checklist pick (Selected or Top 5) on one session — the track record.
 

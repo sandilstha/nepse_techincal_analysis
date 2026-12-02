@@ -417,3 +417,4 @@
 #bd-table td.up { color: var(--up, #22c55e); } #bd-table td.down { color: var(--down, #ef4444); }
 .dsx-tag.bd-pos { background: var(--up-soft, rgba(34,197,94,.15)); color: var(--up, #22c55e); }
 .dsx-tag.bd-neg { background: var(--down-soft, rgba(239,68,68,.15)); color: var(--down, #ef4444); }
+
