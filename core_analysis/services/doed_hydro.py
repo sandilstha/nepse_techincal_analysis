@@ -861,6 +861,9 @@ def _bs_label(ym):
     return f"{BS_MONTHS[int(m)]} {y} (~{bs_to_ad(int(y), int(m)):%b %Y})"
 
 
+DROP_FLAG_PCT = -40.0     # month down this much vs the same month last year -> possible disruption
+
+
 def monthly_series(symbol: str = "", plant_id=None) -> dict:
     """Monthly generation + revenue for one company (all its plants) or one plant."""
     from core_analysis.models import HydroEnergyMonth, HydroPlant
@@ -892,18 +895,118 @@ def monthly_series(symbol: str = "", plant_id=None) -> dict:
         else:
             break
     cap_kw = sum(p.capacity_kw or 0 for p in plants)
+    # Commercial operation dates: a month with no "last year" before the first COD is a new
+    # plant, not missing data; a later COD inside the window means capacity was added.
+    cods = []
+    for p in plants:
+        try:
+            cy, cm = (int(x) for x in (p.cod_bs or "").split("/")[:2])
+            cods.append({"plant": p.name, "cod_bs": p.cod_bs, "ym": (cy, cm), "label": f"{BS_MONTHS[cm]} {cy}"})
+        except (ValueError, KeyError):
+            pass
+    first_cod = min((c["ym"] for c in cods), default=None)
     rows = []
     for y, m in keys:
         g, rv, ids = agg[(y, m)]
         prev = agg.get((y - 1, m))
+        prev2 = agg.get((y - 2, m))
         part = (y, m) in partial
+        yoy = (g / prev[0] - 1) * 100 if prev and prev[0] and not part else None
+        note = ""
+        if not prev and first_cod and (y - 1, m) < first_cod:
+            note = "no last year - plant was not running a year earlier (COD " + next(c["label"] for c in cods if c["ym"] == first_cod) + ")"
+        elif prev and not prev[0] and g > 0 and not part:
+            note = "no generation in the same month last year (plant stopped) - YoY not comparable"
+        elif yoy is not None and yoy <= DROP_FLAG_PCT and prev[0] >= 0.05e6:
+            note = "big drop vs last year - check for flood, landslide, shutdown or grid curtailment"
+        elif g == 0 and not part and prev and prev[0]:
+            note = "big drop vs last year - check for flood, landslide, shutdown or grid curtailment"
         rows.append({
             "ym": "%04d/%02d" % (y, m), "label": f"{BS_MONTHS[m][:3]} {str(y)[2:]}",
             "ad": f"{bs_to_ad(y, m):%b %Y}", "gwh": round(g / 1e6, 3), "rev_m": round(rv / 1e6, 2),
             "prev_gwh": round(prev[0] / 1e6, 3) if prev and not part else None,
+            "prev2_gwh": round(prev2[0] / 1e6, 3) if prev2 and not part else None,
+            "prev_rev_m": round(prev[1] / 1e6, 2) if prev and not part else None,
+            "note": note, "drop": bool(note.startswith("big drop")),
             "cf": round(g / (cap_kw * 24 * 30.44) * 100, 1) if cap_kw and not part else None,
             "dry": m in DRY_MONTHS,
             "partial": f"{len(ids)} of {len(recent)} plants reported" if part else "",
         })
     return {"ok": True, "symbol": symbol, "plant_id": plant_id, "mw": round(cap_kw / 1000, 2),
-            "plants": [p.name for p in plants], "rows": rows}
+            "plants": [p.name for p in plants], "rows": rows,
+            "cods": [{"plant": c["plant"], "cod_bs": c["cod_bs"], "label": c["label"]} for c in cods]}
+
+
+# ── disruption record ───────────────────────────────────────────────────────
+DISRUPTION_MIN_PREV_GWH = 0.05   # ignore drops from a near-zero base (test runs, tiny plants)
+
+
+def detect_disruptions(log=print) -> dict:
+    """Store every plant-month that fell DROP_FLAG_PCT+ (or to zero) against a year earlier.
+
+    Per plant, not per company, so one stopped plant of a group is not hidden by the others.
+    Re-running updates the figures but keeps any ``cause`` typed on the desk; rows whose month
+    no longer qualifies (DoED revised the data) are removed unless they carry a cause.
+    """
+    from core_analysis.models import HydroDisruption, HydroEnergyMonth, HydroPlant
+
+    cap = dict(HydroPlant.objects.values_list("doed_id", "capacity_kw"))
+    data = {}
+    for r in HydroEnergyMonth.objects.values("plant_id", "bs_year", "bs_month", "total_kwh", "revenue", "royalty_chargeable"):
+        if month_finished(r["bs_year"], r["bs_month"]):
+            data[(r["plant_id"], r["bs_year"], r["bs_month"])] = (r["total_kwh"] or 0.0, sales(r))
+    found = {}
+    for (pid, y, m), (kwh, rev) in data.items():
+        prev = data.get((pid, y - 1, m))
+        if not prev or prev[0] / 1e6 < DISRUPTION_MIN_PREV_GWH:
+            continue
+        # A month above the plant's physical maximum (capacity x 32 days x 24 h, +10%) is a
+        # DoED data error, not a real base - skip rather than record a fake "drop".
+        max_kwh = (cap.get(pid) or 0) * 24 * 32 * 1.1
+        if max_kwh and (prev[0] > max_kwh or kwh > max_kwh):
+            continue
+        yoy = (kwh / prev[0] - 1) * 100
+        if kwh == 0 or yoy <= DROP_FLAG_PCT:
+            found[(pid, y, m)] = {
+                "kind": "stopped" if kwh == 0 else "drop",
+                "gwh": round(kwh / 1e6, 3), "prev_gwh": round(prev[0] / 1e6, 3), "yoy_pct": round(yoy, 1),
+                "revenue_m": round(rev / 1e6, 2) if rev is not None else None,
+                "prev_revenue_m": round(prev[1] / 1e6, 2) if prev[1] is not None else None,
+                "revenue_loss_m": round((prev[1] - (rev or 0)) / 1e6, 2) if prev[1] is not None else None,
+            }
+    existing = {(d.plant_id, d.bs_year, d.bs_month): d for d in HydroDisruption.objects.all()}
+    new = 0
+    for (pid, y, m), vals in found.items():
+        d = existing.get((pid, y, m))
+        if d:
+            for k, v in vals.items():
+                setattr(d, k, v)
+            d.save()
+        else:
+            HydroDisruption.objects.create(plant_id=pid, bs_year=y, bs_month=m, **vals)
+            new += 1
+    gone = [d.pk for key, d in existing.items() if key not in found and not d.cause]
+    HydroDisruption.objects.filter(pk__in=gone).delete()
+    res = {"records": len(found), "new": new, "removed": len(gone)}
+    log(f"hydro disruptions: {res['records']} plant-months ({res['new']} new, {res['removed']} removed)")
+    return res
+
+
+def disruption_rows(symbol: str = "") -> list[dict]:
+    """Stored disruptions (newest first) for the desk, optionally one company."""
+    from core_analysis.models import HydroDisruption
+
+    qs = HydroDisruption.objects.select_related("plant")
+    if symbol:
+        qs = qs.filter(plant__symbol=symbol)
+    out = []
+    for d in qs:
+        out.append({
+            "id": d.id, "plant_id": d.plant_id, "symbol": d.plant.symbol, "plant": d.plant.name, "company": d.plant.company_name,
+            "mw": round((d.plant.capacity_kw or 0) / 1000, 2), "ym": "%04d/%02d" % (d.bs_year, d.bs_month),
+            "label": f"{BS_MONTHS[d.bs_month]} {d.bs_year}", "ad": f"{bs_to_ad(d.bs_year, d.bs_month):%b %Y}",
+            "dry": d.bs_month in DRY_MONTHS, "kind": d.kind, "gwh": d.gwh, "prev_gwh": d.prev_gwh, "yoy_pct": d.yoy_pct,
+            "revenue_m": d.revenue_m, "prev_revenue_m": d.prev_revenue_m, "revenue_loss_m": d.revenue_loss_m,
+            "cause": d.cause,
+        })
+    return out

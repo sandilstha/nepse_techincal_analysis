@@ -1,4 +1,5 @@
-# Registers the three daily post-close sync tasks and the weekly reference sync
+# Registers the daily post-close sync tasks, the checklist snapshot, the daily hydro
+# research sync and the weekly reference sync
 # with Windows Task Scheduler.
 # Run once, from an ordinary (non-admin) PowerShell:
 #     powershell -ExecutionPolicy Bypass -File scripts\register_sync_tasks.ps1
@@ -64,11 +65,39 @@ $weekly  = Join-Path $root 'scripts\weekly_reference_sync.bat'
 $action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$weekly`"" -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '10:00'
 $set     = New-ScheduledTaskSettingsSet -StartWhenAvailable `
-               -ExecutionTimeLimit (New-TimeSpan -Minutes 15) `
+               -ExecutionTimeLimit (New-TimeSpan -Minutes 45) `
                -MultipleInstances IgnoreNew -DontStopOnIdleEnd
 Register-ScheduledTask -TaskName 'NEPSE Weekly Reference Sync' -TaskPath $path -Action $action `
     -Trigger $trigger -Settings $set -Force `
-    -Description 'Company details + promoter lock-ins (Hathway Stock pages). Log: logs\weekly_reference_sync.log' | Out-Null
+    -Description 'Company details + promoter lock-ins (Hathway Stock) + power-grid map (OpenStreetMap) + DoED hydro energy & disruption record. Log: logs\weekly_reference_sync.log' | Out-Null
 Write-Host "registered Mon 10:00  NEPSE Weekly Reference Sync"
+
+# Hydropower analyst Google Sheet (Hydropower desk -> Analyst research): every day 09:00.
+# The sheet can be edited any day; one small request, so daily is cheap. StartWhenAvailable
+# runs it on the next start-up if the PC was off at 09:00.
+$hydro   = Join-Path $root 'scripts\hydro_research_sync.bat'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$hydro`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At '09:00'
+$set     = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+               -ExecutionTimeLimit (New-TimeSpan -Minutes 10) `
+               -MultipleInstances IgnoreNew -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE Hydro Research Sync' -TaskPath $path -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'Hydropower analyst Google Sheet + NEA daily energy panel. Log: logs\hydro_research_sync.log' | Out-Null
+Write-Host "registered daily 09:00  NEPSE Hydro Research Sync"
+
+# Live floorsheet: every minute 11:00-15:05, Monday-Friday (NEPSE session hours). Each run is
+# one quick poll of the office feed; outside hours the command exits at once.
+$live    = Join-Path $root 'scripts\live_floorsheet_sync.bat'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$live`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At '11:00'
+$trigger.Repetition = (New-ScheduledTaskTrigger -Once -At '11:00' `
+    -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Hours 4 -Minutes 6)).Repetition
+$set     = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 3) `
+               -MultipleInstances IgnoreNew -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE Live Floorsheet' -TaskPath $path -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'Live floorsheet capture every minute in market hours. Log: logs\live_floorsheet.log' | Out-Null
+Write-Host "registered Mon-Fri 11:00-15:05 every 1 min  NEPSE Live Floorsheet"
 
 Get-ScheduledTask -TaskPath $path | Select-Object TaskName, State

@@ -3819,3 +3819,192 @@ class DebentureAuctionTests(TestCase):
         flows = da.cash_flows(10.0, date(2030, 1, 1), today)
         fair = da.present_value(flows, today, 0.06)
         self.assertAlmostEqual(da.irr(flows, today, fair), 0.06, places=6)   # priced at fair -> yields the rate
+
+
+class PowerGridTests(TestCase):
+    def test_build_classes_voltage_and_filters(self):
+        from core_analysis.services import power_grid as pg
+        lines = {"features": [
+            {"properties": {"power": "line", "voltage": "400000;220000", "name": "Dhalkebar-Inaruwa", "circuits": "2"},
+             "geometry": {"type": "LineString", "coordinates": [[86.0, 26.8], [86.5, 26.7]]}},
+            {"properties": {"power": "line", "voltage": "220"},                       # tagged in kV
+             "geometry": {"type": "LineString", "coordinates": [[87.0, 27.0], [87.1, 27.1]]}},
+            {"properties": {"power": "minor_line", "voltage": "11000"},               # dropped
+             "geometry": {"type": "LineString", "coordinates": [[85.0, 27.0], [85.1, 27.1]]}},
+        ]}
+        subs = {"features": [{"properties": {"name": "Dhungesangu 220kv", "voltage": "220000"},
+                              "geometry": {"type": "Point", "coordinates": [87.7, 27.3]}}]}
+        g = pg.build(lines, subs, "2026-12-02")
+        self.assertEqual([f["properties"]["cls"] for f in g["lines"]["features"]], ["400", "220"])
+        self.assertEqual(g["substations"]["features"][0]["properties"]["kv"], 220.0)
+        self.assertGreater(g["stats"]["km"]["400"], 40)
+        with self.assertRaises(ValueError):
+            pg.save(pg.build({"features": []}, subs))                              # never wipe the map
+
+    def test_grid_api(self):
+        from core_analysis.services import power_grid as pg
+        with patch.object(pg, "load", return_value={"lines": {"features": []}, "substations": {"features": []}, "stats": {}}):
+            self.assertTrue(self.client.get("/hydro/api/grid/").json()["ok"])
+        with patch.object(pg, "load", return_value=None):
+            self.assertEqual(self.client.get("/hydro/api/grid/").status_code, 404)
+
+
+class NeaEnergyTests(TestCase):
+    HTML = """<html><body><h3>Energy Details</h3>
+      <div class="grid-3x3">
+        <div class="d-flex"><span>6,991 MWh</span><span>NEA</span></div>
+        <div class="d-flex"><span>30,722 MWh</span><span>IPP</span></div>
+        <div class="d-flex"><span>7,761 MWh</span><span>Export</span></div>
+        <div class="d-flex invisible"><span>0</span><span>Empty</span></div>
+        <div class="d-flex"><span>2,573 MW</span><span>Total Peak Demand</span></div>
+      </div><div class="grid-3x3"><div><span>1 MWh</span><span>NEA</span></div></div></body></html>"""
+
+    def test_parse_and_sync(self):
+        from datetime import date
+        from core_analysis.models import NeaEnergyDay
+        from core_analysis.services import nea_energy as ne
+        self.assertEqual(ne.parse(self.HTML), {"nea_mwh": 6991.0, "ipp_mwh": 30722.0, "export_mwh": 7761.0, "total_peak_mw": 2573.0})
+        ne.sync(self.HTML, today=date(2026, 12, 2))
+        ne.sync(self.HTML.replace("30,722", "31,000"), today=date(2026, 12, 2))   # same day -> update
+        self.assertEqual(NeaEnergyDay.objects.get().ipp_mwh, 31000.0)
+        self.assertEqual(ne.latest(1)[0]["published_on"], "2026-12-02")
+        with self.assertRaises(ValueError):
+            ne.parse("<html><h3>Something else</h3></html>")
+
+
+class HydroResearchEditTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from core_analysis.models import HydroCompanyResearch
+        HydroCompanyResearch.objects.create(symbol="TAMOR", company="Sanima Middle Tamor", capacity_mw=73,
+                                            issuer_rating="BB+", watchouts="grid constrained")
+        self.user = User.objects.create_user("analyst", password="pw-12345")
+
+    def _post(self, body):
+        import json
+        return self.client.post("/hydro/api/research/TAMOR/", data=json.dumps(body), content_type="application/json")
+
+    def test_requires_sign_in(self):
+        self.assertEqual(self._post({"set": {"issuer_rating": "A"}}).status_code, 403)
+
+    def test_edit_survives_sheet_sync_and_reset(self):
+        from core_analysis import hydro_views as hv
+        from core_analysis.services import hydro_research as hr
+        self.client.force_login(self.user)
+        r = self._post({"set": {"issuer_rating": "BBB-", "capacity_mw": "75"}, "my_notes": "Dhungesangu upgrade due 2027"})
+        row = r.json()["row"]
+        self.assertEqual((row["issuer_rating"], row["capacity_mw"], row["sheet"]["issuer_rating"]), ("BBB-", 75.0, "BB+"))
+        self.assertEqual(sorted(row["edited"]), ["capacity_mw", "issuer_rating"])
+        # daily sync rewrites the sheet row - our edits stay on top
+        text = TestHydroCsv.csv("TAMOR,Sanima Middle Tamor,MEDIUM,GRID,73,Operating,429,PPA,,,BB,BB,CARE,23-Mar-26,p,i,c,w,pr")
+        hr.sync(text, log=lambda *a: None)
+        row = next(x for x in hv._research_rows() if x["symbol"] == "TAMOR")
+        self.assertEqual((row["issuer_rating"], row["sheet"]["issuer_rating"], row["my_notes"]), ("BBB-", "BB", "Dhungesangu upgrade due 2027"))
+        row = self._post({"reset": ["issuer_rating"]}).json()["row"]
+        self.assertEqual((row["issuer_rating"], row["edited"]), ("BB", ["capacity_mw"]))
+        self.assertEqual(self._post({"set": {"capacity_mw": "abc"}}).status_code, 400)
+        self.assertEqual(self._post({"set": {"review_priority": "HIGH"}}).status_code, 400)
+
+
+class TestHydroCsv:
+    HEAD = HydroResearchTests.HEAD
+
+    @classmethod
+    def csv(cls, *rows):
+        return ",,,\n,,ANALYST VIEW,,\n" + cls.HEAD + "\n" + "\n".join(rows) + "\n"
+
+
+class HydroSeriesNotesTests(TestCase):
+    def test_cod_note_and_drop_flag(self):
+        from core_analysis.models import HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as dh
+        p = HydroPlant.objects.create(doed_id=9001, name="Test Khola", symbol="TSTH", capacity_kw=5000, cod_bs="2081/06/04")
+        kwh = {(2081, 7): 2.0e6, (2081, 8): 2.0e6, (2082, 7): 2.1e6, (2082, 8): 0.6e6}     # Mangsir 2082 -70%
+        for (y, m), v in kwh.items():
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="x", bs_year=y, bs_month=m, total_kwh=v, revenue=v * 5)
+        d = dh.monthly_series(symbol="TSTH")
+        rows = {r["ym"]: r for r in d["rows"]}
+        self.assertIn("COD", rows["2081/07"]["note"])            # no last year: plant not running yet
+        self.assertFalse(rows["2082/07"]["drop"])
+        self.assertTrue(rows["2082/08"]["drop"])
+        self.assertEqual(d["cods"][0]["cod_bs"], "2081/06/04")
+
+
+class HydroDisruptionTests(TestCase):
+    def test_detect_with_revenue_and_keep_cause(self):
+        import json
+        from django.contrib.auth.models import User
+        from core_analysis.models import HydroDisruption, HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as dh
+        p = HydroPlant.objects.create(doed_id=9101, name="Flood Khola", symbol="FLDH", capacity_kw=10000, cod_bs="2075/01/01")
+        for (y, m, kwh) in [(2080, 7, 4e6), (2080, 8, 3e6), (2081, 7, 0.0), (2081, 8, 2.9e6)]:
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="x", bs_year=y, bs_month=m, total_kwh=kwh,
+                                            royalty_chargeable=kwh * 6)
+        res = dh.detect_disruptions(log=lambda *a: None)
+        self.assertEqual(res["records"], 1)                     # Kartik 2081 stopped; Mangsir -3% is fine
+        d = HydroDisruption.objects.get()
+        self.assertEqual((d.kind, d.bs_month, d.revenue_loss_m), ("stopped", 7, 24.0))   # 4 GWh x Rs 6 = Rs 24 M lost
+        u = User.objects.create_user("a", password="pw-12345")
+        url = f"/hydro/api/disruption/{d.id}/"
+        self.assertEqual(self.client.post(url, json.dumps({"cause": "x"}), content_type="application/json").status_code, 403)
+        self.client.force_login(u)
+        self.client.post(url, json.dumps({"cause": "Ashoj 2081 flood"}), content_type="application/json")
+        dh.detect_disruptions(log=lambda *a: None)              # re-detect keeps the cause
+        self.assertEqual(HydroDisruption.objects.get().cause, "Ashoj 2081 flood")
+        self.assertEqual(dh.disruption_rows("FLDH")[0]["revenue_loss_m"], 24.0)
+
+
+class LiveFloorsheetTests(TestCase):
+    def _row(self, cid, t, sym="NABIL", rate="500", qty=10):
+        return {"id": cid, "contract_id": f"2026120301{cid:06d}", "business_date": "2026-12-03",
+                "trade_time": f"2026-12-03T11:{t:02d}:00+05:45", "stock_symbol": sym, "contract_rate": rate,
+                "contract_quantity": qty, "contract_amount": str(float(rate) * qty), "buyer_member_id": 58, "seller_member_id": 34}
+
+    def _session(self, pages):
+        class Resp:
+            def __init__(self, data, code=200):
+                self.data, self.status_code, self.headers = data, code, {"content-type": "application/json"}
+            def json(self):
+                return self.data
+            def raise_for_status(self):
+                pass
+        class S:
+            calls = []
+            def get(self, url, params=None, **kw):
+                S.calls.append(params["pageno"])
+                if pages == "closed":
+                    return Resp({"detail": "Market live feed is available only between 11:00 AM and 3:00 PM"}, 403)
+                return Resp({"count": sum(map(len, pages)), "num_pages": len(pages), "results": pages[params["pageno"] - 1]})
+        return S()
+
+    def test_poll_newest_first_stops_at_known(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        pages = [[self._row(4, 4), self._row(3, 3)], [self._row(2, 2), self._row(1, 1)]]
+        self.assertEqual(lf.poll(self._session(pages), log=lambda *a: None)["new"], 4)
+        t = LiveFloorsheetTrade.objects.get(contract_id="2026120301000004")
+        self.assertEqual((t.symbol, t.quantity, t.buyer, t.seller, float(t.amount)), ("NABIL", 10, 58, 34, 5000.0))
+        s = self._session([[self._row(5, 5), self._row(4, 4)], [self._row(3, 3), self._row(2, 2)]])
+        self.assertEqual(lf.poll(s, log=lambda *a: None)["new"], 1)          # only #5 is new
+        self.assertEqual(s.calls, [1])                                       # page 2 never fetched
+
+    def test_poll_oldest_first_walks_back_from_last_page(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        lf.poll(self._session([[self._row(1, 1), self._row(2, 2)], [self._row(3, 3)]]), log=lambda *a: None)
+        self.assertEqual(LiveFloorsheetTrade.objects.count(), 3)
+        s = self._session([[self._row(1, 1), self._row(2, 2)], [self._row(3, 3), self._row(4, 4)]])
+        self.assertEqual(lf.poll(s, log=lambda *a: None)["new"], 1)
+        self.assertEqual(s.calls, [1, 2])
+
+    def test_closed_feed_and_api(self):
+        from datetime import date
+        from core_analysis.services import live_floorsheet as lf
+        with self.assertRaises(lf.FeedClosed):
+            lf.poll(self._session("closed"), log=lambda *a: None)
+        lf.poll(self._session([[self._row(2, 2, rate="510"), self._row(1, 1, rate="500")]]), log=lambda *a: None)
+        d = self.client.get("/floorsheet/api/live/?date=2026-12-03").json()
+        self.assertEqual((d["trades"], d["by_symbol"][0]["ltp"], d["by_symbol"][0]["high"]), (2, 510.0, 510.0))
+        self.assertEqual(d["latest"][0]["time"], "11:02:00")
+        self.assertIn("Contract,Time (NPT)", self.client.get("/floorsheet/api/live/?date=2026-12-03&format=csv").content.decode())
+        self.assertEqual(self.client.get("/floorsheet/api/live/?symbol=bad sym").status_code, 400)

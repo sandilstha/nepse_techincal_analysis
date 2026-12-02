@@ -1520,3 +1520,55 @@ a.hd-csv { display: inline-flex; align-items: center; text-decoration: none; }
 .da-val-undervalued { background: rgba(34, 197, 94, .15); color: var(--up, #22c55e); }
 .da-val-overvalued { background: rgba(220, 38, 38, .16); color: #ef4444; }
 .da-val-fair { background: rgba(100, 116, 139, .16); color: var(--ink-2); }
+
+/* Hydropower desk: all six KPI tiles on one row (desktop) */
+@media (min-width: 1101px) {
+  #hd-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+  #hd-kpis .dsx-kpi { padding: 12px 13px; }
+  #hd-kpis .dsx-kpi-val { font-size: 1.05rem; }
+}
+@media (min-width: 1101px) and (max-width: 1400px) {
+  #hd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Hydropower desk: NEA daily energy strip + grid legend */
+.hd-nea {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: -4px 0 14px; padding: 9px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 12.5px; color: var(--ink-2);
+}
+.hd-nea-h { display: flex; flex-direction: column; font-weight: 800; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-1); margin-right: 6px; }
+.hd-nea-h small { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-3); font-size: 10.5px; }
+.hd-nea-i em { font-style: normal; color: var(--ink-3); margin-right: 5px; font-size: 11.5px; }
+.hd-nea-i b { color: var(--ink-1); font-size: 13.5px; }
+.hd-nea-i i { font-style: normal; font-size: 11px; }
+.hd-map-legend .hd-lg-br { flex-basis: 100%; height: 0; }
+.hd-map-legend .hd-lg-line { display: inline-block; width: 16px; height: 3px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.hd-map-legend .hd-lg-sub { display: inline-block; width: 8px; height: 8px; border: 1.4px solid #111827; background: #fff; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+/* Hydro analyst research: edit form + edited markers */
+.hd-ed { color: var(--accent); font-size: 11px; cursor: help; }
+.hd-rs-mine { grid-column: 1 / -1; border-left: 3px solid var(--accent); padding-left: 10px; }
+.hd-ef-btn { background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.hd-ef-btn:hover { background: var(--accent); color: #fff; }
+.hd-ef-form { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.hd-ef { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--ink-3); }
+.hd-ef > span { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 6px; align-items: center; }
+.hd-ef-long { grid-column: span 2; }
+@media (max-width: 720px) { .hd-ef-long { grid-column: 1 / -1; } }
+.hd-ef-in, .hd-ef-notes-in {
+  font: inherit; font-size: 12.5px; color: var(--ink-1); background: rgba(148, 163, 184, .10);
+  border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; resize: vertical; width: 100%; box-sizing: border-box;
+}
+.hd-ef-in:focus, .hd-ef-notes-in:focus { outline: none; border-color: var(--accent); }
+.hd-ef-reset { background: none; border: none; color: var(--accent); font: inherit; font-size: 10.5px; text-transform: none; letter-spacing: 0; cursor: pointer; text-decoration: underline; padding: 0; }
+.hd-ef-notes { grid-column: 1 / -1; }
+.hd-ef-actions { display: flex; gap: 8px; align-items: center; }
+.hd-ef-msg { font-size: 12px; color: var(--down, #ef4444); }
+.hd-rs.hd-ef-form { max-width: min(1300px, calc(100vw - 150px)); }
+
+/* Hydro monthly table: COD caption + big-drop flag */
+#hd-months caption.hd-cod { caption-side: top; text-align: left; padding: 6px 10px; font-size: 12px; color: var(--ink-2); }
+.hd-drop { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; background: rgba(220, 38, 38, .16); color: #ef4444; white-space: nowrap; cursor: help; }
+#hd-months tr.hd-row-drop td { background: rgba(220, 38, 38, .06); }
+
+.hd-cause { font-size: 12px; }

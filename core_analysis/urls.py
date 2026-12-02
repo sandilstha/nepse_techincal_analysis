@@ -35,8 +35,10 @@ from .views import (
 )
 from .seasonal_views import seasonal_export
 from .grading_views import sector_grading_api
-from .hydro_views import hydro_api, hydro_desk_view, hydro_series_api
+from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
+                          hydro_research_edit_api, hydro_series_api)
 from .auction_views import debenture_auction_api
+from .live_floorsheet_views import live_floorsheet_api
 from .checklist_views import checklist_sop_view, checklist_track_api, daily_checklist_api
 from .insights_views import (
     market_insights_view,
@@ -136,6 +138,9 @@ urlpatterns = [
     path('hydro/', hydro_desk_view, name='hydro_desk'),
     path('hydro/api/', hydro_api, name='hydro_api'),
     path('hydro/api/series/', hydro_series_api, name='hydro_series_api'),
+    path('hydro/api/grid/', hydro_grid_api, name='hydro_grid_api'),
+    path('hydro/api/research/<str:symbol>/', hydro_research_edit_api, name='hydro_research_edit_api'),
+    path('hydro/api/disruption/<int:pk>/', hydro_disruption_cause_api, name='hydro_disruption_cause_api'),
     path('stock/<str:symbol>/valuation/', stock_valuation_view, name='stock_valuation'),
     path('stock/<str:symbol>/', stock360_view, name='stock360_symbol'),
 
@@ -189,6 +194,7 @@ urlpatterns = [
     path('floorsheet/', floorsheet_view, name='floorsheet'),
     path('floorsheet/sop/', floorsheet_sop_view, name='floorsheet_sop'),
     path('floorsheet/api/meta/', broker_meta_api, name='broker_meta_api'),
+    path('floorsheet/api/live/', live_floorsheet_api, name='live_floorsheet_api'),
     path('floorsheet/api/favorites/', broker_favorites_api, name='broker_favorites_api'),
     path('floorsheet/api/persistence/', broker_persistence_api, name='broker_persistence_api'),
     path('floorsheet/api/signals/', broker_signals_api, name='broker_signals_api'),

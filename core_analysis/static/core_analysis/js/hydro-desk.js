@@ -98,22 +98,56 @@
     var c = data && data.companies ? data.companies.filter(function (x) { return x.symbol === sym; })[0] : null;
     return c ? c.mw : null;
   }
+  // ✎ after a value we edited on the desk; tooltip shows the sheet's original.
+  function mark(r, k, html) {
+    if (!r.edited || r.edited.indexOf(k) < 0) return html;
+    var orig = r.sheet ? r.sheet[k] : null;
+    return html + " <span class='hd-ed' title='Edited by us. Sheet value: " + esc(orig == null || orig === "" ? "(blank)" : orig) + "'>✎</span>";
+  }
+  var EDIT_FIELDS = [
+    ["company", "Company", "text"], ["risk_tags", "Risk / event tags (separate with |)", "text"],
+    ["capacity_mw", "Direct capacity (MW)", "num"], ["project_stage", "Project stage", "text"],
+    ["contracted_gwh", "Contracted energy (GWh/yr)", "num"], ["energy_basis", "Energy basis", "text"],
+    ["issuer_rating", "Issuer rating", "text"], ["rating_band", "Rating band", "text"],
+    ["rating_agency", "Rating agency", "text"], ["rating_date", "Rating date", "date"],
+    ["direct_projects", "Direct projects & status", "long"], ["investments", "Investments / subsidiaries / associates", "long"],
+    ["construction_progress", "Construction / COD progress", "long"], ["watchouts", "Credit & operational watchouts", "long"],
+    ["promoters", "Promoters / major shareholders", "long"]
+  ];
+  var editing = null, saving = false;
+  var DISRUPTION_COLS = [
+    { k: "ym", h: "Month", f: function (r) { return esc(r.label) + (r.dry ? " <span class='hd-dim'>dry</span>" : "") + "<div class='hd-dim'>" + esc(r.ad) + "</div>"; } },
+    { k: "symbol", h: "Company", f: function (r) {
+      return (r.symbol ? "<b>" + esc(r.symbol) + "</b> " : "") + "<span class='hd-dim'>" + esc(r.company) + "</span>"; } },
+    { k: "plant", h: "Plant", f: function (r) { return esc(r.plant) + " <span class='hd-dim'>" + num(r.mw, 1) + " MW</span>"; } },
+    { k: "kind", h: "Type", f: function (r) {
+      return r.kind === "stopped" ? "<span class='hd-drop'>stopped</span>" : "<span class='hd-flag'>big drop</span>"; } },
+    { k: "gwh", h: "GWh", num: 1, f: function (r) { return num(r.gwh, 2); } },
+    { k: "prev_gwh", h: "Last year", num: 1, f: function (r) { return num(r.prev_gwh, 2); } },
+    { k: "yoy_pct", h: "YoY", num: 1, f: function (r) { return pct(r.yoy_pct, 0); } },
+    { k: "revenue_m", h: "Revenue Rs M", num: 1, f: function (r) { return num(r.revenue_m, 1); } },
+    { k: "prev_revenue_m", h: "Last year Rs M", num: 1, f: function (r) { return num(r.prev_revenue_m, 1); } },
+    { k: "revenue_loss_m", h: "Revenue lost Rs M", num: 1, f: function (r) {
+      return r.revenue_loss_m == null ? "—" : r.revenue_loss_m > 0 ? "<b class='hd-neg'>" + num(r.revenue_loss_m, 1) + "</b>"
+        : "<span class='hd-dim' title='Revenue did not fall (higher tariff offset the lower energy)'>" + num(r.revenue_loss_m, 1) + "</span>"; } },
+    { k: "cause", h: "Cause", f: function (r) {
+      return "<span class='hd-cause'>" + (r.cause ? esc(r.cause) : "<span class='hd-dim'>—</span>") + "</span>" +
+        (CFG.canEdit ? " <button type='button' class='hd-ef-reset' data-act='cause' data-id='" + r.id + "' title='Set the cause'>✎</button>" : ""); } }
+  ];
   var RESEARCH_COLS = [
     { k: "symbol", h: "Symbol", f: function (r) { return "<b>" + esc(r.symbol) + "</b>"; } },
-    { k: "company", h: "Company", f: function (r) { return esc(r.company); } },
-    { k: "prio_rank", h: "Priority", num: 1, f: function (r) {
-      return r.review_priority ? "<span class='hd-prio hd-prio-" + esc(r.review_priority.toLowerCase()) + "'>" + esc(r.review_priority) + "</span>" : "—"; } },
+    { k: "company", h: "Company", f: function (r) { return mark(r, "company", esc(r.company)) + (r.my_notes ? " <span class='hd-ed hd-ed-note' title='" + esc(r.my_notes) + "'>📝</span>" : ""); } },
     { k: "risk_tags", h: "Risk / event tags", f: function (r) {
-      return r.risk_tags ? r.risk_tags.split("|").map(function (t) { return "<span class='hd-tag'>" + esc(t.trim()) + "</span>"; }).join(" ") : ""; } },
-    { k: "capacity_mw", h: "MW", num: 1, f: function (r) { return num(r.capacity_mw, 1); } },
+      return mark(r, "risk_tags", r.risk_tags ? r.risk_tags.split("|").map(function (t) { return "<span class='hd-tag'>" + esc(t.trim()) + "</span>"; }).join(" ") : ""); } },
+    { k: "capacity_mw", h: "MW", num: 1, f: function (r) { return mark(r, "capacity_mw", num(r.capacity_mw, 1)); } },
     { k: "doed_mw", h: "DoED MW", num: 1, f: function (r) { return r.doed_mw == null ? "<span class='hd-dim'>—</span>" : num(r.doed_mw, 1); } },
-    { k: "project_stage", h: "Stage", f: function (r) { return esc(r.project_stage || "—"); } },
-    { k: "contracted_gwh", h: "GWh/yr", num: 1, f: function (r) { return num(r.contracted_gwh, 1); } },
-    { k: "energy_basis", h: "Energy basis", f: function (r) { return "<span class='hd-dim'>" + esc(r.energy_basis || "") + "</span>"; } },
-    { k: "issuer_rating", h: "Rating", f: function (r) { return esc(r.issuer_rating || "—"); } },
-    { k: "rating_band", h: "Band", f: function (r) { return esc(r.rating_band || ""); } },
-    { k: "rating_agency", h: "Agency", f: function (r) { return esc(r.rating_agency || ""); } },
-    { k: "rating_date", h: "Rated", f: function (r) { return esc(r.rating_date || "—"); } }
+    { k: "project_stage", h: "Stage", f: function (r) { return mark(r, "project_stage", esc(r.project_stage || "—")); } },
+    { k: "contracted_gwh", h: "GWh/yr", num: 1, f: function (r) { return mark(r, "contracted_gwh", num(r.contracted_gwh, 1)); } },
+    { k: "energy_basis", h: "Energy basis", f: function (r) { return mark(r, "energy_basis", "<span class='hd-dim'>" + esc(r.energy_basis || "") + "</span>"); } },
+    { k: "issuer_rating", h: "Rating", f: function (r) { return mark(r, "issuer_rating", esc(r.issuer_rating || "—")); } },
+    { k: "rating_band", h: "Band", f: function (r) { return mark(r, "rating_band", esc(r.rating_band || "")); } },
+    { k: "rating_agency", h: "Agency", f: function (r) { return mark(r, "rating_agency", esc(r.rating_agency || "")); } },
+    { k: "rating_date", h: "Rated", f: function (r) { return mark(r, "rating_date", esc(r.rating_date || "—")); } }
   ];
   function researchRows() {
     return (data.research || []).map(function (r) {
@@ -122,22 +156,108 @@
       return r;
     });
   }
+  function editForm(r) {
+    var f = EDIT_FIELDS.map(function (d) {
+      var k = d[0], v = r[k] == null ? "" : r[k], ed = r.edited && r.edited.indexOf(k) >= 0;
+      var input = d[2] === "long"
+        ? "<textarea class='hd-ef-in' data-k='" + k + "' rows='3'>" + esc(v) + "</textarea>"
+        : "<input class='hd-ef-in' data-k='" + k + "' type='" + (d[2] === "num" ? "number" : d[2] === "date" ? "date" : "text") +
+          "'" + (d[2] === "num" ? " step='any' min='0'" : "") + " value='" + esc(v) + "'>";
+      return "<label class='hd-ef" + (d[2] === "long" ? " hd-ef-long" : "") + "'><span>" + d[1] +
+        (ed ? " <button type='button' class='hd-ef-reset' data-act='reset' data-k='" + k + "' title='Sheet value: " +
+              esc(r.sheet[k] == null || r.sheet[k] === "" ? "(blank)" : r.sheet[k]) + "'>reset to sheet</button>" : "") +
+        "</span>" + input + "</label>";
+    }).join("");
+    return "<div class='hd-rs hd-ef-form' data-sym='" + esc(r.symbol) + "'>" + f +
+      "<label class='hd-ef hd-ef-long hd-ef-notes'><span>📝 My notes (only here, never sent to the sheet)</span>" +
+      "<textarea class='hd-ef-notes-in' rows='3'>" + esc(r.my_notes || "") + "</textarea></label>" +
+      "<div class='hd-rs-foot hd-ef-actions'><button type='button' class='dsx-analyze' data-act='save'>Save</button>" +
+      "<button type='button' class='dsx-csv' data-act='cancel'>Cancel</button>" +
+      "<span class='hd-ef-msg' id='hd-ef-msg'></span></div></div>";
+  }
+
   function researchHtml(r) {
-    function block(t, v) {
-      return v ? "<div class='hd-rs-block'><div class='hd-rs-h'>" + t + "</div><div class='hd-rs-t'>" + esc(v) + "</div></div>" : "";
+    if (editing === r.symbol) return editForm(r);
+    function block(t, v, k) {
+      return v ? "<div class='hd-rs-block'><div class='hd-rs-h'>" + t + (k ? mark(r, k, "") : "") + "</div><div class='hd-rs-t'>" + esc(v) + "</div></div>" : "";
     }
+    var editBtn = CFG.canEdit
+      ? " · <button type='button' class='hd-ef-btn' data-act='edit'>✎ Edit</button>"
+      : " · <a href='" + (CFG.loginUrl || "/accounts/login/") + "'>Sign in to edit</a>";
     return "<div class='hd-rs'>" +
-      block("Direct projects &amp; status", r.direct_projects) +
-      block("Investments / subsidiaries / associates", r.investments) +
-      block("Construction / COD progress", r.construction_progress) +
-      block("Credit &amp; operational watchouts", r.watchouts) +
-      block("Promoters / major shareholders", r.promoters) +
+      (r.my_notes ? "<div class='hd-rs-block hd-rs-mine'><div class='hd-rs-h'>📝 My notes</div><div class='hd-rs-t'>" + esc(r.my_notes) + "</div></div>" : "") +
+      block("Direct projects &amp; status", r.direct_projects, "direct_projects") +
+      block("Investments / subsidiaries / associates", r.investments, "investments") +
+      block("Construction / COD progress", r.construction_progress, "construction_progress") +
+      block("Credit &amp; operational watchouts", r.watchouts, "watchouts") +
+      block("Promoters / major shareholders", r.promoters, "promoters") +
       "<div class='hd-rs-foot'>Analyst sheet, synced " + esc(r.synced_at || "—") +
+      (r.edited && r.edited.length ? " · <b>" + r.edited.length + " field" + (r.edited.length > 1 ? "s" : "") + " edited by us</b>" +
+        (r.edited_at ? " (" + esc(r.edited_at) + ")" : "") : "") + editBtn +
       " · <a href='?tab=hydro#" + encodeURIComponent(r.symbol) + "' data-open='" + esc(r.symbol) + "'>Show " + esc(r.symbol) + " monthly generation</a>" +
       "</div></div>";
   }
 
+  function csrfToken() {
+    var i = document.querySelector("#hd-csrf input[name='csrfmiddlewaretoken']");
+    return i ? i.value : "";
+  }
+  function saveEdit(sym, payload) {
+    var r = (data.research || []).filter(function (x) { return x.symbol === sym; })[0];
+    if (!r || saving) return;
+    saving = true;
+    var msg = el("hd-ef-msg");
+    if (msg) msg.textContent = "Saving…";
+    fetch(CFG.researchEdit + encodeURIComponent(sym) + "/", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+      body: JSON.stringify(payload)
+    }).then(function (res) { return res.json().then(function (j) { return [res.status, j]; }); })
+      .then(function (a) {
+        saving = false;
+        if (!a[1].ok) { if (el("hd-ef-msg")) el("hd-ef-msg").textContent = a[1].error || ("Error " + a[0]); return; }
+        data.research = data.research.map(function (x) { return x.symbol === sym ? a[1].row : x; });
+        if (payload.close) editing = null;
+        renderTable();
+      }).catch(function () { saving = false; if (el("hd-ef-msg")) el("hd-ef-msg").textContent = "Could not save — check the connection."; });
+  }
+  function collectEdit(form, r) {
+    var set = {};
+    [].forEach.call(form.querySelectorAll(".hd-ef-in"), function (inp) {
+      var k = inp.getAttribute("data-k"), v = inp.value.trim(), cur = r[k] == null ? "" : String(r[k]);
+      if (v !== cur.trim()) set[k] = v;
+    });
+    return { set: set, my_notes: form.querySelector(".hd-ef-notes-in").value, close: true };
+  }
+
+  // Yesterday's national energy from the NEA homepage (sync_nea_energy, daily).
+  function renderNea() {
+    var box = el("hd-nea"), rows = data.nea_energy || [];
+    if (!box) return;
+    if (!rows.length) { box.hidden = true; return; }
+    var t = rows[0], y = rows[1] || {};
+    function item(label, v, unit, prev, tip) {
+      var d = v != null && prev != null && prev ? (v - prev) / prev * 100 : null;
+      return "<span class='hd-nea-i' title='" + esc(tip || "") + "'><em>" + label + "</em><b>" + num(v, 0) + "</b> " + unit +
+        (d == null ? "" : " <i class='" + (d >= 0 ? "hd-pos" : "hd-neg") + "'>" + (d >= 0 ? "+" : "") + d.toFixed(1) + "%</i>") + "</span>";
+    }
+    var gen = (t.nea_mwh || 0) + (t.nea_subsidiary_mwh || 0) + (t.ipp_mwh || 0);
+    var ippShare = gen ? t.ipp_mwh / gen * 100 : null;
+    box.innerHTML = "<span class='hd-nea-h'>NEA energy · " + esc(t.published_on) + "<small>previous day, nea.org.np</small></span>" +
+      item("IPP generation", t.ipp_mwh, "MWh", y.ipp_mwh, "Private (IPP) hydropower sold to the grid — the listed companies are IPPs" +
+           (ippShare ? "; " + ippShare.toFixed(0) + "% of domestic generation" : "")) +
+      item("NEA + subsidiaries", (t.nea_mwh || 0) + (t.nea_subsidiary_mwh || 0), "MWh",
+           y.nea_mwh != null ? (y.nea_mwh || 0) + (y.nea_subsidiary_mwh || 0) : null, "NEA's own plants plus its subsidiaries") +
+      item("Export", t.export_mwh, "MWh", y.export_mwh, "Sold to India/Bangladesh — surplus the domestic grid could not use") +
+      item("Import", t.import_mwh, "MWh", y.import_mwh, "Bought from India") +
+      item("Demand", t.total_demand_mwh, "MWh", y.total_demand_mwh, "Total energy demand") +
+      item("Peak", t.total_peak_mw, "MW", y.total_peak_mw, "Total peak demand") +
+      (t.interruption_mwh ? item("Interruption", t.interruption_mwh, "MWh", y.interruption_mwh, "Energy not supplied (load shedding / outages)") : "");
+    box.hidden = false;
+  }
+
   function renderKpis() {
+    renderNea();
     var k = data.kpis;
     function kpi(label, val, sub, cls) {
       return "<div class='dsx-kpi'><span class='dsx-kpi-label'>" + label + "</span><span class='dsx-kpi-val " + (cls || "") + "'>" +
@@ -156,15 +276,16 @@
 
   // ── table ────────────────────────────────────────────────────────────────
   function rowsFor() {
-    var research = view === "research";
-    var rows = research ? researchRows() : view === "companies" ? data.companies : data.plants;
+    var research = view === "research", disr = view === "disruptions";
+    var rows = research ? researchRows() : disr ? (data.disruptions || []) : view === "companies" ? data.companies : data.plants;
     var q = (el("hd-search").value || "").trim().toLowerCase();
-    var f = research ? "" : el("hd-filter").value;
+    var f = research || disr ? "" : el("hd-filter").value;
     rows = rows.filter(function (r) {
       if (q) {
-        var hay = (research
+        var hay = (disr ? [r.symbol, r.company, r.plant, r.label, r.ad, r.kind, r.cause]
+          : research
           ? [r.symbol, r.company, r.review_priority, r.risk_tags, r.project_stage, r.issuer_rating, r.rating_band,
-             r.rating_agency, r.direct_projects, r.investments, r.construction_progress, r.watchouts, r.promoters]
+             r.rating_agency, r.direct_projects, r.investments, r.construction_progress, r.watchouts, r.promoters, r.my_notes]
           : [r.symbol, r.name, r.company, r.plant_names, r.river]).join(" ").toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
@@ -187,16 +308,19 @@
     return rows;
   }
 
-  function colsFor() { return view === "research" ? RESEARCH_COLS : view === "companies" ? COMPANY_COLS : PLANT_COLS; }
+  function colsFor() {
+    return view === "research" ? RESEARCH_COLS : view === "disruptions" ? DISRUPTION_COLS : view === "companies" ? COMPANY_COLS : PLANT_COLS;
+  }
 
   function renderTable() {
     el("hd-map-card").hidden = view !== "map";
     el("hd-table-card").hidden = view === "map";
-    el("hd-note").hidden = view === "research";
+    el("hd-note").hidden = view === "research" || view === "disruptions";
     el("hd-note-research").hidden = view !== "research";
-    el("hd-filter").disabled = view === "research";
-    el("hd-table").classList.toggle("hd-research", view === "research");
-    el("hd-csv").href = CFG.api + (view === "research" ? "?format=research_csv" : "?format=csv");
+    el("hd-note-disruptions").hidden = view !== "disruptions";
+    el("hd-filter").disabled = view === "research" || view === "disruptions";
+    el("hd-table").classList.toggle("hd-research", view === "research" || view === "disruptions");
+    el("hd-csv").href = CFG.api + (view === "research" ? "?format=research_csv" : view === "disruptions" ? "?format=disruptions_csv" : "?format=csv");
     el("hd-csv").title = view === "research" ? "Download the analyst research table" : "Download the listed-company table";
     if (view === "map") { renderMap(); return; }
     var cols = colsFor();
@@ -206,7 +330,7 @@
       return "<th class='hd-th" + (c.num ? " num" : "") + "' data-k='" + c.k + "'>" + c.h + arrow + "</th>";
     }).join("") + "</tr></thead>";
     var body = rows.length ? rows.map(function (r) {
-      var key = view === "plants" ? r.id : r.symbol;
+      var key = view === "plants" ? r.id : view === "disruptions" ? r.plant_id : r.symbol;
       var sel = selected && String(selected.key) === String(key) ? " hd-selected" : "";
       var tr = "<tr class='hd-row" + sel + "' data-key='" + esc(key) + "'>" + cols.map(function (c) {
         return "<td" + (c.num ? " class='num'" : "") + ">" + c.f(r) + "</td>";
@@ -216,8 +340,27 @@
     }).join("") : "<tr><td colspan='" + cols.length + "' class='dsx-empty'>Nothing matches.</td></tr>";
     el("hd-table").innerHTML = head + "<tbody>" + body + "</tbody>";
     el("hd-sub").textContent = rows.length + " shown";
-    el("hd-table-title").textContent = view === "research"
-      ? "ANALYST RESEARCH — PRIORITY, CREDIT RATING & WATCHOUTS (CLICK A ROW FOR NOTES)"
+    el("hd-sub").classList.remove("hd-neg");
+    el("hd-sub").removeAttribute("title");
+    if (view === "research") {
+      // Last sync of the analyst sheet (task "NEPSE Hydro Research Sync", daily 09:00).
+      var synced = (data.research || []).reduce(function (m, r) { return r.synced_at && r.synced_at > m ? r.synced_at : m; }, "");
+      var age = synced ? Math.floor((Date.now() - new Date(synced + "T00:00:00").getTime()) / 864e5) : null;
+      el("hd-sub").textContent = rows.length + " shown · sheet synced " + (synced || "never") +
+        (age != null && age > 2 ? " — " + age + " days old, check the daily sync" : "");
+      if (!synced || age > 2) {
+        el("hd-sub").classList.add("hd-neg");
+        el("hd-sub").title = "Run scripts\\hydro_research_sync.bat or: python manage.py sync_hydro_research. Log: logs\\hydro_research_sync.log";
+      }
+    }
+    if (view === "disruptions") {
+      var loss = rows.reduce(function (t, r) { return t + (r.revenue_loss_m || 0); }, 0);
+      el("hd-sub").textContent = rows.length + " plant-months · revenue lost Rs " + num(loss / 10, 1) + " crore";
+    }
+    el("hd-table-title").textContent = view === "disruptions"
+      ? "DISRUPTION RECORD — MONTHS DOWN 40%+ VS LAST YEAR, WITH REVENUE LOST (CLICK A ROW FOR THE CHART)"
+      : view === "research"
+      ? "ANALYST RESEARCH — CREDIT RATING & WATCHOUTS (CLICK A ROW FOR NOTES)"
       : view === "companies"
       ? "LISTED HYDRO COMPANIES — TRAILING 12 MONTHS OF ENERGY SALES"
       : "ALL PLANTS IN DoED'S REGISTER — TRAILING 12 MONTHS";
@@ -226,6 +369,11 @@
   // ── map ──────────────────────────────────────────────────────────────────
   var map = null, plantLayer = null, riverPick = "";
   var KIND_COLOR = { listed: "#16a34a", nea: "#2563eb", other: "#9333ea" };
+  var GRID_STYLE = {
+    "400": { c: "#dc2626", w: 3.6 }, "220": { c: "#f97316", w: 3 }, "132": { c: "#eab308", w: 2.3 },
+    "66": { c: "#64748b", w: 1.5 }, "33": { c: "#64748b", w: 1.1 }, low: { c: "#94a3b8", w: 1 },
+    unknown: { c: "#94a3b8", w: 1, d: "4 4" }
+  };
   var NEPAL = [[26.35, 80.05], [30.45, 88.2]];
 
   function initMap() {
@@ -245,15 +393,51 @@
     topo.addTo(map); rivers.addTo(map); districts.addTo(map);
     fetch(CFG.districts).then(function (r) { return r.json(); }).then(function (g) { districts.addData(g); districts.bringToBack(); });
     plantLayer = L.layerGroup().addTo(map);
+    // Transmission grid (OpenStreetMap): lines by voltage + substations, loaded once on first view.
+    var gridLines = L.layerGroup(), gridSubs = L.layerGroup(), gridLoaded = false;
+    function loadGrid() {
+      if (gridLoaded || !CFG.grid) return;
+      gridLoaded = true;
+      fetch(CFG.grid).then(function (r) { return r.json(); }).then(function (g) {
+        if (!g.ok) return;
+        var order = { unknown: 0, low: 0, "33": 1, "66": 2, "132": 3, "220": 4, "400": 5 };
+        g.lines.features.slice().sort(function (a, b) { return (order[a.properties.cls] || 0) - (order[b.properties.cls] || 0); })
+          .forEach(function (f) {
+            var p = f.properties, st = GRID_STYLE[p.cls] || GRID_STYLE.unknown;
+            L.polyline(f.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }),
+              { color: st.c, weight: st.w, opacity: 0.9, dashArray: st.d || null, interactive: true })
+              .bindTooltip((p.name ? esc(p.name) + " · " : "") + (p.kv ? num(p.kv, 0) + " kV" : "voltage unknown") +
+                (p.circuits ? " · " + esc(p.circuits) + " circuit" + (p.circuits === "1" ? "" : "s") : "") + " · " + num(p.km, 1) + " km",
+                { sticky: true })
+              .addTo(gridLines);
+          });
+        g.substations.features.forEach(function (f) {
+          var p = f.properties, c = f.geometry.coordinates, big = p.kv && p.kv >= 132;
+          L.circleMarker([c[1], c[0]], { radius: big ? 4.5 : 3, color: "#111827", weight: 1.3, fillColor: "#ffffff", fillOpacity: 1 })
+            .bindTooltip((p.name ? esc(p.name) : "Substation") + (p.kv ? " · " + num(p.kv, 0) + " kV" : "") +
+              (p.operator ? " · " + esc(p.operator) : ""))
+            .addTo(gridSubs);
+        });
+        gridLines.eachLayer(function (l) { l.bringToBack && l.bringToBack(); });
+      }).catch(function () { gridLoaded = false; });
+    }
+    gridLines.addTo(map); gridSubs.addTo(map); loadGrid();
+    map.on("overlayadd", function (e) { if (e.layer === gridLines || e.layer === gridSubs) loadGrid(); });
     L.control.layers({ "Terrain": topo, "Streets": osm, "Satellite": sat },
-                     { "Rivers": rivers, "District borders": districts }, { collapsed: true }).addTo(map);
+                     { "Rivers": rivers, "District borders": districts,
+                       "Transmission lines": gridLines, "Substations": gridSubs }, { collapsed: true }).addTo(map);
     var legend = L.control({ position: "bottomleft" });
     legend.onAdd = function () {
       var d = L.DomUtil.create("div", "hd-map-legend");
       d.innerHTML = "<span><i style='background:" + KIND_COLOR.listed + "'></i>Listed</span>" +
         "<span><i style='background:" + KIND_COLOR.nea + "'></i>NEA</span>" +
         "<span><i style='background:" + KIND_COLOR.other + "'></i>Other</span>" +
-        "<span><i class='hd-lg-dash'></i>Approx. (district)</span>";
+        "<span><i class='hd-lg-dash'></i>Approx. (district)</span>" +
+        "<span class='hd-lg-br'></span>" +
+        ["400", "220", "132", "66"].map(function (k) {
+          return "<span><b class='hd-lg-line' style='background:" + GRID_STYLE[k].c + "'></b>" + k + (k === "66" ? "↓" : "") + " kV</span>";
+        }).join("") +
+        "<span><i class='hd-lg-sub'></i>Substation</span>";
       return d;
     };
     legend.addTo(map);
@@ -366,40 +550,52 @@
     el("hd-chart").innerHTML = s;
   }
 
-  function drawMonths(rows) {
+  function drawMonths(rows, d) {
     var last = rows.slice(-12).reverse();
-    el("hd-months").innerHTML =
+    var cods = (d && d.cods) || [];
+    var codNote = cods.length
+      ? "<caption class='hd-cod'>Commercial operation (COD): " + cods.map(function (c) { return esc(c.plant) + " — " + esc(c.label); }).join(" · ") +
+        ". Months before COD have no \"last year\" to compare.</caption>" : "";
+    el("hd-months").innerHTML = codNote +
       "<thead><tr><th>Month (BS)</th><th>~AD</th><th class='num'>GWh</th><th class='num'>Last year</th>" +
-      "<th class='num'>YoY</th><th class='num'>Revenue Rs M</th><th class='num'>% of capacity</th></tr></thead><tbody>" +
+      "<th class='num'>YoY</th><th class='num'>2 yrs ago</th><th class='num'>Revenue Rs M</th><th class='num'>Rev. last year</th>" +
+      "<th class='num'>Rev. YoY</th><th class='num'>% of capacity</th><th>Note</th></tr></thead><tbody>" +
       last.map(function (r) {
         var yoy = r.prev_gwh && !r.partial ? (r.gwh / r.prev_gwh - 1) * 100 : null;
-        return "<tr><td>" + esc(r.label) + (r.dry ? " <span class='hd-dim'>dry</span>" : "") + (r.partial ? " <span class='hd-flag' title='" + esc(r.partial) + "'>partial</span>" : "") + "</td><td>" + esc(r.ad) +
+        var ryoy = r.prev_rev_m && r.prev_gwh && !r.partial ? (r.rev_m / r.prev_rev_m - 1) * 100 : null;
+        var note = r.drop ? "<span class='hd-drop' title='" + esc(r.note) + "'>⚠ big drop</span>"
+          : r.note ? "<span class='hd-dim' title='" + esc(r.note) + "'>" + esc(r.note) + "</span>" : "";
+        return "<tr" + (r.drop ? " class='hd-row-drop'" : "") + "><td>" + esc(r.label) + (r.dry ? " <span class='hd-dim'>dry</span>" : "") + (r.partial ? " <span class='hd-flag' title='" + esc(r.partial) + "'>partial</span>" : "") + "</td><td>" + esc(r.ad) +
           "</td><td class='num'>" + num(r.gwh, 2) + "</td><td class='num'>" + num(r.prev_gwh, 2) + "</td><td class='num'>" +
-          pct(yoy) + "</td><td class='num'>" + num(r.rev_m, 1) + "</td><td class='num'>" + (r.cf == null ? "—" : num(r.cf, 0) + "%") + "</td></tr>";
+          pct(yoy) + "</td><td class='num'>" + num(r.prev2_gwh, 2) + "</td><td class='num'>" + num(r.rev_m, 1) + "</td><td class='num'>" + num(r.prev_rev_m, 1) + "</td><td class='num'>" + pct(ryoy) +
+          "</td><td class='num'>" + (r.cf == null ? "—" : num(r.cf, 0) + "%") + "</td><td>" + note + "</td></tr>";
       }).join("") + "</tbody>";
   }
 
-  function openDetail(key) {
+  function openDetail(key, asView) {
+    var v = asView || view;
     selected = { key: key, view: view };
     renderTable();
-    var url = CFG.series + (view === "companies" ? "?symbol=" + encodeURIComponent(key) : "?plant=" + encodeURIComponent(key));
+    var url = CFG.series + (v === "companies" ? "?symbol=" + encodeURIComponent(key) : "?plant=" + encodeURIComponent(key));
     el("hd-detail").hidden = false;
     el("hd-detail-title").textContent = "Loading…";
     el("hd-chart").innerHTML = "";
     el("hd-months").innerHTML = "";
     fetch(url).then(function (r) { return r.json(); }).then(function (d) {
       if (!d.ok) { el("hd-detail-title").textContent = d.error || "Could not load"; return; }
-      var title = view === "companies" ? key + " · " : "";
+      var title = v === "companies" ? key + " · " : "";
       el("hd-detail-title").textContent = (title + d.plants.join(", ") + " · " + num(d.mw, 1) + " MW").toUpperCase();
       drawChart(d.rows);
-      drawMonths(d.rows);
+      drawMonths(d.rows, d);
       el("hd-detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }).catch(function () { el("hd-detail-title").textContent = "Could not load the monthly series."; });
   }
 
   // View pills: Listed companies | All plants | Map.
   function setView(v) {
-    view = v; sortKey = v === "research" ? "prio_rank" : "gen12_gwh"; sortDir = -1; selected = null;
+    editing = null;
+    view = v; sortKey = v === "research" ? "symbol" : v === "disruptions" ? "ym" : "gen12_gwh";
+    sortDir = v === "research" ? 1 : -1; selected = null;
     [].forEach.call(el("hd-view").querySelectorAll(".dsx-pill"), function (p) {
       p.classList.toggle("active", p.getAttribute("data-val") === v);
     });
@@ -466,15 +662,42 @@
         if (data.companies.some(function (c) { return c.symbol === sym; })) openDetail(sym);
         return;
       }
+      var act = e.target.closest("[data-act]");
+      if (act && act.getAttribute("data-act") === "cause") {
+        var id = +act.getAttribute("data-id"), rec = (data.disruptions || []).filter(function (x) { return x.id === id; })[0];
+        var txt = window.prompt("Cause of this disruption (e.g. flood, landslide, maintenance, grid curtailment):", rec ? rec.cause : "");
+        if (txt === null) return;
+        fetch(CFG.disruptionEdit + id + "/", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() }, body: JSON.stringify({ cause: txt })
+        }).then(function (res) { return res.json(); }).then(function (j) {
+          if (!j.ok) { window.alert(j.error || "Could not save"); return; }
+          if (rec) rec.cause = j.cause;
+          renderTable();
+        }).catch(function () { window.alert("Could not save — check the connection."); });
+        return;
+      }
+      if (act && act.closest(".hd-rs-row")) {
+        var row = act.closest(".hd-rs-row").previousElementSibling, sym = row && row.getAttribute("data-key");
+        var cur = (data.research || []).filter(function (x) { return x.symbol === sym; })[0];
+        var a = act.getAttribute("data-act");
+        if (a === "edit") { editing = sym; renderTable(); }
+        else if (a === "cancel") { editing = null; renderTable(); }
+        else if (a === "reset") saveEdit(sym, { reset: [act.getAttribute("data-k")] });
+        else if (a === "save" && cur) saveEdit(sym, collectEdit(act.closest(".hd-ef-form"), cur));
+        return;
+      }
       if (e.target.closest("a, .hd-rs-row")) return;
       var tr = e.target.closest("tr.hd-row");
       if (!tr) return;
       if (view === "research") {
         var k2 = tr.getAttribute("data-key");
         selected = selected && selected.key === k2 ? null : { key: k2 };
+        editing = null;
         renderTable();
         return;
       }
+      if (view === "disruptions") { openDetail(tr.getAttribute("data-key"), "plants"); return; }
       openDetail(tr.getAttribute("data-key"));
     });
     // Inside the Fundamentals page: fetch only when the Hydropower tab opens.

@@ -191,6 +191,7 @@
           <div class="dsx-seg" id="hd-view" data-group="hd-view" title="Table of companies, table of all plants, or the map">
             <button type="button" class="dsx-pill active" data-val="companies">Listed companies</button>
             <button type="button" class="dsx-pill" data-val="plants">All plants</button>
+            <button type="button" class="dsx-pill" data-val="disruptions" title="Recorded months where a plant's output fell 40%+ (or to zero) vs a year earlier, with revenue lost">⚠ Disruptions</button>
             <button type="button" class="dsx-pill" data-val="research" title="Analyst sheet: priority, risk tags, credit rating, projects, watchouts, promoters">📋 Analyst research</button>
             <button type="button" class="dsx-pill hd-map-pill" data-val="map">🗺 Map — plants &amp; rivers</button>
           </div>
@@ -212,6 +213,8 @@
       </div>
 
       <div class="dsx-kpis" id="hd-kpis"></div>
+      <div class="hd-nea" id="hd-nea" hidden></div>
+      <form id="hd-csrf" hidden>{% csrf_token %}</form>
 
       <div class="dsx-card hd-detail" id="hd-detail" hidden>
         <div class="dsx-card-head neutral dsx-ad-head">
@@ -247,6 +250,11 @@
           centre because DoED's coordinates are missing or wrong (blank, or a placeholder outside Nepal), so it is approximate.
           Rivers come from the Esri World Hydro overlay; switch base maps (terrain, streets, satellite) at the top right.
           Click a river on the right to show only its plants. Search and the Show filter apply to the map too.
+          <b>Transmission lines</b> (layer menu, top right) are coloured by voltage — <b style="color:#dc2626">400 kV</b>,
+          <b style="color:#f97316">220 kV</b>, <b style="color:#eab308">132 kV</b>, <b style="color:#64748b">66 kV and below</b>;
+          <b>Substations</b> are small white dots (hover for name and voltage). A plant far from a strong line, or behind a
+          crowded substation (e.g. Dhungesangu for the Tamor basin), may not be able to sell all its power.
+          Grid data &copy; OpenStreetMap contributors (ODbL), refreshed weekly — it is volunteer-mapped, so some lines may be missing.
         </div>
       </div>
 
@@ -273,14 +281,23 @@
           DoED posts months with a lag of about three months, and BS→AD dates are approximate (± a few days).
           Click a row for the monthly chart. Grades come from the Sector Grading tab.
         </div>
+        <div class="dsx-ad-note" id="hd-note-disruptions" hidden>
+          <b>Disruption record</b> — every plant-month whose energy sales fell <b>40% or more</b> against the same month a year
+          earlier, or dropped to <b>zero</b> after a producing month (DoED data, per plant; base at least 0.05 GWh).
+          <b>Revenue lost</b> = last year's sales for that month minus this month's (Rs million) — an estimate of the income missed.
+          Typical causes: <b>flood / landslide</b> (e.g. Ashoj 2081 floods → Kartik 2081), headworks or tunnel damage,
+          maintenance shutdown, or <b>grid curtailment</b> (NEA cannot take the power). <b>Cause</b> can be typed in (✎, signed in)
+          and is kept permanently. Updated after every DoED sync (weekly, Monday). Click a row for that plant's monthly chart.
+        </div>
         <div class="dsx-ad-note" id="hd-note-research" hidden>
           <b>Source:</b> hydropower analyst Google Sheet ("Core Database" tab), stored in our database and
-          refreshed every Monday 10:00 (<code>sync_hydro_research</code>). <b>Priority</b> is the analyst's review priority
-          (HIGH = look first). <b>MW</b> is the company's <i>direct</i> capacity from the sheet; <b>DoED MW</b> is the capacity
+          refreshed every day at 09:00 (task "NEPSE Hydro Research Sync", <code>sync_hydro_research</code>; sync date shown top right). <b>MW</b> is the company's <i>direct</i> capacity from the sheet; <b>DoED MW</b> is the capacity
           in DoED's register for comparison — a big gap usually means subsidiaries or a plant not yet in the register.
           <b>Rating</b> = latest issuer credit rating (ICRA / CARE / INFOMERICS). Click a row for the full notes:
           projects, investments, construction progress, watchouts and promoters. Click a heading to sort.
-          Search matches any text, e.g. <i>high</i>, <i>ICRA</i>, <i>debt</i>.
+          <b>✎ Edit</b> (signed in) changes any field or adds <b>My notes</b>; your edits are kept separately and survive the
+          daily sheet sync. Edited values show a <b>✎</b> — hover to see the sheet's original; <b>Reset</b> returns to the sheet.
+          Search matches any text, e.g. <i>ICRA</i>, <i>debt</i>, <i>flood</i>.
         </div>
       </div>
     </section>
@@ -538,6 +555,11 @@
   window.HD_CONFIG = {
     api: "{% url 'hydro_api' %}",
     series: "{% url 'hydro_series_api' %}",
+    grid: "{% url 'hydro_grid_api' %}",
+    researchEdit: "/hydro/api/research/",
+    disruptionEdit: "/hydro/api/disruption/",
+    canEdit: {% if user.is_authenticated %}true{% else %}false{% endif %},
+    loginUrl: "{% url 'login' %}?next={{ request.get_full_path|urlencode }}",
     stockUrl: "/stock/",
     districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}"
   };

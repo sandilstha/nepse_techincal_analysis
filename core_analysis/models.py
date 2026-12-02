@@ -1532,7 +1532,7 @@ class HydroCompanyResearch(models.Model):
     """Analyst view of one listed hydropower company (one row per symbol).
 
     Source: a published Google Sheet, "Core Database" tab (sync_hydro_research,
-    weekly). Capacity is the company's *direct* MW, not part-owned subsidiaries.
+    daily 09:00). Capacity is the company's *direct* MW, not part-owned subsidiaries.
     Text fields are kept exactly as written in the sheet.
     """
     symbol = models.CharField(max_length=20, primary_key=True)
@@ -1563,6 +1563,118 @@ class HydroCompanyResearch(models.Model):
 
     def __str__(self):
         return f"{self.symbol} {self.capacity_mw or 0:g} MW ({self.review_priority or '-'})"
+
+
+class LiveFloorsheetTrade(models.Model):
+    """One trade from the in-house live floorsheet feed, captured during market hours.
+
+    Source: the NEPSE UI app on the office LAN (``LIVE_FLOORSHEET_URL``, default
+    http://192.168.1.29:5173/api/live-floorsheet/), which answers only 11:00-15:00 NPT.
+    Polled every minute by sync_live_floorsheet. Keyed on the exchange contract id, so
+    re-polling never duplicates. The official end-of-day floorsheet (NepseFloorsheet)
+    remains the record of truth; this table is the intraday view. ``raw`` keeps the
+    feed's row as received.
+    """
+    contract_id = models.CharField(max_length=40, unique=True)
+    business_date = models.DateField(db_index=True)
+    trade_time = models.DateTimeField(null=True, blank=True, db_index=True)
+    symbol = models.CharField(max_length=30, db_index=True)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    quantity = models.BigIntegerField(null=True, blank=True)
+    amount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    buyer = models.IntegerField(null=True, blank=True)
+    seller = models.IntegerField(null=True, blank=True)
+    raw = models.JSONField(default=dict, blank=True)
+    captured_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "live_floorsheet_trades"
+        ordering = ["-trade_time", "-contract_id"]
+        indexes = [models.Index(fields=["business_date", "symbol"])]
+
+    def __str__(self):
+        return f"{self.symbol} {self.quantity}@{self.rate} ({self.contract_id})"
+
+
+class HydroDisruption(models.Model):
+    """A plant-month whose energy sales fell sharply against the same month a year earlier.
+
+    Detected from DoED monthly data (detect_hydro_disruptions, after every DoED sync): a month
+    down by ``DROP_FLAG_PCT`` or more, or zero after a producing month. Kept as a permanent
+    record with the revenue lost; ``cause`` (flood, landslide, maintenance, grid curtailment
+    ...) is filled in by hand on the Hydropower desk and survives re-detection.
+    """
+    KIND_CHOICES = [("stopped", "Stopped (zero generation)"), ("drop", "Big drop")]
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="disruptions")
+    bs_year = models.IntegerField()
+    bs_month = models.IntegerField()
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    gwh = models.FloatField()
+    prev_gwh = models.FloatField()
+    yoy_pct = models.FloatField()
+    revenue_m = models.FloatField(null=True, blank=True)
+    prev_revenue_m = models.FloatField(null=True, blank=True)
+    revenue_loss_m = models.FloatField(null=True, blank=True, help_text="Last year's sales minus this month's, Rs million")
+    cause = models.CharField(max_length=255, blank=True, default="")
+    detected_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_disruptions"
+        unique_together = ("plant", "bs_year", "bs_month")
+        ordering = ["-bs_year", "-bs_month", "plant_id"]
+
+    def __str__(self):
+        return f"{self.plant_id} {self.bs_year}/{self.bs_month:02d} {self.kind} {self.yoy_pct:.0f}%"
+
+
+class HydroResearchEdit(models.Model):
+    """Our own edits to one company's analyst-research row, kept apart from the synced sheet.
+
+    The daily sync rewrites hydro_company_research from the Google Sheet, so edits made on
+    the Hydropower desk live here instead: ``overrides`` maps a field name to our value and
+    wins over the sheet's value when the row is shown; ``my_notes`` is free text. Removing a
+    key from ``overrides`` ("reset to sheet") shows the sheet's value again.
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    overrides = models.JSONField(default=dict, blank=True)
+    my_notes = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_research_edits"
+
+    def __str__(self):
+        return f"{self.symbol}: {len(self.overrides)} edited field(s)"
+
+
+class NeaEnergyDay(models.Model):
+    """NEA homepage "Energy Details" panel, one row per day it was read (sync_nea_energy, daily).
+
+    ``published_on`` is the date the panel was read; NEA's figures describe the day before.
+    Energy in MWh, peaks in MW. NULL = not shown on the page that day.
+    """
+    published_on = models.DateField(unique=True)
+    nea_mwh = models.FloatField(null=True, blank=True)
+    nea_subsidiary_mwh = models.FloatField(null=True, blank=True)
+    ipp_mwh = models.FloatField(null=True, blank=True)
+    import_mwh = models.FloatField(null=True, blank=True)
+    export_mwh = models.FloatField(null=True, blank=True)
+    interruption_mwh = models.FloatField(null=True, blank=True)
+    total_demand_mwh = models.FloatField(null=True, blank=True)
+    national_demand_mwh = models.FloatField(null=True, blank=True)
+    total_peak_mw = models.FloatField(null=True, blank=True)
+    national_peak_mw = models.FloatField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nea_energy_days"
+        ordering = ["-published_on"]
+
+    def __str__(self):
+        return f"NEA energy {self.published_on}"
 
 
 class DebentureAuction(models.Model):

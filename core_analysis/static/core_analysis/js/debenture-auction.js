@@ -116,9 +116,28 @@
     var p = String(iso).split("-");
     return +p[2] + " " + m[+p[1] - 1] + (p[0] !== data.today.slice(0, 4) ? " " + p[0] : "");
   }
+  // The coupon date most rows share (all pay ~14 Jan / 16 Jul) - shown once in the heading.
+  function commonCoupon() {
+    var count = {}, best = null;
+    data.rows.forEach(function (r) {
+      var n = r.next_coupon;
+      if (!n || r.status === "matured") return;
+      var k = n.date + "|" + n.buy_by;
+      count[k] = (count[k] || 0) + 1;
+      if (!best || count[k] > count[best]) best = k;
+    });
+    return best ? { date: best.split("|")[0], buy_by: best.split("|")[1] } : null;
+  }
   function couponCell(r) {
     var n = r.next_coupon;
     if (!n || r.status === "matured") return "<span class='hd-dim'>—</span>";
+    var cc = commonCoupon();
+    if (cc && n.date === cc.date && n.buy_by === cc.buy_by) {      // same date as the heading: amount only
+      var tipShort = "Coupon Rs " + n.amount + " per unit, paid about " + n.date + "; buy on or before " + n.buy_by +
+        " to receive it (estimate — confirm the book-closure notice).";
+      var cls = !n.eligible ? " da-nc-ex" : couponSoon(r) ? " da-nc-soon" : "";
+      return "<span class='da-nc" + cls + "' title='" + esc(tipShort) + "'>" + (n.eligible ? "" : "ex · ") + "Rs " + num(n.amount, 2) + "</span>";
+    }
     var tip = "Coupon Rs " + n.amount + " per unit paid about " + n.date + ". Buy on or before " + n.buy_by +
       " (estimate — confirm the book-closure notice) to receive the full coupon.";
     if (!n.eligible) {
@@ -152,6 +171,7 @@
     }
     var head = "<thead><tr>" + COLS.map(function (c) {
       var h = c.h.replace("RATE", rt + "%");
+      if (c.k === "nc_by") h = "Coupon (Rs)";
       var arrow = c.k === sortKey ? (sortDir < 0 ? " ▾" : " ▴") : "";
       return "<th class='da-th" + (c.num ? " num" : "") + "' data-k='" + c.k + "'>" + h + arrow + "</th>";
     }).join("") + "</tr></thead>";
