@@ -91,6 +91,8 @@ class Command(BaseCommand):
         p.add_argument("--revision-window", type=int, default=5,
                        help="Also re-sync the N prior sessions to pick up "
                             "exchange revisions to already-stored closes (0 = off).")
+        p.add_argument("--no-hf-push", action="store_true",
+                       help="Skip publishing the floorsheet to the Hugging Face dataset.")
 
     # ── status ──────────────────────────────────────────────────────────────
     def _status(self, day):
@@ -161,6 +163,19 @@ class Command(BaseCommand):
         if not do_price and not do_floor and not do_index:
             self.stdout.write(self.style.SUCCESS(
                 f"[{stamp}] {day}: already up to date — nothing to sync."))
+            # A Workbench sync may have brought the day in before any scheduled
+            # pass, so the push must happen here too. Repeats are cheap: the
+            # upload is skipped when the month's parquet is byte-identical.
+            if not o["no_hf_push"]:
+                if s["floor_ok"] and s["floor_rows"]:
+                    self._push_hf("export_floorsheet_hf.py", "floorsheet")
+                if s["index_ok"]:
+                    self._push_hf("export_indices_hf.py", "indices")
+                if s["price_ok"] and s["price_rows"]:
+                    self._push_hf("export_prices_hf.py", "prices")
+                # Quarterly data from the fundamentals app: no commit unless it changed.
+                self._push_hf("export_financials_hf.py", "financials")
+                self._push_hf("export_mutualfund_hf.py", "mutual funds")
             return
 
         results = []
@@ -227,6 +242,44 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(line + " | still incomplete, next pass will retry"))
         else:
             self.stdout.write(self.style.SUCCESS(line))
+
+        # Publish only a complete day — a partial floorsheet would go out and
+        # then be overwritten by the next pass anyway.
+        if not o["no_hf_push"]:
+            if after["floor_ok"] and after["floor_rows"]:
+                self._push_hf("export_floorsheet_hf.py", "floorsheet")
+            if after["index_ok"]:
+                self._push_hf("export_indices_hf.py", "indices")
+            if after["price_ok"] and after["price_rows"]:
+                self._push_hf("export_prices_hf.py", "prices")
+            # Quarterly data from the fundamentals app: no commit unless it changed.
+            self._push_hf("export_financials_hf.py", "financials")
+            self._push_hf("export_mutualfund_hf.py", "mutual funds")
+
+    def _push_hf(self, script_name, label):
+        """Rebuild a dataset's parquet and push it to Hugging Face. Best-effort.
+
+        Runs scripts/<script_name> in a subprocess: each is a standalone
+        script (own django.setup) and a slow upload must not hold this process's
+        DB connection. Never raises — a failed push must not mark the sync bad.
+        """
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parents[3] / "scripts" / script_name
+        try:
+            r = subprocess.run([sys.executable, str(script)], capture_output=True,
+                               text=True, timeout=1800)
+            tail = [l for l in (r.stdout + r.stderr).splitlines()
+                    if l.strip() and "skip (exists)" not in l][-3:]
+            if r.returncode == 0:
+                self.stdout.write(f"  hf push {label}: " + " | ".join(tail))
+            else:
+                self.stderr.write(self.style.WARNING(
+                    f"  hf push {label} failed (exit {r.returncode}): " + " | ".join(tail)))
+        except Exception as exc:   # pragma: no cover - network/best-effort
+            self.stderr.write(self.style.WARNING(f"  hf push {label} failed: {exc}"))
 
     def _run(self, label, command, **kwargs):
         """Call one sync, swallowing failures so a scheduled run never exits non-zero."""

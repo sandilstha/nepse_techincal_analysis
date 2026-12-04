@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEPSE Floorsheet Explorer</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --panel: #fff; --ink: #1b1f24; --muted: #667085; --line: #e4e7ec;
+    --accent: #1f6feb; --up: #138a36; --down: #c4321b; --chip: #eef2f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --panel: #171b21; --ink: #e6e9ee; --muted: #9aa4b2; --line: #2a313b;
+            --accent: #5b9dff; --up: #4cc46f; --down: #ff7a66; --chip: #212833; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 8px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .sub a { color: var(--accent); }
+  nav { display: flex; gap: 4px; padding: 8px 24px 0; border-bottom: 1px solid var(--line);
+        overflow-x: auto; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 9px 14px;
+               font: inherit; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+  nav button.on { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+  main { padding: 16px 24px 40px; }
+  .panel { display: none; }
+  .panel.on { display: block; }
+  form { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end;
+         background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+                    border-radius: 6px; padding: 6px 8px; }
+  input[type=number] { width: 90px; }
+  input.sym { width: 110px; text-transform: uppercase; }
+  textarea { width: 100%; min-height: 110px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .sqlwrap { flex: 1 1 100%; }
+  button.go { background: var(--accent); color: #fff; border: 0; border-radius: 6px;
+              padding: 7px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: var(--chip); color: var(--ink); border: 0; border-radius: 6px;
+                 padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .bar { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; color: var(--muted);
+         font-size: 13px; flex-wrap: wrap; }
+  .bar .sp { flex: 1; }
+  .tablewrap { overflow: auto; max-height: 68vh; background: var(--panel); border: 1px solid var(--line);
+               border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: left; }
+  th { position: sticky; top: 0; background: var(--panel); font-size: 12px; color: var(--muted);
+       font-weight: 600; cursor: pointer; user-select: none; }
+  td.n, th.n { text-align: right; }
+  td.pos { color: var(--up); } td.neg { color: var(--down); }
+  tr:hover td { background: var(--chip); }
+  .err { color: var(--down); white-space: pre-wrap; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NEPSE Floorsheet Explorer</h1>
+  <div class="sub" id="status">Loading query engine…</div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="trades" class="on">Trades</button>
+  <button data-tab="summary">Day summary</button>
+  <button data-tab="brokers">Brokers</button>
+  <button data-tab="history">Symbol history</button>
+  <button data-tab="sql">SQL</button>
+</nav>
+
+<main>
+  <section class="panel on" id="p-trades">
+    <form data-run="trades">
+      <label>From <input type="date" name="start" required></label>
+      <label>To <input type="date" name="end" required></label>
+      <label>Symbol <input class="sym" name="symbol" list="symlist" placeholder="any"></label>
+      <label>Buyer <input type="number" name="buyer" min="1" placeholder="any"></label>
+      <label>Seller <input type="number" name="seller" min="1" placeholder="any"></label>
+      <label>Broker (either side) <input type="number" name="broker" min="1" placeholder="any"></label>
+      <button class="go">Search</button>
+    </form>
+    <div class="bar"><span class="info"></span><span class="sp"></span>
+      <button class="ghost prev" disabled>‹ Prev</button><button class="ghost next" disabled>Next ›</button>
+      <button class="ghost csv" disabled>Download CSV</button></div>
+    <div class="tablewrap"><div class="empty">Pick dates and press Search.</div></div>
+  </section>
+
+  <section class="panel" id="p-summary">
+    <form data-run="summary">
+      <label>Date <input type="date" name="day" required></label>
+      <label>Symbol <input class="sym" name="symbol" list="symlist" placeholder="all"></label>
+      <button class="go">Show</button>
+    </form>
+    <div class="bar"><span class="info"></span><span class="sp"></span><button class="ghost csv" disabled>Download CSV</button></div>
+    <div class="tablewrap"><div class="empty">Per-symbol open / high / low / close / VWAP, volume and turnover for one day.</div></div>
+  </section>
+
+  <section class="panel" id="p-brokers">
+    <form data-run="brokers">
+      <label>From <input type="date" name="start" required></label>
+      <label>To <input type="date" name="end" required></label>
+      <label>Symbol <input class="sym" name="symbol" list="symlist" placeholder="all"></label>
+      <button class="go">Show</button>
+    </form>
+    <div class="bar"><span class="info"></span><span class="sp"></span><button class="ghost csv" disabled>Download CSV</button></div>
+    <div class="tablewrap"><div class="empty">Broker buy / sell / net, ranked by net amount.</div></div>
+  </section>
+
+  <section class="panel" id="p-history">
+    <form data-run="history">
+      <label>Symbol <input class="sym" name="symbol" list="symlist" required placeholder="NABIL"></label>
+      <label>From <input type="date" name="start" required></label>
+      <label>To <input type="date" name="end" required></label>
+      <button class="go">Show</button>
+    </form>
+    <div class="bar"><span class="info"></span><span class="sp"></span><button class="ghost csv" disabled>Download CSV</button></div>
+    <div class="tablewrap"><div class="empty">Daily OHLC / VWAP / volume for one symbol, built from its trades.</div></div>
+  </section>
+
+  <section class="panel" id="p-sql">
+    <form data-run="sql">
+      <label>From <input type="date" name="start" required></label>
+      <label>To <input type="date" name="end" required></label>
+      <div class="sqlwrap"><textarea name="sql" spellcheck="false">SELECT stock_symbol, COUNT(*) AS trades, SUM(amount) AS turnover
+FROM trades
+GROUP BY 1 ORDER BY turnover DESC
+LIMIT 20</textarea></div>
+      <button class="go">Run</button>
+    </form>
+    <div class="hint">Two views, limited to the months between From and To (filter on dates inside them too).<br>
+      <code>trades</code>: id, contract_no, business_date, trade_time, stock_symbol, sector, buyer, seller, quantity, rate, amount.<br>
+      <code>daily</code> (one row per symbol per day, fast): business_date, stock_symbol, sector, trades, quantity, turnover, open, high, low, close, vwap.
+      Filtering on <code>stock_symbol</code> is fast; scanning every symbol over many months downloads a lot.</div>
+    <div class="bar"><span class="info"></span><span class="sp"></span><button class="ghost csv" disabled>Download CSV</button></div>
+    <div class="tablewrap"><div class="empty">Results appear here.</div></div>
+  </section>
+</main>
+<datalist id="symlist"></datalist>
+
+<script type="module">
+import * as duckdb from "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.32.0/+esm";
+
+const REPO = "sandil716/Nepse_Floorsheet";
+const FILE_URL = p => `https://huggingface.co/datasets/${REPO}/resolve/main/${p}`;
+const PAGE = 500, CSV_MAX = 500000;
+const $ = (s, el = document) => el.querySelector(s);
+const statusEl = $("#status");
+
+let conn, months = {}, summaries = {}, latest = null, first = null;
+
+// ── engine ────────────────────────────────────────────────────────────────
+async function boot() {
+  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
+  const workerUrl = URL.createObjectURL(
+    new Blob([`importScripts("${bundle.mainWorker}");`], { type: "text/javascript" }));
+  const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), new Worker(workerUrl));
+  await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+  URL.revokeObjectURL(workerUrl);
+  conn = await db.connect();
+
+  statusEl.textContent = "Reading dataset index…";
+  const tree = await fetch(`https://huggingface.co/api/datasets/${REPO}/tree/main?recursive=true`)
+    .then(r => r.json());
+  for (const f of tree) {
+    const m = f.path.match(/^(data|summary)\/\d{4}\/(\d{4}-\d{2})\.parquet$/);
+    if (f.type === "file" && m) (m[1] === "data" ? months : summaries)[m[2]] = f.path;
+  }
+  const keys = Object.keys(months).sort();
+  if (!keys.length) throw new Error("No parquet files found in the dataset.");
+  first = keys[0] + "-01";
+
+  // The small summary file answers "latest day" and "which symbols" in one cheap read.
+  const lastMonth = keys[keys.length - 1];
+  const src = summaries[lastMonth] || months[lastMonth];
+  const r = await query(`SELECT CAST(MAX(business_date) AS VARCHAR) AS d FROM read_parquet('${FILE_URL(src)}')`);
+  latest = r[0].d;
+  const syms = await query(`SELECT DISTINCT stock_symbol AS s FROM read_parquet('${FILE_URL(src)}')
+    WHERE business_date = DATE '${latest}' ORDER BY 1`);
+  $("#symlist").innerHTML = syms.map(x => `<option value="${x.s}">`).join("");
+
+  for (const inp of document.querySelectorAll('input[type=date]')) {
+    inp.min = first; inp.max = latest; inp.value = latest;
+  }
+  // Sensible defaults: a month of history for the symbol view.
+  const monthAgo = new Date(latest); monthAgo.setMonth(monthAgo.getMonth() - 1);
+  $('#p-history [name=start]').value = monthAgo.toISOString().slice(0, 10);
+  statusEl.innerHTML = `Data ${first.slice(0, 7)} → ${latest} · ${keys.length} monthly files · runs entirely in your browser · source: <a href="https://huggingface.co/datasets/${REPO}" target="_blank">${REPO}</a>`;
+}
+
+async function query(sql) {
+  const t = await conn.query(sql);
+  return t.toArray().map(row => {
+    const o = row.toJSON();
+    for (const k in o) if (typeof o[k] === "bigint") o[k] = Number(o[k]);
+    return o;
+  });
+}
+
+// Point the `trades` view at only the monthly files that overlap [start, end].
+async function useRange(start, end) {
+  if (start > end) throw new Error("From is after To.");
+  const files = Object.keys(months).filter(m => m >= start.slice(0, 7) && m <= end.slice(0, 7))
+    .map(m => `'${FILE_URL(months[m])}'`);
+  if (!files.length) throw new Error("No data in that date range.");
+  await conn.query(`CREATE OR REPLACE VIEW trades AS SELECT * FROM read_parquet([${files.join(",")}])`);
+  return files.length;
+}
+
+// Same for the per-day, per-symbol summary files (`daily` view). Tiny: ~150 KB a month.
+async function useDaily(start, end) {
+  if (start > end) throw new Error("From is after To.");
+  const files = Object.keys(summaries).filter(m => m >= start.slice(0, 7) && m <= end.slice(0, 7))
+    .map(m => `'${FILE_URL(summaries[m])}'`);
+  if (!files.length) throw new Error("No summary data in that date range.");
+  await conn.query(`CREATE OR REPLACE VIEW daily AS SELECT * FROM read_parquet([${files.join(",")}])`);
+  return files.length;
+}
+
+// ── helpers ───────────────────────────────────────────────────────────────
+const esc = s => String(s).replace(/'/g, "''");
+const int = v => (v === "" || v == null) ? null : parseInt(v, 10);
+const fmt = (k, v) => {
+  if (v == null) return "";
+  if (typeof v === "number" && !/(^id$|buyer|seller|broker)/.test(k))
+    return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return String(v);
+};
+const htmlEsc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function render(panel, rows) {
+  const wrap = $(".tablewrap", panel);
+  if (!rows.length) { wrap.innerHTML = `<div class="empty">No rows.</div>`; return; }
+  const cols = Object.keys(rows[0]);
+  const numeric = cols.map(c => rows.some(r => typeof r[c] === "number"));
+  const signed = cols.map(c => /^net/.test(c));
+  let h = "<table><thead><tr>" + cols.map((c, i) =>
+    `<th class="${numeric[i] ? "n" : ""}" data-i="${i}">${htmlEsc(c)}</th>`).join("") + "</tr></thead><tbody>";
+  for (const r of rows) {
+    h += "<tr>" + cols.map((c, i) => {
+      const v = r[c];
+      let cls = numeric[i] ? "n" : "";
+      if (signed[i] && typeof v === "number") cls += v > 0 ? " pos" : v < 0 ? " neg" : "";
+      return `<td class="${cls}">${htmlEsc(fmt(c, v))}</td>`;
+    }).join("") + "</tr>";
+  }
+  wrap.innerHTML = h + "</tbody></table>";
+  // click a header to sort client-side
+  wrap.querySelectorAll("th").forEach(th => th.onclick = () => {
+    const c = cols[th.dataset.i], dir = th.dataset.dir === "asc" ? -1 : 1;
+    rows.sort((a, b) => (a[c] > b[c] ? 1 : a[c] < b[c] ? -1 : 0) * dir);
+    render(panel, rows);
+    $(`th[data-i="${th.dataset.i}"]`, panel).dataset.dir = dir === 1 ? "asc" : "desc";
+  });
+}
+
+function toCSV(rows) {
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]);
+  const cell = v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  return [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function busy(panel, on, msg) {
+  panel.querySelectorAll("button").forEach(b => { if (on) { b.dataset.was = b.disabled; b.disabled = true; } });
+  if (on) $(".info", panel).textContent = msg || "Querying…";
+}
+function idle(panel) {
+  panel.querySelectorAll("button").forEach(b => b.disabled = b.dataset.was === "true");
+  panel.querySelectorAll("button.go").forEach(b => b.disabled = false);
+}
+
+// ── SQL builders (all read from the `trades` view) ─────────────────────────
+const NUM = `CAST(rate AS DOUBLE)`;
+function tradeWhere(f) {
+  const w = [`business_date BETWEEN DATE '${esc(f.start)}' AND DATE '${esc(f.end)}'`];
+  if (f.symbol) w.push(`stock_symbol = '${esc(f.symbol.toUpperCase().trim())}'`);
+  if (int(f.buyer) != null) w.push(`buyer = ${int(f.buyer)}`);
+  if (int(f.seller) != null) w.push(`seller = ${int(f.seller)}`);
+  if (int(f.broker) != null) w.push(`(buyer = ${int(f.broker)} OR seller = ${int(f.broker)})`);
+  return "WHERE " + w.join(" AND ");
+}
+const TRADE_COLS = `CAST(business_date AS VARCHAR) AS date, CAST(trade_time AS VARCHAR) AS time,
+  stock_symbol AS symbol, buyer, seller, quantity, ${NUM} AS rate, CAST(amount AS DOUBLE) AS amount,
+  contract_no, id, sector`;
+const DAILY_COLS = `trades, quantity, turnover, open, high, low, close, vwap`;
+
+const runners = {
+  async trades(panel, f, page = 0) {
+    const n = await useRange(f.start, f.end);
+    const w = tradeWhere(f);
+    const total = (await query(`SELECT COUNT(*) AS n FROM trades ${w}`))[0].n;
+    const rows = await query(`SELECT ${TRADE_COLS} FROM trades ${w}
+      ORDER BY business_date DESC, trade_time DESC NULLS LAST, id DESC LIMIT ${PAGE} OFFSET ${page * PAGE}`);
+    render(panel, rows);
+    const from = total ? page * PAGE + 1 : 0, to = Math.min(total, (page + 1) * PAGE);
+    $(".info", panel).textContent = `${total.toLocaleString()} trades · showing ${from.toLocaleString()}–${to.toLocaleString()} · ${n} file(s) read`;
+    const prev = $(".prev", panel), next = $(".next", panel);
+    prev.dataset.was = page === 0; next.dataset.was = to >= total;
+    prev.onclick = () => go(panel, f, page - 1);
+    next.onclick = () => go(panel, f, page + 1);
+    panel._csv = { name: `floorsheet_${f.start}_${f.end}${f.symbol ? "_" + f.symbol.toUpperCase() : ""}.csv`,
+      sql: `SELECT ${TRADE_COLS} FROM trades ${w} ORDER BY business_date, trade_time, id LIMIT ${CSV_MAX}`,
+      range: [f.start, f.end], total };
+  },
+  async summary(panel, f) {
+    await useDaily(f.day, f.day);
+    const sym = f.symbol ? `AND stock_symbol = '${esc(f.symbol.toUpperCase().trim())}'` : "";
+    const rows = await query(`SELECT stock_symbol AS symbol, sector, ${DAILY_COLS}
+      FROM daily WHERE business_date = DATE '${esc(f.day)}' ${sym} ORDER BY turnover DESC`);
+    render(panel, rows);
+    const t = rows.reduce((s, r) => s + (r.turnover || 0), 0);
+    $(".info", panel).textContent = `${rows.length} symbols · turnover NPR ${t.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    panel._csv = { name: `summary_${f.day}.csv`, rows };
+  },
+  async brokers(panel, f) {
+    await useRange(f.start, f.end);
+    const w = tradeWhere({ start: f.start, end: f.end, symbol: f.symbol });
+    const rows = await query(`
+      WITH t AS (SELECT * FROM trades ${w}),
+      b AS (SELECT buyer AS broker, SUM(quantity) q, SUM(amount) a, COUNT(*) n FROM t GROUP BY 1),
+      s AS (SELECT seller AS broker, SUM(quantity) q, SUM(amount) a, COUNT(*) n FROM t GROUP BY 1)
+      SELECT COALESCE(b.broker, s.broker) AS broker,
+        COALESCE(b.q, 0) AS buy_qty, COALESCE(s.q, 0) AS sell_qty, COALESCE(b.q, 0) - COALESCE(s.q, 0) AS net_qty,
+        CAST(COALESCE(b.a, 0) AS DOUBLE) AS buy_amount, CAST(COALESCE(s.a, 0) AS DOUBLE) AS sell_amount,
+        CAST(COALESCE(b.a, 0) - COALESCE(s.a, 0) AS DOUBLE) AS net_amount,
+        COALESCE(b.n, 0) AS buy_trades, COALESCE(s.n, 0) AS sell_trades
+      FROM b FULL OUTER JOIN s ON b.broker = s.broker
+      WHERE COALESCE(b.broker, s.broker) IS NOT NULL ORDER BY net_amount DESC`);
+    render(panel, rows);
+    $(".info", panel).textContent = `${rows.length} brokers${f.symbol ? " in " + f.symbol.toUpperCase() : ""} · ${f.start} → ${f.end}`;
+    panel._csv = { name: `brokers_${f.start}_${f.end}${f.symbol ? "_" + f.symbol.toUpperCase() : ""}.csv`, rows };
+  },
+  async history(panel, f) {
+    const n = await useDaily(f.start, f.end);
+    const s = esc(f.symbol.toUpperCase().trim());
+    const rows = await query(`SELECT CAST(business_date AS VARCHAR) AS date, ${DAILY_COLS}
+      FROM daily WHERE stock_symbol = '${s}'
+        AND business_date BETWEEN DATE '${esc(f.start)}' AND DATE '${esc(f.end)}'
+      ORDER BY business_date DESC`);
+    render(panel, rows);
+    $(".info", panel).textContent = `${s}: ${rows.length} trading days · ${n} file(s) read`;
+    panel._csv = { name: `${s}_${f.start}_${f.end}.csv`, rows };
+  },
+  async sql(panel, f) {
+    const n = await useRange(f.start, f.end);
+    if (/\bdaily\b/i.test(f.sql)) await useDaily(f.start, f.end);
+    const t0 = performance.now();
+    const rows = await query(f.sql);
+    const shown = rows.slice(0, 5000);
+    render(panel, shown);
+    $(".info", panel).textContent = `${rows.length.toLocaleString()} rows${rows.length > shown.length ? " (first 5,000 shown, CSV has all)" : ""} · ${((performance.now() - t0) / 1000).toFixed(1)}s · ${n} file(s)`;
+    panel._csv = { name: "query.csv", rows };
+  },
+};
+
+async function go(panel, f, page) {
+  busy(panel, true);
+  try { await runners[panel.id.slice(2)](panel, f, page); $(".csv", panel).dataset.was = false; }
+  catch (e) { $(".tablewrap", panel).innerHTML = `<div class="empty err">${htmlEsc(e.message || String(e))}</div>`;
+              $(".info", panel).textContent = ""; }
+  finally { idle(panel); }
+}
+
+// ── wiring ────────────────────────────────────────────────────────────────
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.tab));
+});
+document.querySelectorAll("form[data-run]").forEach(form => {
+  const panel = form.closest(".panel");
+  form.onsubmit = e => { e.preventDefault(); go(panel, Object.fromEntries(new FormData(form)), 0); };
+  $(".csv", panel).onclick = async () => {
+    const c = panel._csv; if (!c) return;
+    busy(panel, true, c.sql ? `Preparing CSV (${Math.min(c.total, CSV_MAX).toLocaleString()} rows)…` : "");
+    try {
+      if (c.sql) await useRange(...c.range);
+      download(c.name, toCSV(c.rows || await query(c.sql)));
+      if (c.sql) $(".info", panel).textContent = c.total > CSV_MAX
+        ? `CSV capped at ${CSV_MAX.toLocaleString()} of ${c.total.toLocaleString()} rows — narrow the filter for the rest.`
+        : `CSV downloaded (${c.total.toLocaleString()} rows).`;
+    } catch (e) { $(".info", panel).textContent = "CSV failed: " + e.message; }
+    finally { idle(panel); }
+  };
+});
+
+boot().catch(e => { statusEl.innerHTML = `<span class="err">Failed to start: ${htmlEsc(e.message || String(e))}</span>`; });
+</script>
+</body>
+</html>

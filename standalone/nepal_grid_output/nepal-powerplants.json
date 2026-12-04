@@ -1,0 +1,1888 @@
+{
+  "type": "FeatureCollection",
+  "generator": "overpass",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+  "timestamp": "2026-12-02T09:32:48Z",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/5241870991",
+      "properties": {
+        "@id": "node/5241870991",
+        "amenity": "restaurant",
+        "check_date": "2023-09-06",
+        "generator:source": "solar",
+        "name": "Nima Hotel",
+        "name:en": "Everest Guesthouse",
+        "phone": "9741289096",
+        "power": "plant",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.520645,
+          28.215865
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241870992",
+      "properties": {
+        "@id": "node/5241870992",
+        "amenity": "restaurant",
+        "check_date": "2023-09-06",
+        "internet_access": "wlan",
+        "name": "Everest Guest House",
+        "power": "plant",
+        "rooms": "8",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.52024,
+          28.215599
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241870995",
+      "properties": {
+        "@id": "node/5241870995",
+        "amenity": "restaurant",
+        "name": "Tip Top",
+        "power": "plant",
+        "rooms": "6",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.51782,
+          28.215451
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885058",
+      "properties": {
+        "@id": "node/5241885058",
+        "amenity": "restaurant",
+        "name": "Hotel Small Star",
+        "power": "plant",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566254,
+          28.212381
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885059",
+      "properties": {
+        "@id": "node/5241885059",
+        "amenity": "restaurant",
+        "name": "Hotel Yala Peak",
+        "power": "plant",
+        "rooms": "8",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.565959,
+          28.212784
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885060",
+      "properties": {
+        "@id": "node/5241885060",
+        "amenity": "restaurant",
+        "name": "Trekkers Home",
+        "power": "plant",
+        "rooms": "8",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566883,
+          28.212525
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885061",
+      "properties": {
+        "@id": "node/5241885061",
+        "amenity": "restaurant",
+        "name": "Friendly Guest House",
+        "power": "plant",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566469,
+          28.212535
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885062",
+      "properties": {
+        "@id": "node/5241885062",
+        "amenity": "restaurant",
+        "name": "Hotel Mountain View",
+        "power": "plant",
+        "rooms": "8",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566355,
+          28.212618
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885065",
+      "properties": {
+        "@id": "node/5241885065",
+        "amenity": "restaurant",
+        "name": "Buddha Guest House",
+        "power": "plant",
+        "rooms": "12",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566965,
+          28.212276
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885068",
+      "properties": {
+        "@id": "node/5241885068",
+        "amenity": "restaurant",
+        "name": "Everest Guest House",
+        "power": "plant",
+        "rooms": "3",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567007,
+          28.212441
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885069",
+      "properties": {
+        "@id": "node/5241885069",
+        "amenity": "restaurant",
+        "name": "Lovely Guest House",
+        "power": "plant",
+        "rooms": "5",
+        "toilet:seated": "yes",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.566927,
+          28.212705
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885071",
+      "properties": {
+        "@id": "node/5241885071",
+        "amenity": "restaurant",
+        "building": "yes",
+        "name": "Hurling Kyangin Gumba",
+        "power": "plant",
+        "rooms": "12",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567492,
+          28.212685
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885072",
+      "properties": {
+        "@id": "node/5241885072",
+        "amenity": "restaurant",
+        "name": "Hotel View Point",
+        "power": "plant",
+        "rooms": "5",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567667,
+          28.21224
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885073",
+      "properties": {
+        "@id": "node/5241885073",
+        "addr:street": "Kyangjin Gompa",
+        "dinner": "yes",
+        "email": "himalayandorje09@gmail.com",
+        "guest_house": "bed_and_breakfast",
+        "internet_access": "wlan",
+        "name": "Moonlight Guest House",
+        "operator": "Sithar Tamang, Lhamu Tamang, Sonam Dorjee",
+        "phone": "+9779860034338",
+        "power": "plant",
+        "rooms": "14",
+        "toilet:squat": "yes",
+        "tourism": "guest_house"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567437,
+          28.212124
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885074",
+      "properties": {
+        "@id": "node/5241885074",
+        "amenity": "restaurant",
+        "name": "Hotel Himalayan Paradise",
+        "power": "plant",
+        "rooms": "4",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567395,
+          28.212817
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885075",
+      "properties": {
+        "@id": "node/5241885075",
+        "amenity": "restaurant",
+        "name": "Comfort Home Stay",
+        "power": "plant",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567168,
+          28.212765
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885076",
+      "properties": {
+        "@id": "node/5241885076",
+        "amenity": "restaurant",
+        "name": "Hollyland Guest House",
+        "power": "plant",
+        "rooms": "5",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.56758,
+          28.212397
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885077",
+      "properties": {
+        "@id": "node/5241885077",
+        "amenity": "restaurant",
+        "name": "Hotel View",
+        "power": "plant",
+        "rooms": "6",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567687,
+          28.212186
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885078",
+      "properties": {
+        "@id": "node/5241885078",
+        "amenity": "restaurant",
+        "name": "Snow Leopard Guest House",
+        "power": "plant",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567753,
+          28.212287
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885079",
+      "properties": {
+        "@id": "node/5241885079",
+        "amenity": "restaurant",
+        "name": "Panorama Guest House",
+        "power": "plant",
+        "rooms": "12",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567908,
+          28.212103
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5241885081",
+      "properties": {
+        "@id": "node/5241885081",
+        "amenity": "restaurant",
+        "building": "yes",
+        "name": "Yak Hotel",
+        "power": "plant",
+        "rooms": "12",
+        "toilet:squat": "yes"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.567509,
+          28.212541
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/9406917370",
+      "properties": {
+        "@id": "node/9406917370",
+        "plant:source": "solar",
+        "power": "plant",
+        "source": "Rupa Gaunpalika mapping 2021"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.216319,
+          28.108285
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/9406917371",
+      "properties": {
+        "@id": "node/9406917371",
+        "plant:source": "solar",
+        "power": "plant",
+        "source": "Rupa Gaunpalika mapping 2021"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.223557,
+          28.11075
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/10137779675",
+      "properties": {
+        "@id": "node/10137779675",
+        "name": "Hydroelectric Plant Shyala",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.681178,
+          28.575087
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/114014331",
+      "properties": {
+        "@id": "way/114014331",
+        "name": "Phewa dam",
+        "name:ne": "फेवा ड्याम",
+        "plant:method": "water-storage",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant",
+        "waterway": "dam"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.967801,
+          28.195477
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/255910666",
+      "properties": {
+        "@id": "way/255910666",
+        "frequency": "50",
+        "name": "Jumla Hydro Power Station",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.179226,
+          29.305202
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/290486331",
+      "properties": {
+        "@id": "way/290486331",
+        "barrier": "fence",
+        "generator:method": "run-of-the-river",
+        "generator:output:electricity": "69 MW",
+        "generator:source": "hydro",
+        "name": "Marsyangdi Hydro Power",
+        "operator": "Nepal Electricity Authority",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.539327,
+          27.876286
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/334885474",
+      "properties": {
+        "@id": "way/334885474",
+        "building": "industrial",
+        "power": "plant",
+        "source": "survey"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.659235,
+          28.52706
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/340585680",
+      "properties": {
+        "@id": "way/340585680",
+        "addr:city": "Salayakot",
+        "building": "yes",
+        "landuse": "industrial",
+        "name": "आंखुखोला जलविद्युत परियोजना",
+        "name:en": "Ankhukhola Hydropower Project",
+        "name:ne": "आंखुखोला जलविद्युत परियोजना",
+        "plant:output:electricity": "7 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.916607,
+          28.008305
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/341415356",
+      "properties": {
+        "@id": "way/341415356",
+        "building": "yes",
+        "name": "Sunkosi Hydroelectric Power Plant Nepal",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.91756,
+          27.780681
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/345994524",
+      "properties": {
+        "@id": "way/345994524",
+        "building": "yes",
+        "name": "Kaligandaki A Hydropower Plant",
+        "operator": "Nepal Electricity Authority",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "144 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "start_date": "2002",
+        "wikidata": "Q16893044"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.615009,
+          27.931002
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/489772975",
+      "properties": {
+        "@id": "way/489772975",
+        "building": "construction",
+        "name": "Upper Marsyangdi A Hydroelectric Station",
+        "plant:output:electricity": "50MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.362821,
+          28.283173
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/519269253",
+      "properties": {
+        "@id": "way/519269253",
+        "building": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.802409,
+          28.06875
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/519612749",
+      "properties": {
+        "@id": "way/519612749",
+        "addr:street": "दारिमचौर",
+        "name": "बुटवल पावर स्टेशन,दारिमचौर प्युठान",
+        "name:en": "Butawal powre company(B.P.C)",
+        "plant:output:electricity": "12 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.799126,
+          28.067713
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/550120176",
+      "properties": {
+        "@id": "way/550120176",
+        "landuse": "industrial",
+        "name": "Jhimruk Hydropower",
+        "operator": "Butwal Power Company",
+        "plant:output:electricity": "12.5 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.815182,
+          28.0737
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/550121889",
+      "properties": {
+        "@id": "way/550121889",
+        "operator": "Butwal Power Company",
+        "plant:output:electricity": "1.024 MW",
+        "power": "plant",
+        "waterway": "dam"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.464791,
+          27.736093
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/646273928",
+      "properties": {
+        "@id": "way/646273928",
+        "description": "Hydropower",
+        "generator:source": "hydro",
+        "landuse": "industrial",
+        "name": "Lower Modi HEP",
+        "plant:output:electricity": "10MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.712105,
+          28.236028
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/721126847",
+      "properties": {
+        "@id": "way/721126847",
+        "building": "yes",
+        "power": "plant",
+        "source": "naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.515317,
+          30.219426
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/737201994",
+      "properties": {
+        "@id": "way/737201994",
+        "building": "yes",
+        "name": "Yangar Microhydro",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.600144,
+          30.067017
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/737522450",
+      "properties": {
+        "@id": "way/737522450",
+        "building": "yes",
+        "power": "plant",
+        "source": "naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.452396,
+          30.220464
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/737548412",
+      "properties": {
+        "@id": "way/737548412",
+        "building": "yes",
+        "power": "plant",
+        "source": "Naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.813965,
+          30.034577
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/737548414",
+      "properties": {
+        "@id": "way/737548414",
+        "building": "industrial",
+        "name": "Hepka Micro Hydro Power House",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "Naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.789794,
+          30.024631
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/740889252",
+      "properties": {
+        "@id": "way/740889252",
+        "power": "plant",
+        "source": "naxa"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.70062,
+          30.047903
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/764965568",
+      "properties": {
+        "@id": "way/764965568",
+        "landuse": "industrial",
+        "name": "Upper Solu Hydro Electric Company Limited 23.5 MW",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "23.5 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.570571,
+          27.479818
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/837557720",
+      "properties": {
+        "@id": "way/837557720",
+        "building": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.875898,
+          29.510585
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/913495514",
+      "properties": {
+        "@id": "way/913495514",
+        "plant:method": "photovoltaic",
+        "plant:output:electricity": "yes",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.972073,
+          27.159753
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/919029262",
+      "properties": {
+        "@id": "way/919029262",
+        "landuse": "industrial",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.864857,
+          27.603997
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/922816388",
+      "properties": {
+        "@id": "way/922816388",
+        "landuse": "industrial",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.931231,
+          27.93913
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1019944450",
+      "properties": {
+        "@id": "way/1019944450",
+        "plant:source": "solar",
+        "power": "plant",
+        "source": "Rupa Gaunpalika mapping 2021"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.130672,
+          28.150096
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1052971748",
+      "properties": {
+        "@id": "way/1052971748",
+        "landuse": "industrial",
+        "name": "Biogasanlage DAV SC 1",
+        "operator": "DAV Summit Club",
+        "plant:method": "combustion",
+        "plant:output:electricity": "yes",
+        "plant:source": "gas",
+        "power": "plant",
+        "source": "survey"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.097103,
+          28.120966
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1061651539",
+      "properties": {
+        "@id": "way/1061651539",
+        "man_made": "storage_tank",
+        "name": "Nepal Aayal Nigam Ltd.",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.567513,
+          28.715728
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1092879126",
+      "properties": {
+        "@id": "way/1092879126",
+        "landuse": "industrial",
+        "name": "RURU Hydroelectricity Power House",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.392864,
+          28.089834
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1209772596",
+      "properties": {
+        "@id": "way/1209772596",
+        "name": "Dhalkebar solar project I",
+        "plant:method": "photovoltaic",
+        "plant:output:electricity": "5 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.942952,
+          26.936763
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1227190131",
+      "properties": {
+        "@id": "way/1227190131",
+        "addr:place": "Shuklagandaki-05",
+        "name": "Bel Chautara Solar",
+        "plant:method": "photovoltaic",
+        "plant:output:electricity": "5 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.079557,
+          28.033194
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1230228761",
+      "properties": {
+        "@id": "way/1230228761",
+        "plant:method": "photovoltaic",
+        "plant:output:electricity": "yes",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.148608,
+          28.828163
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1230228762",
+      "properties": {
+        "@id": "way/1230228762",
+        "plant:method": "photovoltaic",
+        "plant:output:electricity": "yes",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.148818,
+          28.82955
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1317619567",
+      "properties": {
+        "@id": "way/1317619567",
+        "addr:city": "solukhumbu",
+        "addr:place": "Solududhkunda-01",
+        "name": "Dudhkunda Power House 12MW",
+        "operator": "Everest Hydropower Company Limited",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "12 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "start_date": "2024-06-10"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.600034,
+          27.589899
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1358992775",
+      "properties": {
+        "@id": "way/1358992775",
+        "building": "yes",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.343458,
+          26.840704
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369120788",
+      "properties": {
+        "@id": "way/1369120788",
+        "name": "Chameliya HEP",
+        "plant:output:electricity": "30 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.649849,
+          29.684961
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369162421",
+      "properties": {
+        "@id": "way/1369162421",
+        "fixme": "yes",
+        "name": "Upper Sanigad Hydroelectric Project",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "10.7 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "esri"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.856872,
+          29.661416
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369171556",
+      "properties": {
+        "@id": "way/1369171556",
+        "name": "Kalanga Gad HEP",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "15.33 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.858946,
+          29.548699
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369382765",
+      "properties": {
+        "@id": "way/1369382765",
+        "name": "Mistri Khola Powerhouse",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "42 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.659835,
+          28.507127
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369389229",
+      "properties": {
+        "@id": "way/1369389229",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.773657,
+          28.308013
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369389230",
+      "properties": {
+        "@id": "way/1369389230",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.735854,
+          28.269094
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369391310",
+      "properties": {
+        "@id": "way/1369391310",
+        "name": "Saurya",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.692568,
+          27.554975
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369391311",
+      "properties": {
+        "@id": "way/1369391311",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.687936,
+          27.554057
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369394008",
+      "properties": {
+        "@id": "way/1369394008",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.450491,
+          28.22598
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369394443",
+      "properties": {
+        "@id": "way/1369394443",
+        "fixme": "need to find powerhouse",
+        "name": "Middle Marsyandgi HEP",
+        "plant:output:electricity": "70MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://en.wikipedia.org/wiki/Middle_Marsyangdi_Hydropower_Station"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.420104,
+          28.188636
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369563743",
+      "properties": {
+        "@id": "way/1369563743",
+        "name": "Butwal Solar Power Project",
+        "plant:output:electricity": "8.5MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.45225,
+          27.632631
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369683726",
+      "properties": {
+        "@id": "way/1369683726",
+        "name": "Upper Dordi A",
+        "plant:output:electricity": "25MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.libertyenergy.com.np/uploads/downloads/liberty_download_Salient-Features-Upper-Dordi-A-Tunnel-Option.pdf.pdf"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.473905,
+          28.251662
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369735786",
+      "properties": {
+        "@id": "way/1369735786",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.696648,
+          27.4213
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369953191",
+      "properties": {
+        "@id": "way/1369953191",
+        "name": "Dhalkebar solar project II",
+        "plant:output:electricity": "3 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.981088,
+          26.937884
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369972955",
+      "properties": {
+        "@id": "way/1369972955",
+        "fixme": "find the generator",
+        "name": "Upper Tamakoshi Hydroelectric Project",
+        "plant:output:electricity": "456 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "wikidata": "Q25109907"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.21252,
+          27.923313
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049729",
+      "properties": {
+        "@id": "way/1370049729",
+        "name": "Upallo HEP",
+        "plant:output:electricity": "12 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.himalurja.com/upper-khimti-ii"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.331107,
+          27.662851
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049730",
+      "properties": {
+        "@id": "way/1370049730",
+        "name": "Upper Khimti-II Hydropower Project",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "7 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.himalurja.com/upper-khimti-ii"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.310336,
+          27.641553
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060600",
+      "properties": {
+        "@id": "way/1370060600",
+        "name": "Likhu A",
+        "plant:output:electricity": "29 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.andritz.com/resource/blob/513438/c858b89138afe41d5e42837fead9f0fb/25-nepal-likhu-data.pdf"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.370671,
+          27.552255
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060601",
+      "properties": {
+        "@id": "way/1370060601",
+        "construction": "yes",
+        "name": "Likhu 2",
+        "plant:output:electricity": "55 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.andritz.com/resource/blob/513438/c858b89138afe41d5e42837fead9f0fb/25-nepal-likhu-data.pdf"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.459181,
+          27.67358
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060604",
+      "properties": {
+        "@id": "way/1370060604",
+        "name": "Likhu 1 HPP",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "77 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "source": "https://www.andritz.com/resource/blob/513438/c858b89138afe41d5e42837fead9f0fb/25-nepal-likhu-data.pdf"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.433933,
+          27.609004
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370118538",
+      "properties": {
+        "@id": "way/1370118538",
+        "name": "Lilkhu 4 HEP",
+        "plant:output:electricity": "52.4 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.291586,
+          27.472581
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370848645",
+      "properties": {
+        "@id": "way/1370848645",
+        "name": "Gandak HEP",
+        "plant:output:electricity": "15 MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.79297,
+          27.426623
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374411344",
+      "properties": {
+        "@id": "way/1374411344",
+        "name": "Kulekhani III HEP",
+        "plant:output:electricity": "14MW",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.039528,
+          27.473238
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385457298",
+      "properties": {
+        "@id": "way/1385457298",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.134388,
+          27.890837
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385457304",
+      "properties": {
+        "@id": "way/1385457304",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.123117,
+          27.88008
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385457751",
+      "properties": {
+        "@id": "way/1385457751",
+        "name": "Morang Solar",
+        "plant:output:electricity": "6.8 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.292796,
+          26.553042
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385457959",
+      "properties": {
+        "@id": "way/1385457959",
+        "name": "Chandranigahpur solar project",
+        "plant:output:electricity": "4 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.369198,
+          27.107054
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385458002",
+      "properties": {
+        "@id": "way/1385458002",
+        "name": "Simara",
+        "plant:output:electricity": "1 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.011968,
+          27.151375
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385458005",
+      "properties": {
+        "@id": "way/1385458005",
+        "name": "Nawalpara",
+        "plant:output:electricity": "5 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.813277,
+          27.414238
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1385458249",
+      "properties": {
+        "@id": "way/1385458249",
+        "name": "Banke",
+        "plant:output:electricity": "10 MW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.583051,
+          28.16135
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522690",
+      "properties": {
+        "@id": "way/1428522690",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.841749,
+          27.821226
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1453288289",
+      "properties": {
+        "@id": "way/1453288289",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.360871,
+          28.499795
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1482937724",
+      "properties": {
+        "@id": "way/1482937724",
+        "plant:method": "photovoltaic",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.815338,
+          27.958576
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1552239148",
+      "properties": {
+        "@id": "way/1552239148",
+        "landuse": "industrial",
+        "name": "intake",
+        "plant:method": "run-of-the-river",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.382865,
+          29.251592
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1553105361",
+      "properties": {
+        "@id": "way/1553105361",
+        "building": "yes",
+        "name": "Upper Trishuli-3B Powerhouse",
+        "plant:output:electricity": "yes",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.183107,
+          27.994904
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1554017038",
+      "properties": {
+        "@id": "way/1554017038",
+        "landuse": "industrial",
+        "name": "Upper Trishuli 3A",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.186374,
+          28.025273
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1554178917",
+      "properties": {
+        "@id": "way/1554178917",
+        "name": "Chilime Hydropower Plant",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.308265,
+          28.179439
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1555095822",
+      "properties": {
+        "@id": "way/1555095822",
+        "building": "yes",
+        "layer": "-1",
+        "location": "underground",
+        "name": "Upper Trishuli 3A Powerhouse",
+        "plant:method": "run-of-the-river",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.184773,
+          28.026981
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1557575676",
+      "properties": {
+        "@id": "way/1557575676",
+        "plant:source": "hydro",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.674591,
+          28.537601
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1557871915",
+      "properties": {
+        "@id": "way/1557871915",
+        "fixme": "find capacity and name",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.131862,
+          27.887372
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "relation/5143911",
+      "properties": {
+        "@id": "relation/5143911",
+        "name": "Trishuli Hydropower Station",
+        "plant:output:electricity": "24 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "type": "site"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.145994,
+          27.921479
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "relation/5143912",
+      "properties": {
+        "@id": "relation/5143912",
+        "name": "Upper Bhotekoshi - I",
+        "operator": "Nepal Electricty Authority",
+        "plant:output:electricity": "45 MW",
+        "plant:source": "hydro",
+        "power": "plant",
+        "type": "site",
+        "wikidata": "Q4902058",
+        "wikipedia": "en:Bhote Koshi Power Plant"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.925746,
+          27.91234
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "relation/21305331",
+      "properties": {
+        "@id": "relation/21305331",
+        "plant:source": "solar",
+        "power": "plant",
+        "type": "multipolygon"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.124723,
+          27.881985
+        ]
+      }
+    }
+  ]
+}

@@ -115,7 +115,12 @@ def _fetch(session, page: int):
     data = r.json()
     if isinstance(data, list):
         return data, 1
-    return data.get("results") or data.get("data") or [], int(data.get("num_pages") or 1)
+    rows = data.get("results") or data.get("data") or []
+    if isinstance(rows, dict):
+        # Since 2026-12-03 the feed wraps a page as results = {business_date, totals...,
+        # records: [...]}; iterating that dict yielded its keys (str) and broke parse_row.
+        rows = rows.get("records") or []
+    return rows, int(data.get("num_pages") or 1)
 
 
 def poll(session=None, log=print) -> dict:

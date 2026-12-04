@@ -1,0 +1,3847 @@
+{
+  "type": "FeatureCollection",
+  "generator": "overpass",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+  "timestamp": "2026-12-02T09:32:48Z",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/858011358",
+      "properties": {
+        "@id": "node/858011358",
+        "fixme": "location?",
+        "operator": "Power House",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.337358,
+          28.539461
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/1685226829",
+      "properties": {
+        "@id": "node/1685226829",
+        "ele": "1071",
+        "kVA": "50",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.531007,
+          28.068935
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/1914262684",
+      "properties": {
+        "@id": "node/1914262684",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.344605,
+          27.717262
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/2044124850",
+      "properties": {
+        "@id": "node/2044124850",
+        "FIXME": "position",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.633323,
+          28.003157
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/2048514939",
+      "properties": {
+        "@id": "node/2048514939",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.322378,
+          27.679293
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/2166394606",
+      "properties": {
+        "@id": "node/2166394606",
+        "power": "substation",
+        "source": "personal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.309111,
+          27.655899
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5308402576",
+      "properties": {
+        "@id": "node/5308402576",
+        "building": "yes",
+        "name": "Phidim Substation",
+        "name:ne": "फिदिम सबस्टेशन",
+        "name_1": "फिदिम सबस्टेशन",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.768609,
+          27.14828
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/5550675432",
+      "properties": {
+        "@id": "node/5550675432",
+        "name": "Nepal Electricity Authority Pokhara Branch",
+        "power": "substation",
+        "source": "2cpokhara"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.983758,
+          28.159082
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/6126068417",
+      "properties": {
+        "@id": "node/6126068417",
+        "name": "चमेलिया हाइड्रोपावर (३० मे.वा.)",
+        "name:en": "Chamelia Hydropower 30 MW",
+        "name:ne": "चमेलिया हाइड्रोपावर (३० मे.वा.)",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.648804,
+          29.682491
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/7702551365",
+      "properties": {
+        "@id": "node/7702551365",
+        "name": "Motipur",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.091509,
+          27.67878
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/9527529311",
+      "properties": {
+        "@id": "node/9527529311",
+        "addr:municipality": "sainamaina_municipality",
+        "addr:province": "lumbini",
+        "name": "Bidhut Sub station",
+        "name:en": "Bidhut Sub station",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.274709,
+          27.703197
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/9529321335",
+      "properties": {
+        "@id": "node/9529321335",
+        "addr:municipality": "sainamaina_municipality",
+        "addr:province": "lumbini",
+        "name": "Electricity Office",
+        "name:en": "Electricity Office",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.339357,
+          27.686116
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/10837538383",
+      "properties": {
+        "@id": "node/10837538383",
+        "name": "Super Dordi Transformer",
+        "operator": "People's Hydropower",
+        "power": "substation",
+        "substation": "generation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.532431,
+          28.271429
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11299305750",
+      "properties": {
+        "@id": "node/11299305750",
+        "location": "outdoor",
+        "name": "West Seti 400 KV Substation",
+        "operator": "NEA",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "400000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.76804,
+          29.29504
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/11357643272",
+      "properties": {
+        "@id": "node/11357643272",
+        "addr:city": "Khairenitar",
+        "addr:street": "Shuklagandaki-05",
+        "description": "Shuklagandaki, Substation, Belchautara, Khairenitar",
+        "name": "NEA Bidhut Office",
+        "official_name": "Nepal Electricity Authority NEA Office Belchautara Branch",
+        "power": "substation",
+        "substation": "minor_distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.080515,
+          28.026947
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/12703007078",
+      "properties": {
+        "@id": "node/12703007078",
+        "location": "outdoor",
+        "name": "भरौलिया सब-स्टेशन नयाँमिल वितरण केन्द्र",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.509906,
+          27.584879
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/137569050",
+      "properties": {
+        "@id": "way/137569050",
+        "name": "Bhaktapur",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.421833,
+          27.674676
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/194286939",
+      "properties": {
+        "@id": "way/194286939",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.346754,
+          27.721319
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/207272311",
+      "properties": {
+        "@id": "way/207272311",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.561998,
+          27.61641
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/223694840",
+      "properties": {
+        "@id": "way/223694840",
+        "name": "Parwanipur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000;66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.934217,
+          27.086042
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/233558648",
+      "properties": {
+        "@id": "way/233558648",
+        "barrier": "fence",
+        "name": "Heṭauḍā",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000;66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.034238,
+          27.442265
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/233660660",
+      "properties": {
+        "@id": "way/233660660",
+        "name": "KL-I HEP",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.113977,
+          27.540484
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/235281732",
+      "properties": {
+        "@id": "way/235281732",
+        "barrier": "fence",
+        "fixme": "name",
+        "name": "Pathlaiya",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.062771,
+          27.171997
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/274440792",
+      "properties": {
+        "@id": "way/274440792",
+        "name": "Kusaha",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.033158,
+          26.615606
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/275968711",
+      "properties": {
+        "@id": "way/275968711",
+        "location": "outdoor",
+        "name": "Powerstation Martathirta",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000;66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.240721,
+          27.679818
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/285259952",
+      "properties": {
+        "@id": "way/285259952",
+        "name": "NEA Syuchatar Sub Station",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.27707,
+          27.697844
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/286445650",
+      "properties": {
+        "@id": "way/286445650",
+        "name": "Lamosangu",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.84088,
+          27.75113
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/302275434",
+      "properties": {
+        "@id": "way/302275434",
+        "frequency": "50",
+        "name": "Hapure sub-station",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.146616,
+          28.181693
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/306272062",
+      "properties": {
+        "@id": "way/306272062",
+        "name": "Lamahi",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.521756,
+          27.875766
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309076130",
+      "properties": {
+        "@id": "way/309076130",
+        "name": "Chandranigahpur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.352511,
+          27.125584
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309076141",
+      "properties": {
+        "@id": "way/309076141",
+        "name": "Lahan",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.469826,
+          26.711089
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309085116",
+      "properties": {
+        "@id": "way/309085116",
+        "name": "Duhabi",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.275129,
+          26.572316
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309085119",
+      "properties": {
+        "@id": "way/309085119",
+        "name": "Anarmani",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.989339,
+          26.636609
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309114138",
+      "properties": {
+        "@id": "way/309114138",
+        "barrier": "wall",
+        "name": "Balaju",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000;66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.295451,
+          27.726255
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/309114157",
+      "properties": {
+        "@id": "way/309114157",
+        "barrier": "fence",
+        "name": "Trishuli Hydropower Station",
+        "power": "substation",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.146606,
+          27.921389
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/312870583",
+      "properties": {
+        "@id": "way/312870583",
+        "name": "Fewa Power House",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.970985,
+          28.180437
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/327318711",
+      "properties": {
+        "@id": "way/327318711",
+        "barrier": "wall",
+        "location": "outdoor",
+        "name": "Bharatpur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.442099,
+          27.68878
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/340535683",
+      "properties": {
+        "@id": "way/340535683",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.594907,
+          27.864493
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/340753709",
+      "properties": {
+        "@id": "way/340753709",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.439965,
+          28.140906
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/340939177",
+      "properties": {
+        "@id": "way/340939177",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.04788,
+          27.512606
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/341026929",
+      "properties": {
+        "@id": "way/341026929",
+        "building": "yes",
+        "name": "Marsyangdi Hydro Power",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.539763,
+          27.876497
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/341338413",
+      "properties": {
+        "@id": "way/341338413",
+        "barrier": "wall",
+        "name": "chapali",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000;66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.358521,
+          27.763955
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/341713559",
+      "properties": {
+        "@id": "way/341713559",
+        "name": "Damauli",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.269474,
+          27.97869
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/341855906",
+      "properties": {
+        "@id": "way/341855906",
+        "name": "Kohalpur Distribution Center",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.686615,
+          28.1845
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342007178",
+      "properties": {
+        "@id": "way/342007178",
+        "barrier": "fence",
+        "power": "substation",
+        "source": "Bing"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.910833,
+          27.882732
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342027063",
+      "properties": {
+        "@id": "way/342027063",
+        "barrier": "fence",
+        "name": "Bhotekoshi",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "generation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.924359,
+          27.911807
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342038943",
+      "properties": {
+        "@id": "way/342038943",
+        "name": "Bhaktapur",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.421761,
+          27.673894
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342204410",
+      "properties": {
+        "@id": "way/342204410",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.741165,
+          28.272303
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342344470",
+      "properties": {
+        "@id": "way/342344470",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.933121,
+          27.089328
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342345497",
+      "properties": {
+        "@id": "way/342345497",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.918756,
+          27.064217
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342346893",
+      "properties": {
+        "@id": "way/342346893",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.890215,
+          27.030035
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342350994",
+      "properties": {
+        "@id": "way/342350994",
+        "barrier": "fence",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.94682,
+          27.110209
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342355126",
+      "properties": {
+        "@id": "way/342355126",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.972494,
+          27.167863
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342357362",
+      "properties": {
+        "@id": "way/342357362",
+        "barrier": "fence",
+        "name": "Amalekhgunj",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.992389,
+          27.278918
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342360091",
+      "properties": {
+        "@id": "way/342360091",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.974333,
+          27.172497
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342360312",
+      "properties": {
+        "@id": "way/342360312",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.974145,
+          27.172213
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342370161",
+      "properties": {
+        "@id": "way/342370161",
+        "barrier": "fence",
+        "name": "Dhalkebar",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "400000;220000;132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.9513,
+          26.943229
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342389789",
+      "properties": {
+        "@id": "way/342389789",
+        "barrier": "wall",
+        "name": "Damak",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.725951,
+          26.656026
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342598391",
+      "properties": {
+        "@id": "way/342598391",
+        "name": "Shivapur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.862231,
+          27.640392
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342606055",
+      "properties": {
+        "@id": "way/342606055",
+        "alt_name": "Butwal 132 kV Substation",
+        "name": "बुटवल 132 केभी सबस्टेसन",
+        "operator": "Rastriya Prasaran Grid Co. Ltd. (RPGCL)",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.471187,
+          27.668348
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342722013",
+      "properties": {
+        "@id": "way/342722013",
+        "barrier": "fence",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.611378,
+          29.289541
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342750364",
+      "properties": {
+        "@id": "way/342750364",
+        "barrier": "fence",
+        "name": "Pokhara Electric Grid Center",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.056088,
+          28.17904
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342992519",
+      "properties": {
+        "@id": "way/342992519",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.317222,
+          27.690509
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/342993016",
+      "properties": {
+        "@id": "way/342993016",
+        "name": "Baneshwar",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.339207,
+          27.684953
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/345049036",
+      "properties": {
+        "@id": "way/345049036",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.168056,
+          27.550049
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/345213191",
+      "properties": {
+        "@id": "way/345213191",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.109033,
+          27.486215
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/355397746",
+      "properties": {
+        "@id": "way/355397746",
+        "location": "indoor",
+        "name": "bhojpur ghoretar",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "150000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.11739,
+          27.029645
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/355399034",
+      "properties": {
+        "@id": "way/355399034",
+        "name": "ghoretar bhojpur substation",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.117402,
+          27.029785
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/392474906",
+      "properties": {
+        "@id": "way/392474906",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.791271,
+          27.427381
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/392474908",
+      "properties": {
+        "@id": "way/392474908",
+        "addr:city": "Bardghat",
+        "addr:postcode": "33007",
+        "addr:street": "Triveni Road",
+        "name": "Bardaghat Sub-station",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.793328,
+          27.532891
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/409621336",
+      "properties": {
+        "@id": "way/409621336",
+        "barrier": "wall",
+        "name": "Attaria",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.553017,
+          28.804961
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/409621338",
+      "properties": {
+        "@id": "way/409621338",
+        "name": "Lamki",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.157542,
+          28.624858
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/409621339",
+      "properties": {
+        "@id": "way/409621339",
+        "name": "Mahendranagar",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.228966,
+          28.955206
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/438832941",
+      "properties": {
+        "@id": "way/438832941",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          88.058514,
+          26.895043
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/449024578",
+      "properties": {
+        "@id": "way/449024578",
+        "description": "Kudahar - 11",
+        "name": "132/11 KV KUDHAR S/STN",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "voltage": "132000;11000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.004846,
+          28.203889
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/515272059",
+      "properties": {
+        "@id": "way/515272059",
+        "name": "Pipalla Grid",
+        "operator": "NEA",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.942975,
+          29.250746
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/518939598",
+      "properties": {
+        "@id": "way/518939598",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.930609,
+          26.878715
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/518939599",
+      "properties": {
+        "@id": "way/518939599",
+        "name": "Ilam/Godak",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.925687,
+          26.876938
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/518939600",
+      "properties": {
+        "@id": "way/518939600",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.879264,
+          26.79181
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/549553558",
+      "properties": {
+        "@id": "way/549553558",
+        "name": "Phidim Substation",
+        "name:ne": "फिदिम सबस्टेशन",
+        "name_1": "फिदिम सबस्टेशन",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.768594,
+          27.148236
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/643443856",
+      "properties": {
+        "@id": "way/643443856",
+        "location": "platform",
+        "name": "Upper Modi HydroPower",
+        "power": "substation",
+        "substation": "industrial"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.760025,
+          28.289787
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/738272763",
+      "properties": {
+        "@id": "way/738272763",
+        "frequency": "50",
+        "name": "Bhurigaon",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.316533,
+          28.478798
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824829981",
+      "properties": {
+        "@id": "way/824829981",
+        "name": "Pahalmanpur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.87545,
+          28.709132
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824829983",
+      "properties": {
+        "@id": "way/824829983",
+        "frequency": "50",
+        "name": "Chameliya hydropower plant",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.649918,
+          29.683751
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824829984",
+      "properties": {
+        "@id": "way/824829984",
+        "frequency": "50",
+        "name": "Balach",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.650684,
+          29.684107
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824888669",
+      "properties": {
+        "@id": "way/824888669",
+        "barrier": "wall",
+        "name": "Bharatpur",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.446873,
+          27.71305
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824888670",
+      "properties": {
+        "@id": "way/824888670",
+        "frequency": "50",
+        "name": "Kawasoti",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.185355,
+          27.669086
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824888674",
+      "properties": {
+        "@id": "way/824888674",
+        "name": "Ghorahi",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.494588,
+          27.972644
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/824888676",
+      "properties": {
+        "@id": "way/824888676",
+        "frequency": "50",
+        "name": "Kusum",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.090606,
+          28.016265
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825755908",
+      "properties": {
+        "@id": "way/825755908",
+        "barrier": "fence",
+        "name": "New Hetauda",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.007089,
+          27.429448
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825843231",
+      "properties": {
+        "@id": "way/825843231",
+        "name": "Sunkoshi Hydropower Station",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.837608,
+          27.753408
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825843232",
+      "properties": {
+        "@id": "way/825843232",
+        "name": "Mai Khola Hydro",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.957913,
+          27.024613
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825843234",
+      "properties": {
+        "@id": "way/825843234",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.963476,
+          27.005466
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825864224",
+      "properties": {
+        "@id": "way/825864224",
+        "name": "Simara",
+        "power": "substation",
+        "source": "Bing",
+        "substation": "transmission",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.971817,
+          27.16517
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/825864225",
+      "properties": {
+        "@id": "way/825864225",
+        "cables": "6",
+        "power": "substation",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.019325,
+          27.409637
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/826107756",
+      "properties": {
+        "@id": "way/826107756",
+        "barrier": "fence",
+        "name": "Devighat",
+        "power": "substation",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.134996,
+          27.889014
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/896871626",
+      "properties": {
+        "@id": "way/896871626",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.378213,
+          29.329128
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/954519997",
+      "properties": {
+        "@id": "way/954519997",
+        "building": "yes",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.624077,
+          27.994328
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/965212729",
+      "properties": {
+        "@id": "way/965212729",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.273061,
+          26.576423
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/993823348",
+      "properties": {
+        "@id": "way/993823348",
+        "building": "yes",
+        "layer": "1",
+        "name": "Tingla substation",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.587554,
+          27.430506
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1054409213",
+      "properties": {
+        "@id": "way/1054409213",
+        "building": "yes",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.341719,
+          26.972843
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1103397203",
+      "properties": {
+        "@id": "way/1103397203",
+        "name": "Baneshwor Substation",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "distribution",
+        "voltage": "66000,11000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.339345,
+          27.684937
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1103398582",
+      "properties": {
+        "@id": "way/1103398582",
+        "name": "Patan Substation",
+        "name:ne": "पाटन सबस्टेसन",
+        "operator": "Nepal Electricity Authority",
+        "power": "substation",
+        "substation": "distribution",
+        "voltage": "66000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.321356,
+          27.665621
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1154760982",
+      "properties": {
+        "@id": "way/1154760982",
+        "building": "yes",
+        "layer": "1",
+        "name": "Singati 132 KV Substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.159689,
+          27.74307
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1218956906",
+      "properties": {
+        "@id": "way/1218956906",
+        "landuse": "industrial",
+        "name": "Samundratar 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.373391,
+          27.921828
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369165171",
+      "properties": {
+        "@id": "way/1369165171",
+        "name": "Kalanga Gad",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.876085,
+          29.51102
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369169468",
+      "properties": {
+        "@id": "way/1369169468",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.839111,
+          29.62039
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369191748",
+      "properties": {
+        "@id": "way/1369191748",
+        "construction": "yes",
+        "name": "Surkhet substation 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.649795,
+          28.562804
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369201840",
+      "properties": {
+        "@id": "way/1369201840",
+        "name": "Mainahiya",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.422305,
+          27.537638
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369205495",
+      "properties": {
+        "@id": "way/1369205495",
+        "name": "Ridi",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.424874,
+          27.938582
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369206863",
+      "properties": {
+        "@id": "way/1369206863",
+        "name": "Syangja",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.843015,
+          28.084762
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369214340",
+      "properties": {
+        "@id": "way/1369214340",
+        "name": "Sunawal 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.601609,
+          27.62677
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369214341",
+      "properties": {
+        "@id": "way/1369214341",
+        "name": "New Butwal",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.689392,
+          27.575414
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369219991",
+      "properties": {
+        "@id": "way/1369219991",
+        "name": "Kusma 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.647539,
+          28.243968
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369219992",
+      "properties": {
+        "@id": "way/1369219992",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.673462,
+          28.229175
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369373443",
+      "properties": {
+        "@id": "way/1369373443",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.660126,
+          28.507776
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369373444",
+      "properties": {
+        "@id": "way/1369373444",
+        "name": "Dana substation 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.651034,
+          28.537358
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369389228",
+      "properties": {
+        "@id": "way/1369389228",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.711914,
+          28.240342
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369389232",
+      "properties": {
+        "@id": "way/1369389232",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.700247,
+          28.219253
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369391706",
+      "properties": {
+        "@id": "way/1369391706",
+        "name": "Hakui substation",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.666033,
+          27.539635
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369394009",
+      "properties": {
+        "@id": "way/1369394009",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.478643,
+          28.250094
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369394444",
+      "properties": {
+        "@id": "way/1369394444",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.43303,
+          28.175461
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369394712",
+      "properties": {
+        "@id": "way/1369394712",
+        "name": "Marki Chowk",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.499446,
+          27.922981
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369563742",
+      "properties": {
+        "@id": "way/1369563742",
+        "name": "Amuwa",
+        "power": "substation",
+        "voltage": "33000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.412836,
+          27.592202
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369576987",
+      "properties": {
+        "@id": "way/1369576987",
+        "name": "Jhimruk Powerplant site",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.802201,
+          28.068675
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369583004",
+      "properties": {
+        "@id": "way/1369583004",
+        "name": "Sandikharka substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.143936,
+          27.958094
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369583007",
+      "properties": {
+        "@id": "way/1369583007",
+        "name": "Motipur Substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.119659,
+          27.692043
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369598419",
+      "properties": {
+        "@id": "way/1369598419",
+        "construction": "yes",
+        "name": "Tamghas substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.2132,
+          28.069046
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369683727",
+      "properties": {
+        "@id": "way/1369683727",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.480486,
+          28.24947
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369692683",
+      "properties": {
+        "@id": "way/1369692683",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.442938,
+          28.169837
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369733806",
+      "properties": {
+        "@id": "way/1369733806",
+        "name": "Biratnagar",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.233377,
+          26.45571
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369733807",
+      "properties": {
+        "@id": "way/1369733807",
+        "name": "Inaruwa",
+        "power": "substation",
+        "voltage": "400000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.121662,
+          26.612539
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369735787",
+      "properties": {
+        "@id": "way/1369735787",
+        "construction": "yes",
+        "name": "Dhungesangu 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.592386,
+          27.357817
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369735788",
+      "properties": {
+        "@id": "way/1369735788",
+        "construction": "yes",
+        "name": "Basantapur 220kv",
+        "power": "substation",
+        "source": "sentinel 2",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.404759,
+          27.15399
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369737160",
+      "properties": {
+        "@id": "way/1369737160",
+        "name": "Phidim Substation 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.753842,
+          27.161969
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369737161",
+      "properties": {
+        "@id": "way/1369737161",
+        "name": "Kabeli 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.782476,
+          27.272271
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369739650",
+      "properties": {
+        "@id": "way/1369739650",
+        "name": "Tumlingtar 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.206117,
+          27.309205
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369739653",
+      "properties": {
+        "@id": "way/1369739653",
+        "name": "Baneshwor Substation 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.279599,
+          27.27448
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369901673",
+      "properties": {
+        "@id": "way/1369901673",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.726637,
+          27.151267
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369910205",
+      "properties": {
+        "@id": "way/1369910205",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.741625,
+          27.266046
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369921020",
+      "properties": {
+        "@id": "way/1369921020",
+        "name": "Mirchaiya",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.236165,
+          26.838934
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369928429",
+      "properties": {
+        "@id": "way/1369928429",
+        "name": "Rupani Substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.71629,
+          26.625454
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369943970",
+      "properties": {
+        "@id": "way/1369943970",
+        "name": "Nawalpur 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.58702,
+          27.073275
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369947337",
+      "properties": {
+        "@id": "way/1369947337",
+        "name": "Loharpatti 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.859407,
+          26.812283
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1369972956",
+      "properties": {
+        "@id": "way/1369972956",
+        "name": "Upper Tamakoshi substation",
+        "power": "substation",
+        "substation": "generation",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.216122,
+          27.846063
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049733",
+      "properties": {
+        "@id": "way/1370049733",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.33121,
+          27.662209
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049734",
+      "properties": {
+        "@id": "way/1370049734",
+        "name": "Garjyang 132kv substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.32069,
+          27.65101
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049735",
+      "properties": {
+        "@id": "way/1370049735",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.310619,
+          27.641979
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370049736",
+      "properties": {
+        "@id": "way/1370049736",
+        "name": "New Khimti",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "400000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.097146,
+          27.495473
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060605",
+      "properties": {
+        "@id": "way/1370060605",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.434267,
+          27.608297
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060606",
+      "properties": {
+        "@id": "way/1370060606",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.378425,
+          27.570901
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060608",
+      "properties": {
+        "@id": "way/1370060608",
+        "power": "substation",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.357099,
+          27.526512
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370060609",
+      "properties": {
+        "@id": "way/1370060609",
+        "name": "Khimti Substation",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.108776,
+          27.487465
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370062069",
+      "properties": {
+        "@id": "way/1370062069",
+        "construction": "yes",
+        "name": "Barhabise",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "400000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.907003,
+          27.792494
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370118539",
+      "properties": {
+        "@id": "way/1370118539",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.257763,
+          27.445389
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370123905",
+      "properties": {
+        "@id": "way/1370123905",
+        "name": "Kamane 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.035269,
+          27.388706
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1370825702",
+      "properties": {
+        "@id": "way/1370825702",
+        "name": "Syaule 132kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.611764,
+          29.288037
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1373832624",
+      "properties": {
+        "@id": "way/1373832624",
+        "power": "substation",
+        "source": "sentinel 2"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.740423,
+          28.275391
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374186810",
+      "properties": {
+        "@id": "way/1374186810",
+        "name": "Udipur 220kv",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "220000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.424451,
+          28.185287
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374200257",
+      "properties": {
+        "@id": "way/1374200257",
+        "name": "Malekhu",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.85153,
+          27.811184
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374356997",
+      "properties": {
+        "@id": "way/1374356997",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.229632,
+          27.680426
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374357761",
+      "properties": {
+        "@id": "way/1374357761",
+        "power": "substation",
+        "substation": "transmission"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.238967,
+          27.679994
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374367505",
+      "properties": {
+        "@id": "way/1374367505",
+        "name": "Huaxin Cement",
+        "power": "substation",
+        "substation": "industrial",
+        "voltage": "132000"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.813492,
+          27.727683
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374411346",
+      "properties": {
+        "@id": "way/1374411346",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.039726,
+          27.472599
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374759402",
+      "properties": {
+        "@id": "way/1374759402",
+        "power": "substation",
+        "substation": "generation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.93176,
+          27.87492
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374774377",
+      "properties": {
+        "@id": "way/1374774377",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.349846,
+          27.923116
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1374795579",
+      "properties": {
+        "@id": "way/1374795579",
+        "power": "substation",
+        "substation": "generation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.207354,
+          28.070999
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1375531804",
+      "properties": {
+        "@id": "way/1375531804",
+        "power": "substation",
+        "substation": "generation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.890715,
+          27.776556
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1375543721",
+      "properties": {
+        "@id": "way/1375543721",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.276209,
+          26.515441
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1384359796",
+      "properties": {
+        "@id": "way/1384359796",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.615158,
+          27.930917
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1386285326",
+      "properties": {
+        "@id": "way/1386285326",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.224536,
+          28.056112
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422301372",
+      "properties": {
+        "@id": "way/1422301372",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.605477,
+          29.689212
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422316622",
+      "properties": {
+        "@id": "way/1422316622",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.186158,
+          28.633532
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422316623",
+      "properties": {
+        "@id": "way/1422316623",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.022557,
+          28.523832
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317441",
+      "properties": {
+        "@id": "way/1422317441",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.879448,
+          28.292208
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317442",
+      "properties": {
+        "@id": "way/1422317442",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.58641,
+          28.327341
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317443",
+      "properties": {
+        "@id": "way/1422317443",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.774108,
+          27.988494
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317444",
+      "properties": {
+        "@id": "way/1422317444",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.320671,
+          28.024732
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317445",
+      "properties": {
+        "@id": "way/1422317445",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.283051,
+          27.492376
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422317446",
+      "properties": {
+        "@id": "way/1422317446",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.197971,
+          27.508537
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422322023",
+      "properties": {
+        "@id": "way/1422322023",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.616163,
+          27.644241
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422433138",
+      "properties": {
+        "@id": "way/1422433138",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.495852,
+          28.174226
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422433139",
+      "properties": {
+        "@id": "way/1422433139",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.637273,
+          28.064289
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422437219",
+      "properties": {
+        "@id": "way/1422437219",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.675545,
+          28.273619
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422437220",
+      "properties": {
+        "@id": "way/1422437220",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.183397,
+          28.368967
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1422439918",
+      "properties": {
+        "@id": "way/1422439918",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.57825,
+          27.65352
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428504601",
+      "properties": {
+        "@id": "way/1428504601",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.301226,
+          28.132864
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428505465",
+      "properties": {
+        "@id": "way/1428505465",
+        "name": "Electrictity Office Dailekh",
+        "power": "substation",
+        "substation": "minor_distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.7112,
+          28.824417
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428512181",
+      "properties": {
+        "@id": "way/1428512181",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.451832,
+          27.665315
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428514869",
+      "properties": {
+        "@id": "way/1428514869",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          88.070226,
+          26.567128
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428515900",
+      "properties": {
+        "@id": "way/1428515900",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.315646,
+          27.03785
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428515901",
+      "properties": {
+        "@id": "way/1428515901",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.315971,
+          27.037599
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428516660",
+      "properties": {
+        "@id": "way/1428516660",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.722595,
+          27.204191
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428516661",
+      "properties": {
+        "@id": "way/1428516661",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.046309,
+          27.176959
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428517525",
+      "properties": {
+        "@id": "way/1428517525",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.353546,
+          26.954799
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428519943",
+      "properties": {
+        "@id": "way/1428519943",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.595027,
+          28.099484
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522689",
+      "properties": {
+        "@id": "way/1428522689",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.244411,
+          27.904391
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522691",
+      "properties": {
+        "@id": "way/1428522691",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.819293,
+          28.026481
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522692",
+      "properties": {
+        "@id": "way/1428522692",
+        "power": "substation",
+        "substation": "distribution"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.175519,
+          27.725558
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522693",
+      "properties": {
+        "@id": "way/1428522693",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.810477,
+          27.534923
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522694",
+      "properties": {
+        "@id": "way/1428522694",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.537756,
+          27.62647
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1428522695",
+      "properties": {
+        "@id": "way/1428522695",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.42993,
+          27.723151
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1456039535",
+      "properties": {
+        "@id": "way/1456039535",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.182728,
+          28.011656
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467684840",
+      "properties": {
+        "@id": "way/1467684840",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.815643,
+          28.923013
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687478",
+      "properties": {
+        "@id": "way/1467687478",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.408129,
+          27.613453
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687479",
+      "properties": {
+        "@id": "way/1467687479",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.477363,
+          28.051563
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687480",
+      "properties": {
+        "@id": "way/1467687480",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.529937,
+          27.91052
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687481",
+      "properties": {
+        "@id": "way/1467687481",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.543956,
+          27.518962
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687482",
+      "properties": {
+        "@id": "way/1467687482",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.318989,
+          27.453309
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687483",
+      "properties": {
+        "@id": "way/1467687483",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.310793,
+          27.697038
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687484",
+      "properties": {
+        "@id": "way/1467687484",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.089799,
+          27.914656
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687485",
+      "properties": {
+        "@id": "way/1467687485",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.588938,
+          27.974014
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687486",
+      "properties": {
+        "@id": "way/1467687486",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.671025,
+          28.104328
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687487",
+      "properties": {
+        "@id": "way/1467687487",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.526928,
+          27.870697
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687488",
+      "properties": {
+        "@id": "way/1467687488",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.609398,
+          27.808343
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687489",
+      "properties": {
+        "@id": "way/1467687489",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.873667,
+          28.033303
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687490",
+      "properties": {
+        "@id": "way/1467687490",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.338622,
+          29.125769
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687491",
+      "properties": {
+        "@id": "way/1467687491",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.630405,
+          28.578634
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687492",
+      "properties": {
+        "@id": "way/1467687492",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.436678,
+          28.627324
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687493",
+      "properties": {
+        "@id": "way/1467687493",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.289491,
+          28.457682
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687494",
+      "properties": {
+        "@id": "way/1467687494",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.224925,
+          28.146072
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687495",
+      "properties": {
+        "@id": "way/1467687495",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.243587,
+          28.213169
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1467687496",
+      "properties": {
+        "@id": "way/1467687496",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.596567,
+          29.14976
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1554183567",
+      "properties": {
+        "@id": "way/1554183567",
+        "landuse": "industrial",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.299453,
+          28.18589
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1557575677",
+      "properties": {
+        "@id": "way/1557575677",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.673576,
+          28.5369
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/1570355204",
+      "properties": {
+        "@id": "way/1570355204",
+        "barrier": "wall",
+        "landuse": "industrial",
+        "name": "Power Substation Bhalche",
+        "power": "substation"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.106762,
+          28.026511
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,2968 @@
+{
+  "type": "FeatureCollection",
+  "source": "https://nea.org.np/en/contact-information-of-dcs",
+  "scraped_at": "2026-12-02T09:40:21.679776+00:00",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Koshi Provincial Office, Biratnagar",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Jitendra Kumar Jha",
+        "phone": "9852079666",
+        "email": "biratnagar.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Biratnagar, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.281617,
+          26.4623007
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Illam Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Rewat Kumar Chaudhary",
+        "phone": "9852620054",
+        "email": "illam@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Ilam, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.9203052,
+          26.8854074
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bhadrapur Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Dhirendra Bajgain",
+        "phone": "9852630666",
+        "email": "bhadrapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bhadrapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          88.0903762,
+          26.5455566
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Damak Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Ram Ayodhya KumarYadav",
+        "phone": "9852682797",
+        "email": "damak@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Damak, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.7011507,
+          26.6650146
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dhankuta Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Bijuli Prasad Yadav",
+        "phone": "9852070091",
+        "email": "dhankuta@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dhankuta, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.313263,
+          27.0175217
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dharan Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Hari Ram Pokhrel",
+        "phone": "9852062421",
+        "email": "dharan@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dharan, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.2839978,
+          26.8128974
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Biratnagar Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Ram Udgar Shah",
+        "phone": "9852021725",
+        "email": "biratnagar@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Biratnagar, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.281617,
+          26.4623007
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Duhabi Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Aashish Nepal",
+        "phone": "9852047666",
+        "email": "duhabi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Duhabi, Sunsari, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.2424606,
+          26.5523662
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Itahari Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Sanjeev Kumar Shah",
+        "phone": "9852080841",
+        "email": "itahari@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Itahari, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.2748964,
+          26.6622505
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Belbari Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Pankaj Kumar Goit",
+        "phone": "9852046086",
+        "email": "belbari@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Belbari, Morang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.4427822,
+          26.6306307
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Anarmani Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Rajmani Bajgain",
+        "phone": "9852646171",
+        "email": "anarmani@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Birtamod, Jhapa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.9914702,
+          26.643393
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rangeli Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Amarjit Chaudhary",
+        "phone": "9852080650",
+        "email": "rangeli@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rangeli, Morang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.4620456,
+          26.4892803
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bhojpur Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Niraj Kumar Shah",
+        "phone": "9852052377",
+        "email": "bhojpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bhojpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.0934775,
+          27.1743038
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Khandbari Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Ram Babu Chaudhary",
+        "phone": "9852099588",
+        "email": "khadbari@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Khandbari, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.2067999,
+          27.3666794
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tehrathum Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Satrudhan Yadav",
+        "phone": "9862359800",
+        "email": "terathum@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tehrathum, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.5242856,
+          27.1326713
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Taplejung Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Umesh Shrestha",
+        "phone": "9852660456",
+        "email": "taplejung@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Taplejung, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.821373,
+          27.610478
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Inaruwa Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Upendra Narayan Yadav",
+        "phone": "9852070007",
+        "email": "inaruwa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Inaruwa, Sunsari, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.1680625,
+          26.5999315
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Urlabari Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Sagar Pokhrel",
+        "phone": "9852044140",
+        "email": "urlabari@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Urlabari, Morang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.6380633,
+          26.6637932
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Panchthar Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Pradip Kumar Sharma",
+        "phone": "9852684177",
+        "email": "panchthar@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Phidim, Panchthar, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.7660956,
+          27.1441345
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gauradaha Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Ram Prasad Gyawali",
+        "phone": "9852685500",
+        "email": "gauradaha@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gauradaha, Jhapa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.715027,
+          26.564072
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Diktel Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Dhanraj Bista",
+        "phone": "9855011636",
+        "email": "diktel@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Diktel, Khotang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.793175,
+          27.213278
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Udayapur Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Manoj Kumar Jha",
+        "phone": "9852835668",
+        "email": "udayapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gaighat, Udayapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.7001651,
+          26.7931894
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Okhaldhunga Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Rupesh Kumar Yadav",
+        "phone": "9852842268",
+        "email": "okhaldhunga@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Okhaldhunga, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.4489456,
+          27.3363024
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dhulabari Distribution Center",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Shambhu Prasad Mandal",
+        "phone": "9852661999",
+        "email": "dhulabari@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dhulabari, Jhapa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          88.1020528,
+          26.6677339
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Solukhumbu Distribution Centre",
+        "province_office": "Koshi Provincial Office, Biratnagar",
+        "chief_name": "Lal Bahadur Lamsal",
+        "phone": "9852853226",
+        "email": "solukhumbu@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Salleri, Solukhumbu, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.5860388,
+          27.5034009
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Madhesh Provincial Office, Janakpur",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "Shambhu Kusiyait Yadav",
+        "phone": "9854024478",
+        "email": "janakpur.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Janakpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.9249005,
+          26.7284541
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Janakpur Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854022614",
+        "email": "janakpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Janakpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.9249005,
+          26.7284541
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Jaleshwor Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854032312",
+        "email": "jaleshwor@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Jaleshwor, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.5380534,
+          27.6408138
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Malangwa Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854065777",
+        "email": "malangawa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Malangwa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.5614311,
+          26.8539506
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rajbiraj Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9852821459",
+        "email": "rajbiraj@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rajbiraj, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.74855,
+          26.539598
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Siraha Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9852822203",
+        "email": "siraha@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Siraha, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.3494352,
+          26.7416703
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lahan Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9852833646",
+        "email": "lahan@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lahan, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.481247,
+          26.7143868
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Sakhuwa Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854026341",
+        "email": "sakhuwa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Sakhuwa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          87.3455183,
+          27.4463852
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lalbandi Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854066777",
+        "email": "lalbandi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lalbandi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.6299701,
+          27.0534361
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Mirchaiya Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9852836509",
+        "email": "mirchaiya@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Mirchaiya, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.2524757,
+          26.8304301
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gaushala Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854031562",
+        "email": "gaushala@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gaushala, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.7774493,
+          26.9406233
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kanchanpur Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9852860069",
+        "email": "kanchanpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kanchanpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.802094,
+          26.8282667
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Birgunj Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855026034",
+        "email": "birgunj@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Birgunj, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.8763804,
+          27.0135196
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gaur Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855044770",
+        "email": "gaur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gaur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.2749238,
+          26.7660963
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kalaiya Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855049149",
+        "email": "kalaiya@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kalaiya, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.00219,
+          27.032719
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Simara Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855021066",
+        "email": "simara@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Simara, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.9799852,
+          27.1599
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Chandranigahpur Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855041882",
+        "email": "chandranigahpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Chandranigahpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3565752,
+          27.118253
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Pokhariya Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855038644",
+        "email": "pokharia@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Pokhariya, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.7694856,
+          27.0779618
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Barahathawa Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854050415",
+        "email": "barahathawa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Barahathawa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.4641861,
+          26.9988904
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dhanusadham Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9854023056",
+        "email": "dhanusadham@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dhanusadham, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.0572988,
+          26.8336883
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Maulapur Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855044425",
+        "email": "maulapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Maulapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.2045025,
+          26.9302141
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Simrangadh Distribution Center",
+        "province_office": "Madhesh Provincial Office, Janakpur",
+        "chief_name": "",
+        "phone": "9855049993",
+        "email": "simroungarh@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Simraungadh, Bara, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.1307441,
+          26.8868849
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bagmati Province Division Office, Hetauda",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Surendra Kumar Sah",
+        "phone": "9855068052",
+        "email": "hetauda.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Hetauda, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.0326586,
+          27.4295853
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Sindhuli Distribution Center",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Shashi Kant Tiwari",
+        "phone": "9854042250",
+        "email": "sindhuli@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Sindhuli, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.0701393,
+          27.185192
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Palung Distribution Center",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Dipendra Kumar Budhathoki",
+        "phone": "9855067768",
+        "email": "palung@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Palung, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.0693278,
+          27.6358122
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Hetauda Distribution Center",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Mithilesh Kumar Gohivar",
+        "phone": "9865409152",
+        "email": "hetauda@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Hetauda, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.0326586,
+          27.4295853
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bharatpur Distribution Center",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Rajendra Kumar Chaudhary",
+        "phone": "9855082380",
+        "email": "bharatpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bharatpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.4301652,
+          27.6811896
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tandi Distribution Center",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Pritam Raj Bista",
+        "phone": "9855083655",
+        "email": "tandi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tandi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.7563646,
+          28.4991334
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Hetauda Grid",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "",
+        "phone": "",
+        "email": "hetaudagrid@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Hetauda, Makwanpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.0326586,
+          27.4295853
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Chanauli Distribution Centre",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "Mr. Rudra Raj Bista",
+        "phone": "9855019312",
+        "email": "chanauli@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Chanauli, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.2976484,
+          27.6179943
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Hetauda Central Store",
+        "province_office": "Bagmati Province Division Office, Hetauda",
+        "chief_name": "",
+        "phone": "",
+        "email": "het.store@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Hetauda, Makwanpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.0326586,
+          27.4295853
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bagmati Provincial Office, Kathmandu",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Munindra Thakur",
+        "phone": "9851273710",
+        "email": "kathmandu.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kathmandu, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3205817,
+          27.708317
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ratnapark Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Baburam Subedi",
+        "phone": "9851273711",
+        "email": "ratnapark@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Ratnapark, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.7892563,
+          27.2223345
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Baneshwor Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "MadhuSudan Yadav",
+        "phone": "9851313322",
+        "email": "baneshwor@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Baneshwor, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3356591,
+          27.6899076
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kuleshwor Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Subodh Sharma",
+        "phone": "9851058800",
+        "email": "kuleshwor@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kuleshwor, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.9900378,
+          28.1836913
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Maharajgunj Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Ram Pramod Sah",
+        "phone": "9851242695",
+        "email": "maharajgunj@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Maharajgunj, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.9388859,
+          27.5369787
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Pulchwok Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Rumesh Rupakheti",
+        "phone": "9851273712",
+        "email": "pulchowk@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Pulchwok, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.0565563,
+          28.1446398
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lagankhel Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Jay Kumar Yadav",
+        "phone": "9851273713",
+        "email": "lagankhel@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lagankhel, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3238473,
+          27.6610593
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bhaktapur Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Ramu Shrestha",
+        "phone": "9851273714",
+        "email": "bhaktapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bhaktapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.4261675,
+          27.6711133
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kirtipur Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Dhruba Raj Karki",
+        "phone": "9851219671",
+        "email": "kirtipurdcs@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kirtipur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.2782438,
+          27.676664
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Thimi Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Lakhan Lal Mallik",
+        "phone": "9851273715",
+        "email": "thimi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Thimi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3864013,
+          27.6732593
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Jorpati Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Sunil Sapkota",
+        "phone": "9851273716",
+        "email": "jorpati@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Jorpati, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.6118754,
+          27.6518371
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Balaju Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Sushil Poudel",
+        "phone": "9851248896",
+        "email": "balaju@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Balaju, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.2980817,
+          27.7309464
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Nuwakot Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Rajkumar Raman",
+        "phone": "9851160177",
+        "email": "nuwakot@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Nuwakot, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.248672,
+          27.9257991
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dhading Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Chutun Kumar Srivastav",
+        "phone": "9851105132",
+        "email": "dhading@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dhading, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.906139,
+          28.0085212
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Sindhupalchowk DCS",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Netra Mani Neupane",
+        "phone": "9851207686",
+        "email": "sindhupalchowk@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Chautara, Sindhupalchok, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.7267833,
+          27.7513265
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kavre Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "ShivaRam Yadav",
+        "phone": "9851273718",
+        "email": "kavre@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kavre, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.7126749,
+          28.0299786
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dolakha Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Roshan Singh",
+        "phone": "9854045773",
+        "email": "dolakha@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dolakha, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.2214665,
+          27.82377
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ramechhap Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Shisir Lamsal",
+        "phone": "9851273719",
+        "email": "ramechap@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Ramechhap, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          86.2567909,
+          27.53695
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Melamchi Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Toyanath Regmi",
+        "phone": "9851273721",
+        "email": "melamchi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Melamchi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.5761316,
+          27.8293022
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rasuwa Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "GunjaMan Tamang",
+        "phone": "9851273720",
+        "email": "rasuwadcs@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rasuwa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.4776025,
+          28.1753591
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Transformer Workshop",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Indra Bahadur G.C",
+        "phone": "9851273717",
+        "email": "transformer@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Transformer Workshop, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.4810807,
+          28.0409062
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Panchkhal Distribution Center",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Dipak Sapkota",
+        "phone": "9851102841",
+        "email": "panchkhal@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Panchkhal, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.619863,
+          27.6468087
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Central Meter Testing Lab",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Rajib Kumar Sah",
+        "phone": "01-4278769",
+        "email": "mt.lab@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kathmandu, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3205817,
+          27.708317
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kharipati Store Bhaktapur",
+        "province_office": "Bagmati Provincial Office, Kathmandu",
+        "chief_name": "Balram Thapa Magar",
+        "phone": "9851248490",
+        "email": "balambu@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kharipati, Bhaktapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.4707163,
+          27.7027371
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lumbini Provincial Office, Butwal",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Manoj Kumar Yadav",
+        "phone": "9857058055",
+        "email": "butwal.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Butwal, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.4657667,
+          27.7003986
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Butwal Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Ritesh Gupta",
+        "phone": "9857074585",
+        "email": "butwal@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Butwal, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.4657667,
+          27.7003986
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bhairahawa Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Suraj Regmi",
+        "phone": "9857017554",
+        "email": "bhairahawa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bhairahawa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.453289,
+          27.5106226
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Krishnanagar Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Trilochan Bhattarai",
+        "phone": "9802532431",
+        "email": "krishnanagar@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Krishnanagar, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.8174533,
+          27.5345529
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Taulihawa Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Diwakar Pyakurel",
+        "phone": "9857052117",
+        "email": "taulihawa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Taulihawa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.0525748,
+          27.5436472
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Palpa Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Nishchal Adhikari",
+        "phone": "9857075511",
+        "email": "palpa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Palpa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.630439,
+          27.8110507
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Arghakhanchi Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Janardan Poudel",
+        "phone": "9857066824",
+        "email": "arghakhanchi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Arghakhanchi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.1459594,
+          27.9318733
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gulmi Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Manoj Aryal",
+        "phone": "9857026275",
+        "email": "gulmi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gulmi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.3294864,
+          28.0959731
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Naya Mill Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Jagannath Lamichhane",
+        "phone": "9857042378",
+        "email": "nayamill@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Naya Mill, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.0627253,
+          28.1562678
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bardaghat Distribution Centre",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Shiva Shankar Soni",
+        "phone": "9857081073",
+        "email": "bardaghat@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bardaghat, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.7993104,
+          27.5514632
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Amuwa Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Gaurav Pandey",
+        "phone": "9857014088",
+        "email": "amuwa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Amuwa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.1720389,
+          28.1853265
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Parasi Distribution Center",
+        "province_office": "Lumbini Provincial Office, Butwal",
+        "chief_name": "Er. Kapil Raj Pandey",
+        "phone": "9857046242",
+        "email": "parasi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Parasi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.6707882,
+          27.5308652
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lumbini Provincial Division Office, Nepalgunj",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Deepak Gautam",
+        "phone": "9858072299",
+        "email": "nepalgunj.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Nepalgunj, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.6622794,
+          28.1023045
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ghorahi Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Pramod Khanal",
+        "phone": "9857861201",
+        "email": "ghorahi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Ghorahi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.4866861,
+          28.0393605
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gulariya Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Sher Bahadur Sunar",
+        "phone": "9858031266",
+        "email": "gularia@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gulariya, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.360711,
+          28.2099982
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Pyuthan Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Prashant Kumar Jha",
+        "phone": "9857836458",
+        "email": "pyuthan@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Pyuthan, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.8299809,
+          28.1198817
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rolpa Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Ishwor Bahadur Bista",
+        "phone": "9857886248",
+        "email": "rolpa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rolpa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.6448791,
+          28.326429
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tulsipur Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Suresh Kumar Mahato",
+        "phone": "9857848550",
+        "email": "tulsipur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tulsipur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.2983065,
+          28.1312133
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Nepalgunj Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Sanjaya Kumar Mishra",
+        "phone": "9858051177",
+        "email": "nepalgunj@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Nepalgunj, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.6622794,
+          28.1023045
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kohalpur Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Ramesh Awasthi",
+        "phone": "9858040039",
+        "email": "kohalpur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kohalpur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.6909134,
+          28.1987467
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lamahi Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Gyan Bahadur Farsal",
+        "phone": "9857841118",
+        "email": "lamahi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lamahi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.3410245,
+          27.9312024
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rajapur Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Yub Raj Rawat",
+        "phone": "9858060213",
+        "email": "rajapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rajapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.1250352,
+          28.4310491
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rukum East Distribution Center",
+        "province_office": "Lumbini Provincial Division Office, Nepalgunj",
+        "chief_name": "Ishwor kumar Shrestha",
+        "phone": "9857854629",
+        "email": "rukum@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rukum East, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.5517807,
+          28.6394558
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gandaki Provincial Office, Pokhara",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Suraj Gautam",
+        "phone": "9856061501",
+        "email": "pokhara.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Pokhara, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.991402,
+          28.209538
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kawasoti Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Shiva Narayan Goshali",
+        "phone": "9857041388",
+        "email": "kawasoti@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kawasoti, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.1251637,
+          27.6415327
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Pokhara Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Jitendra Yadav",
+        "phone": "9856024435",
+        "email": "pokhara@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Pokhara, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.991402,
+          28.209538
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lekhnath Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Sunil Poudel",
+        "phone": "9856010032",
+        "email": "lekhnath@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lekhnath, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.6240905,
+          27.647314
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tanahu Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Pawan Poudel",
+        "phone": "9856027333",
+        "email": "tanahu@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tanahu, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.3209226,
+          27.7441108
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gorkha Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Ram ashish Shah",
+        "phone": "9856043177",
+        "email": "gorkha@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gorkha, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.8407583,
+          28.2708368
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Syangja Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Raju Mahato",
+        "phone": "9856054811",
+        "email": "syangja@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Syangja, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.82767,
+          28.0445533
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Parbat Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Yam Kumari Gurung",
+        "phone": "9857640177",
+        "email": "parbat@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Parbat, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.7280341,
+          28.2021248
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Arughat Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Prakash Kafle",
+        "phone": "9856013077",
+        "email": "aarughat@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Arughat, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.8123842,
+          28.0462291
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tatopani Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Hemraj Chapagain",
+        "phone": "9857645041",
+        "email": "tatopani@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tatopani, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.1494936,
+          29.1337001
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Myagdi Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Satya Narayan Gami",
+        "phone": "9857655403",
+        "email": "myagdi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Myagdi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.4632633,
+          28.5439443
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Baglung Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Dilip Marasini",
+        "phone": "9857666444",
+        "email": "baglung@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Baglung, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.1426241,
+          28.3562467
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Lamjung Distribution Center",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Sobit Bahadur Chhetri",
+        "phone": "9856072321",
+        "email": "lamjung@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Lamjung, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.4189441,
+          28.2875598
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Manang Distribution Centre",
+        "province_office": "Gandaki Provincial Office, Pokhara",
+        "chief_name": "Purushottam Regmi",
+        "phone": "9856037039",
+        "email": "manang@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Manang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          84.023117,
+          28.666111
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Sudur-Paschim Provincial Office, Attaria",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Hari Prasad Pandey",
+        "phone": "9858488555",
+        "email": "attaria.ro@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Attariya, Kailali, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.5510167,
+          28.8029161
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Mahendranagar Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Santosh Shrestha",
+        "phone": "9858784222",
+        "email": "mahendranagar@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Mahendranagar, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.1785465,
+          28.9665746
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dadeldhura Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Kapil Joshi",
+        "phone": "9858786769",
+        "email": "dadeldhura@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dadeldhura, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.5008657,
+          29.2091933
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Tikapur Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Ananda Sapkota",
+        "phone": "9858485761",
+        "email": "tikapur@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Tikapur, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.119298,
+          28.5282679
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Achham Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Rajesh Kumar Jha",
+        "phone": "9858422522",
+        "email": "achham@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Achham, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.2934887,
+          29.0664803
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Doti Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Satya Narayan Sah",
+        "phone": "9858440184",
+        "email": "doti@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Doti, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.8623498,
+          29.1879107
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Baitadi Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Sujan Acharya",
+        "phone": "9858783333",
+        "email": "baitadi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Baitadi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.5585666,
+          29.5086945
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Darchula Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Raushan Kumar Thakur",
+        "phone": "9858787378",
+        "email": "darchula@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Darchula, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.7937159,
+          29.9127333
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Belauri Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Hikmat Bahadur B.C.",
+        "phone": "9858785000",
+        "email": "belauri@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Belauri, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.3580811,
+          28.7007673
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bhajani Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Arbind Kumar Jha",
+        "phone": "9858488236",
+        "email": "bhajani@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bhajani, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          80.9645185,
+          28.5203016
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bajura Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Gopal Kumar Yadav",
+        "phone": "9858488452",
+        "email": "bajura@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bajura, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.5770304,
+          29.6089362
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Bajhang Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Dinesh Poudel",
+        "phone": "9858485623",
+        "email": "bajhang@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Bajhang, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.2464244,
+          29.7221692
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dhangadi Distribution Center",
+        "province_office": "Sudur-Paschim Provincial Office, Attaria",
+        "chief_name": "Santosh Prasad Pant",
+        "phone": "9858422456",
+        "email": "dhangadi@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dhangadi, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          85.2702518,
+          27.6666074
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Karnali Provincial Office, Surkhet",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Shashibhusan Shah",
+        "phone": "9858072399",
+        "email": "karnali@nea.org.np",
+        "is_provincial_office": true,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Surkhet, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.5137825,
+          28.6573817
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Salyan Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Naresh Datta Rawal",
+        "phone": "9857822930",
+        "email": "salyan@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Salyan, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.1675807,
+          28.4068256
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Surkhet Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Kiran Khanal",
+        "phone": "9858084600",
+        "email": "surkhet@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Surkhet, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.5137825,
+          28.6573817
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dailekh Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Tanka Raj Giri",
+        "phone": "9858029500",
+        "email": "dailekh@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dailekh, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.6997165,
+          28.8850646
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Gamgad Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Pusparaj Malla",
+        "phone": "9858322136",
+        "email": "gamgad@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Gamgadhi, Mugu, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.154404,
+          29.548027
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Kalikot Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Harendra Ray Yadav",
+        "phone": "9858322705",
+        "email": "kalikot@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Kalikot, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.68842,
+          29.2160406
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Heldung Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Jitendra Sah",
+        "phone": "9858322178",
+        "email": "heldung@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Simikot, Humla, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          81.8201602,
+          29.9728637
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Dolpa Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "shreejesh Prasad",
+        "phone": "9858390081",
+        "email": "dolpa@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Dolpa, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          83.035804,
+          29.2144915
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Rukum West Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Suresh Prasad Chaudhary",
+        "phone": "9857832032",
+        "email": "rukum@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Rukum West, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.4560176,
+          28.6335955
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Jajarkot Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Rajendra Lal Deu",
+        "phone": "9858080375",
+        "email": "jajarkot@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Jajarkot, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.1688479,
+          28.8698359
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Jumla Distribution Center",
+        "province_office": "Karnali Provincial Office, Surkhet",
+        "chief_name": "Lalit Mandal",
+        "phone": "9858391500",
+        "email": "jumla@nea.org.np",
+        "is_provincial_office": false,
+        "address": "",
+        "geocode_source": "nominatim",
+        "geocode_query": "Jumla, Nepal"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          82.1979992,
+          29.2388968
+        ]
+      }
+    }
+  ]
+}
