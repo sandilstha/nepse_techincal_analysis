@@ -24,8 +24,14 @@ else:
     sys.exit(1)
 PY
 
-echo "[entrypoint] applying database migrations ..."
-python manage.py migrate --noinput
+# RUN_MIGRATIONS=0 when the container shares a live database that is migrated
+# elsewhere (docker-compose.nepwatch.yml points at the host's MySQL).
+if [ "${RUN_MIGRATIONS:-1}" = "1" ]; then
+    echo "[entrypoint] applying database migrations ..."
+    python manage.py migrate --noinput
+else
+    echo "[entrypoint] RUN_MIGRATIONS=0: skipping migrations"
+fi
 
 echo "[entrypoint] collecting static files ..."
 python manage.py collectstatic --noinput

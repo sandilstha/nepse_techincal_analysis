@@ -369,7 +369,9 @@ body {
 
 /* ── Sector Index Comparison card ─────────────────────────────────────── */
 .mi-chart-compare { min-height: 460px; }
-.mi-range { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+/* flex-wrap + max-width: on a phone the 7-button Sector Turnover row wraps instead
+   of pushing the page wider than the screen (which made Android zoom the page out). */
+.mi-range { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .mi-range-btn {
   font: inherit; font-size: var(--fs-xs); font-weight: 600;
   color: var(--ink-2); background: transparent;
@@ -737,4 +739,10 @@ body:not(.mi-feed-delayed) .mi-stale-hint { display: none; }
 @keyframes mi-loading-pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .mi-empty.mi-loading::after { animation: none; opacity: .6; }
+}
+
+/* Phones: the Sector Turnover chart turns into horizontal bars (insights.js sizes
+   it to one row per sector), so let its box grow to that height. */
+@media (max-width: 560px) {
+  .mi-sector-compare-row .mi-sector-card .mi-chart { height: auto; min-height: 260px; }
 }

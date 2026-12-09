@@ -37,3 +37,14 @@ Dockerfile
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Runtime logs, exports and side projects not needed by the web app
+logs/
+*.log
+hf_space/
+standalone/
+*.csv
+*.pdf
+
+# Local Hugging Face export copies (~850 MB), not needed by the web app
+hf_data/

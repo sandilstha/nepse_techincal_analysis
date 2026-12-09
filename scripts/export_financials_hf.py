@@ -5,7 +5,7 @@ Usage (from the project root, with the venv):
     venv\\Scripts\\python scripts\\export_financials_hf.py --no-upload  # export only
 
 Source: fundamentals_financialstatdbs (one row per ticker x fiscal year x quarter x
-statement x line item). Writes to --out (default: hf_financials/ next to the project):
+statement x line item). Writes to --out (default: hf_data/hf_financials/ in the project):
     data/<sector>.parquet                  companies only, one file per sector, long format
     benchmarks/sector_benchmarks.parquet   sector median / simple avg / weighted avg rows
                                            (tickers like CB_INDS_MEDIAN), same columns
@@ -234,7 +234,7 @@ def missing_reports(reports):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT.parent / "hf_financials"))
+    ap.add_argument("--out", default=str(ROOT / "hf_data" / "hf_financials"))
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
     out = Path(args.out)

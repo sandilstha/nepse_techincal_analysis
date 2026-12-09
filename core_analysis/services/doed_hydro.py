@@ -74,11 +74,30 @@ def parse_bs_date(s: str):
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
+# DoED lists a 13th row per fiscal year ("2082/13"): the year-end adjustment (royalty
+# corrections, back-billed energy), not a calendar month. It used to fall through the +1
+# shift below onto Baishakh and, sharing the (plant, year, month) key, overwrote that real
+# month. It is now stored as month 13 of the fiscal year's closing BS year (sync() sets the
+# year) and every monthly calculation reads months 1-12 only.
+ADJUSTMENT_MONTH = 13
+
+
+def fy_end_year(fiscal_label: str) -> int:
+    """DoED fiscal label ``080/81`` -> the BS year it ends in (2081)."""
+    return 2000 + int(str(fiscal_label).split("/")[1])
+
+
 def label_to_month(label: str):
-    """DoED row label ``2082/3`` -> actual (bs_year, bs_month) = label + 1."""
+    """DoED row label ``2082/3`` -> actual (bs_year, bs_month) = label + 1.
+
+    ``YYYY/13`` is the year-end adjustment row -> (YYYY, ADJUSTMENT_MONTH); sync() replaces
+    the year with the fiscal year's closing year so each fiscal year gets its own row.
+    """
     m = re.match(r"^\s*(\d{4})/(\d{1,2})\s*$", label or "")
     if not m:
         return None
+    if int(m.group(2)) == ADJUSTMENT_MONTH:
+        return int(m.group(1)), ADJUSTMENT_MONTH
     y, mo = int(m.group(1)), int(m.group(2)) + 1
     if mo > 12:
         y, mo = y + 1, 1
@@ -565,6 +584,8 @@ def sync(years: int = 2, fiscal_labels=None, plant_ids=None, pause: float = 0.3,
                 continue
             with transaction.atomic():
                 for r in rows:
+                    if r["bs_month"] == ADJUSTMENT_MONTH:
+                        r["bs_year"] = fy_end_year(label)
                     HydroEnergyMonth.objects.update_or_create(
                         plant_id=p["doed_id"], bs_year=r["bs_year"], bs_month=r["bs_month"],
                         defaults={**{k: v for k, v in r.items() if k not in ("bs_year", "bs_month")},
@@ -628,6 +649,8 @@ def month_finished(y: int, m: int, today=None) -> bool:
     """True once BS month (y, m) has ended. DoED sometimes carries a 0-kWh
     placeholder row for the month still in progress; it must not count as the
     latest month or drag the trailing window."""
+    if m > 12:            # year-end adjustment row: not a month at all
+        return False
     ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
     return bs_to_ad(ny, nm) <= (today or date.today())
 
@@ -743,8 +766,8 @@ def build_hydro_desk(force: bool = False) -> dict:
     if not plants:
         return {"ok": False, "error": "No DoED data yet. Run: python manage.py sync_doed"}
     months = defaultdict(list)
-    for r in HydroEnergyMonth.objects.values("plant_id", "bs_year", "bs_month", "total_kwh", "revenue",
-                                             "royalty", "royalty_chargeable"):
+    for r in HydroEnergyMonth.objects.filter(bs_month__lte=12).values(
+            "plant_id", "bs_year", "bs_month", "total_kwh", "revenue", "royalty", "royalty_chargeable"):
         months[r["plant_id"]].append(r)
 
     from core_analysis.models import HydroRoyaltyYear
@@ -867,7 +890,7 @@ DROP_FLAG_PCT = -40.0     # month down this much vs the same month last year -> 
 def monthly_series(symbol: str = "", plant_id=None) -> dict:
     """Monthly generation + revenue for one company (all its plants) or one plant."""
     from core_analysis.models import HydroEnergyMonth, HydroPlant
-    qs = HydroEnergyMonth.objects.all()
+    qs = HydroEnergyMonth.objects.filter(bs_month__lte=12)     # months only, no year-end adjustment
     if plant_id:
         qs = qs.filter(plant_id=plant_id)
         plants = list(HydroPlant.objects.filter(doed_id=plant_id))
@@ -952,7 +975,8 @@ def detect_disruptions(log=print) -> dict:
 
     cap = dict(HydroPlant.objects.values_list("doed_id", "capacity_kw"))
     data = {}
-    for r in HydroEnergyMonth.objects.values("plant_id", "bs_year", "bs_month", "total_kwh", "revenue", "royalty_chargeable"):
+    for r in HydroEnergyMonth.objects.filter(bs_month__lte=12).values(
+            "plant_id", "bs_year", "bs_month", "total_kwh", "revenue", "royalty_chargeable"):
         if month_finished(r["bs_year"], r["bs_month"]):
             data[(r["plant_id"], r["bs_year"], r["bs_month"])] = (r["total_kwh"] or 0.0, sales(r))
     found = {}

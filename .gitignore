@@ -199,3 +199,6 @@ staticfiles/
 *.zip
 nepse_backup/
 nepse_platform_code.zip
+
+# Local Hugging Face export copies (rebuilt by scripts/export_*_hf.py; the real copy is on the Hub)
+hf_data/

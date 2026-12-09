@@ -4,7 +4,7 @@ Usage (from the project root, with the venv):
     venv\\Scripts\\python scripts\\export_indices_hf.py              # export + upload
     venv\\Scripts\\python scripts\\export_indices_hf.py --no-upload  # export only
 
-Writes to --out (default: hf_index/ next to the project):
+Writes to --out (default: hf_data/hf_index/ in the project):
     data/indices.parquet   every index, every day (small: one file)
     README.md              dataset card
 The whole table is small (~65k rows), so it is rebuilt in full each run; the upload is
@@ -109,7 +109,7 @@ https://datasets-server.huggingface.co/filter?dataset={repo}&config=default&spli
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT.parent / "hf_index"))
+    ap.add_argument("--out", default=str(ROOT / "hf_data" / "hf_index"))
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
     out = Path(args.out)

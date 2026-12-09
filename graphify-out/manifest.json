@@ -220,8 +220,8 @@
     "semantic_hash": ""
   },
   "core_analysis/static/core_analysis/js/insights.js": {
-    "mtime": 1788261652.9019005,
-    "ast_hash": "583ab2058acc6a9cb6abb45813dfd164",
+    "mtime": 1796372694.8575468,
+    "ast_hash": "2439257bdcb430eab33fb7e092bfe60c",
     "semantic_hash": ""
   },
   "core_analysis/static/core_analysis/js/ohlc-chart.js": {
@@ -250,8 +250,8 @@
     "semantic_hash": "bb318371ce8811435f42f4a6ba8d64a7"
   },
   "core_analysis/tests.py": {
-    "mtime": 1796209494.8616714,
-    "ast_hash": "aebf44870dda1c833839a049cd10f0ca",
+    "mtime": 1796704453.8161442,
+    "ast_hash": "a7846578a32c414b2a98f908bee11457",
     "semantic_hash": ""
   },
   "core_analysis/udf_views.py": {
@@ -425,8 +425,8 @@
     "semantic_hash": ""
   },
   "docker/entrypoint.sh": {
-    "mtime": 1784113163.478412,
-    "ast_hash": "b7a818f40cdd43c40a1e68e793f73be4",
+    "mtime": 1796370012.3695447,
+    "ast_hash": "ac7e8dcbbbb46fba0b26815b7ef2e5b3",
     "semantic_hash": ""
   },
   "core_analysis/services/sop_strategy.py": {
@@ -1265,8 +1265,8 @@
     "semantic_hash": ""
   },
   "core_analysis/management/commands/market_close_sync.py": {
-    "mtime": 1796288963.181648,
-    "ast_hash": "bbced4dfcdeebe7cc8ec8a3552649cd5",
+    "mtime": 1796704446.1779628,
+    "ast_hash": "f33d462641ddc2eb5116848a05c79c60",
     "semantic_hash": ""
   },
   "scripts/register_sync_tasks.ps1": {
@@ -2745,8 +2745,8 @@
     "semantic_hash": ""
   },
   "core_analysis/services/doed_hydro.py": {
-    "mtime": 1796208237.677731,
-    "ast_hash": "28d7bbf32d3f22a43d51028bfc972f49",
+    "mtime": 1796704316.5489717,
+    "ast_hash": "b69db34cba36bc3c8a394e40c0c28ceb",
     "semantic_hash": ""
   },
   "core_analysis/static/core_analysis/js/hydro-desk.js": {
@@ -3210,8 +3210,8 @@
     "semantic_hash": ""
   },
   "scripts/export_floorsheet_hf.py": {
-    "mtime": 1796280849.2254448,
-    "ast_hash": "14b55321adf7b6c031098a9d8128289a",
+    "mtime": 1796638394.6369596,
+    "ast_hash": "febbb4e4002af62f291579f55e728558",
     "semantic_hash": ""
   },
   "hf_space/api/app.py": {
@@ -3220,23 +3220,43 @@
     "semantic_hash": ""
   },
   "scripts/export_financials_hf.py": {
-    "mtime": 1796290940.6751676,
-    "ast_hash": "7c7034f2d36bcc121b2fd7c9827c0673",
+    "mtime": 1796638394.6142008,
+    "ast_hash": "decf6b7f4711dc7742107ad76f0d1dc1",
     "semantic_hash": ""
   },
   "scripts/export_indices_hf.py": {
-    "mtime": 1796281584.6595252,
-    "ast_hash": "98fee1d3285aa327821643dee20b7515",
+    "mtime": 1796638394.659444,
+    "ast_hash": "d28edf5c0cb61a8371482f6b44e36811",
     "semantic_hash": ""
   },
   "scripts/export_prices_hf.py": {
-    "mtime": 1796282370.8473194,
-    "ast_hash": "3d77c0bbbfe3136afb64cd9dc6a51a6f",
+    "mtime": 1796638394.7042186,
+    "ast_hash": "b4f7b9f0e17bfca883dd27d5651db40b",
     "semantic_hash": ""
   },
   "scripts/export_mutualfund_hf.py": {
-    "mtime": 1796288929.0319626,
-    "ast_hash": "3c7b81766e4549213b524405678fd023",
+    "mtime": 1796638394.680523,
+    "ast_hash": "60879525616bb411e5a8e4ab33775fb6",
+    "semantic_hash": ""
+  },
+  "scripts/hf_upload_all.py": {
+    "mtime": 1796702891.5859704,
+    "ast_hash": "ce8bd5f2b25b08fe10ddc4473076accf",
+    "semantic_hash": ""
+  },
+  "scripts/hf_upload_date.py": {
+    "mtime": 1796638394.7253268,
+    "ast_hash": "b52fa388ffa2308a04bd9537e003405c",
+    "semantic_hash": ""
+  },
+  "hf_data/hf_hydro/grid/power_grid.json": {
+    "mtime": 1796704564.2550347,
+    "ast_hash": "d71c51e9e1194c7d26cbee059cec1b0f",
+    "semantic_hash": ""
+  },
+  "scripts/export_hydro_hf.py": {
+    "mtime": 1796704560.1031692,
+    "ast_hash": "b9a4bced06bba5275bd4655a85d6ae38",
     "semantic_hash": ""
   }
 }

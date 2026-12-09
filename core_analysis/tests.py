@@ -1922,7 +1922,7 @@ class MarketCloseSyncIndexTests(SimpleTestCase):
         ):
             cmd.handle(date="2026-10-14", force=False, floorsheet_only=False,
                        price_only=False, with_adjustments=True, revision_window=5,
-                       verify=False)
+                       verify=False, no_hf_push=True)   # never upload to Hugging Face from a test
 
         called = [c.args[1] for c in run.call_args_list]
         self.assertEqual(called, ["sync_nepse_data", "sync_market_cap"])
@@ -3154,6 +3154,16 @@ class DoedParserTests(SimpleTestCase):
         self.assertEqual(rows[0]["revenue"], 98344976.80)
         self.assertAlmostEqual(rows[0]["royalty"] / rows[0]["royalty_chargeable"], 0.10, places=4)
         self.assertEqual(rows[1]["additional_kwh"], 1466770.0)
+
+    def test_year_end_adjustment_row_is_month_13_not_baishakh(self):
+        # DoED's 13th row of a fiscal year ("2081/13") is a year-end adjustment. It used to be
+        # shifted onto Baishakh and overwrite that real month (same plant/year/month key).
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.label_to_month("2081/13"), (2081, h.ADJUSTMENT_MONTH))
+        self.assertEqual(h.label_to_month("2081/12"), (2082, 1))          # real Baishakh 2082
+        self.assertEqual(h.fy_end_year("080/81"), 2081)                   # sync() keys the adjustment here
+        self.assertNotEqual((h.fy_end_year("080/81"), h.ADJUSTMENT_MONTH), h.label_to_month("2081/12"))
+        self.assertFalse(h.month_finished(2081, h.ADJUSTMENT_MONTH))       # never counted as a month
 
 
 class DoedMatchTests(SimpleTestCase):

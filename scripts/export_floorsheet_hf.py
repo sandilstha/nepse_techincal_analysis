@@ -5,7 +5,7 @@ Usage (from the project root, with the venv):
     venv\\Scripts\\python scripts\\export_floorsheet_hf.py --no-upload     # export only
     venv\\Scripts\\python scripts\\export_floorsheet_hf.py --since 2026-11 # re-export from a month on
 
-Layout written to --out (default: hf_floorsheet/ next to the project):
+Layout written to --out (default: hf_data/hf_floorsheet/ in the project):
     data/2023/2023-01.parquet ... data/2026/2026-12.parquet
     README.md  (dataset card)
 
@@ -198,7 +198,7 @@ def write_atomic(table: pa.Table, path: Path, row_group: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT.parent / "hf_floorsheet"))
+    ap.add_argument("--out", default=str(ROOT / "hf_data" / "hf_floorsheet"))
     ap.add_argument("--since", help="YYYY-MM: rebuild this month and later even if present")
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()

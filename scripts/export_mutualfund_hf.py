@@ -4,7 +4,7 @@ Usage (from the project root, with the venv):
     venv\\Scripts\\python scripts\\export_mutualfund_hf.py              # export + upload
     venv\\Scripts\\python scripts\\export_mutualfund_hf.py --no-upload  # export only
 
-Writes to --out (default: hf_mutualfund/ next to the project), one parquet per table:
+Writes to --out (default: hf_data/hf_mutualfund/ in the project), one parquet per table:
     data/nav.parquet         mutual_fund_nav: monthly / weekly / daily NAV per fund
     data/profile.parquet     mutual_fund_profile: one row per fund
     data/portfolio.parquet   mutual_fund_portfolio: asset mix per fund per month
@@ -193,7 +193,7 @@ def write(table, path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT.parent / "hf_mutualfund"))
+    ap.add_argument("--out", default=str(ROOT / "hf_data" / "hf_mutualfund"))
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
     out = Path(args.out)

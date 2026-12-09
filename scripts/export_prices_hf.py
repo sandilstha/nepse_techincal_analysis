@@ -4,7 +4,7 @@ Usage (from the project root, with the venv):
     venv\\Scripts\\python scripts\\export_prices_hf.py              # export + upload
     venv\\Scripts\\python scripts\\export_prices_hf.py --no-upload  # export only
 
-Writes to --out (default: hf_price/ next to the project):
+Writes to --out (default: hf_data/hf_price/ in the project):
     data/prices.parquet     nepse_daily_stock_prices: one row per symbol per day
     adjusted/adjusted.parquet  nepse_todayprice_adj: split/bonus-adjusted OHLC
     README.md
@@ -144,7 +144,7 @@ def span(t):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT.parent / "hf_price"))
+    ap.add_argument("--out", default=str(ROOT / "hf_data" / "hf_price"))
     ap.add_argument("--no-upload", action="store_true")
     args = ap.parse_args()
     out = Path(args.out)

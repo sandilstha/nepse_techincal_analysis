@@ -166,7 +166,7 @@ class Command(BaseCommand):
             # A Workbench sync may have brought the day in before any scheduled
             # pass, so the push must happen here too. Repeats are cheap: the
             # upload is skipped when the month's parquet is byte-identical.
-            if not o["no_hf_push"]:
+            if not o.get("no_hf_push"):
                 if s["floor_ok"] and s["floor_rows"]:
                     self._push_hf("export_floorsheet_hf.py", "floorsheet")
                 if s["index_ok"]:
@@ -245,7 +245,7 @@ class Command(BaseCommand):
 
         # Publish only a complete day — a partial floorsheet would go out and
         # then be overwritten by the next pass anyway.
-        if not o["no_hf_push"]:
+        if not o.get("no_hf_push"):
             if after["floor_ok"] and after["floor_rows"]:
                 self._push_hf("export_floorsheet_hf.py", "floorsheet")
             if after["index_ok"]:
