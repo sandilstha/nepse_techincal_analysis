@@ -723,6 +723,21 @@ def crud_dashboard_view(request):
     return render(request, "core_analysis/crud_dashboard.html", build_dashboard_context(request))
 
 
+# Calendar days of extra history loaded before a SOP backtest's From date
+# (~260 NEPSE sessions), so EMA 50, MACD 45/20 and the 40-day breakout are
+# warm on the first traded bar instead of switching on months into the window.
+SOP_WARMUP_DAYS = 400
+
+
+def _sop_warmup_from(from_iso):
+    """From date pushed back by SOP_WARMUP_DAYS (unchanged if unparseable)."""
+    from datetime import timedelta
+    try:
+        return (date.fromisoformat(str(from_iso)[:10]) - timedelta(days=SOP_WARMUP_DAYS)).isoformat()
+    except ValueError:
+        return from_iso
+
+
 def build_dashboard_context(request):
     """
     OPTIMIZED: Consolidated Dashboard Controller with performance improvements.
@@ -993,7 +1008,8 @@ def build_dashboard_context(request):
         if not (sop_from and sop_to):
             sop_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(sop_selected_symbol, sop_from, sop_to, use_unadjusted_fallback=True)
+            df = _build_standard_dataframe(sop_selected_symbol, _sop_warmup_from(sop_from), sop_to,
+                                           use_unadjusted_fallback=True)
             if df.empty:
                 sop_backtest_metrics = {"error": f"No price data found for '{sop_selected_symbol}' in the selected date range."}
             else:
@@ -1009,6 +1025,7 @@ def build_dashboard_context(request):
                     use_regime_filter=sop_use_regime,
                     regime_df=regime_frame,
                     cost_bps=_safe_float(g.get("sop_cost_bps", 80), 80.0),
+                    trade_from=sop_from,
                 )
                 if isinstance(sop_backtest_metrics, dict) and "error" not in sop_backtest_metrics:
                     if not sop_trades_df.empty:
@@ -1034,7 +1051,8 @@ def build_dashboard_context(request):
         if not (sopc_from and sopc_to):
             sopc_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(sopc_selected_symbol, sopc_from, sopc_to, use_unadjusted_fallback=True)
+            df = _build_standard_dataframe(sopc_selected_symbol, _sop_warmup_from(sopc_from), sopc_to,
+                                           use_unadjusted_fallback=True)
             if df.empty:
                 sopc_backtest_metrics = {"error": f"No price data found for '{sopc_selected_symbol}' in the selected date range."}
             else:
@@ -1051,6 +1069,7 @@ def build_dashboard_context(request):
                     use_regime_filter=sopc_use_regime,
                     regime_df=regime_frame,
                     cost_bps=_safe_float(g.get("sopc_cost_bps", 80), 80.0),
+                    trade_from=sopc_from,
                 )
                 if isinstance(sopc_backtest_metrics, dict) and "error" not in sopc_backtest_metrics:
                     if not sopc_trades_df.empty:

@@ -343,6 +343,59 @@ _DISTRICT_ALIASES = {
 # (placeholder 39.78,-89.65 and junk addresses). doed_id -> district.
 MANUAL_DISTRICT = {1: "Rasuwa", 14: "Lamjung", 16: "Dhading", 140: "Sindhupalchok"}
 
+# Hand-checked plant sites (doed_id -> (lat, lon, district)) for plants with
+# neither usable DoED coordinates nor a naxa match, which would otherwise sit
+# on a district centre. Survive re-syncs. (Midim Khola / UNHPL was here until
+# the naxa table gave its river point, 7 km from the village point used.)
+MANUAL_COORDS: dict = {}
+
+# Second source of coordinates: the Nepal Hydropower Portal datasets table
+# (Niti Foundation, built by NAXA; hydro.naxa.com.np), a ~2018-19 snapshot of
+# DoED licence data with lat/lon for 572 projects. Where both exist it agrees
+# with live DoED coordinates (35 of 36 within 2 km), so it is used whenever
+# DoED's own fields are blank or a placeholder. Matched on normalised name
+# plus capacity (within 20%, or 0.5 MW for small plants).
+NAXA_FILE = "naxa_hydro_projects.json"
+_NAXA_NOISE = re.compile(r"\b(hydro ?power|hydro-?electric|hydroelectric|project|hpp|hep|shp|hp|"
+                         r"small|mini|plant|station|khola|nadi|river|the)\b")
+_naxa_cache: dict = {}
+
+
+def _naxa_key(name: str) -> str:
+    s = re.sub(r"\(.*?\)", " ", (name or "").lower())
+    return re.sub(r"[^a-z0-9]", "", _NAXA_NOISE.sub(" ", s))
+
+
+def _naxa_index() -> dict:
+    if "idx" not in _naxa_cache:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", NAXA_FILE)
+        idx: dict = {}
+        try:
+            with open(path, encoding="utf-8") as fh:
+                rows = json.load(fh).get("projects", [])
+        except (OSError, ValueError):
+            rows = []
+        for r in rows:
+            key = _naxa_key(r.get("name", ""))
+            if key:
+                idx.setdefault(key, []).append(r)
+        _naxa_cache["idx"] = idx
+    return _naxa_cache["idx"]
+
+
+def naxa_point(name: str, capacity_kw=None):
+    """(lat, lon) from the naxa table for a plant, or None when no safe match."""
+    rows = _naxa_index().get(_naxa_key(name))
+    if not rows:
+        return None
+    cap = (capacity_kw or 0) / 1000.0
+    best = min(rows, key=lambda r: abs((r.get("capacity_mw") or 0) - cap))
+    if best.get("capacity_mw") is None or abs(best["capacity_mw"] - cap) > max(0.5, 0.2 * cap):
+        return None
+    return best["lat"], best["lon"]
+
 
 
 def _centroids() -> dict:
@@ -462,13 +515,16 @@ def parse_plant_detail(html: str) -> dict:
             "river": inp("Rivers"), "lat_raw": inp("Latitude"), "lon_raw": inp("Longitude")}
 
 
-def locate(doed_id: int, detail: dict, cents=None, address: str = "") -> dict:
+def locate(doed_id: int, detail: dict, cents=None, address: str = "",
+           name: str = "", capacity_kw=None) -> dict:
     """Decide the map position for a plant from its parsed detail page.
 
+    Priority: DoED coordinates -> naxa table -> MANUAL_COORDS -> district centre.
     DoED coordinates are used when they parse and fall inside a Nepal district
     polygon (placeholders such as Chilime's 39.78, -89.65 — a point in Illinois —
-    are rejected), and that polygon then sets the district. Otherwise the plant
-    sits on its district centre (from the record, its address, or
+    are rejected), and that polygon then sets the district. Next comes the naxa
+    table (matched on `name` + `capacity_kw`, same polygon check), then a
+    hand-checked point. Otherwise the plant sits on its district centre (from the record, its address, or
     MANUAL_DISTRICT), nudged along a small golden-angle spiral by its id so
     plants in the same district do not stack on one pixel.
     """
@@ -490,8 +546,19 @@ def locate(doed_id: int, detail: dict, cents=None, address: str = "") -> dict:
            "municipality": detail.get("municipality", "")[:120],
            "coords_raw": (detail.get("lat_raw", "") + " | " + detail.get("lon_raw", ""))[:255].strip(" |"),
            "lat": None, "lon": None, "loc_source": ""}
+    nx = naxa_point(name, capacity_kw) if not at and name else None
+    nx_at = district_at(*nx) if nx else ""
     if at:
         out.update(lat=pt[0], lon=pt[1], loc_source="doed")
+    elif nx_at:
+        nc = cents.get(nx_at) or {}
+        out.update(lat=nx[0], lon=nx[1], loc_source="naxa", district=nx_at,
+                   province=nc.get("province") or out["province"])
+    elif doed_id in MANUAL_COORDS:
+        lat, lon, dist = MANUAL_COORDS[doed_id]
+        mc = cents.get(dist) or {}
+        out.update(lat=lat, lon=lon, loc_source="manual", district=dist,
+                   province=mc.get("province") or out["province"])
     elif c:
         ang = doed_id * 2.39996
         r = 0.03 + 0.012 * math.sqrt(doed_id % 23)
@@ -509,7 +576,7 @@ def sync_locations(plant_ids=None, only_missing: bool = True, pause: float = 0.3
     if only_missing:
         qs = qs.filter(loc_source="")
     sess, cents = requests.Session(), _centroids()
-    n = {"doed": 0, "district": 0, "none": 0, "failed": 0}
+    n = {"doed": 0, "naxa": 0, "manual": 0, "district": 0, "none": 0, "failed": 0}
     for i, p in enumerate(qs, 1):
         try:
             det = parse_plant_detail(_get(f"{BASE}/PlantCreate/{p.doed_id}", sess))
@@ -517,7 +584,7 @@ def sync_locations(plant_ids=None, only_missing: bool = True, pause: float = 0.3
             n["failed"] += 1
             log(f"  ! {p.name}: {e}")
             continue
-        loc = locate(p.doed_id, det, cents, address=p.address)
+        loc = locate(p.doed_id, det, cents, address=p.address, name=p.name, capacity_kw=p.capacity_kw)
         for k, v in loc.items():
             setattr(p, k, v)
         if det.get("river") and not p.river:

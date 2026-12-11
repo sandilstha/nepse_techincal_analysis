@@ -56,7 +56,7 @@ from .broker_views import (
     stock_wise_api,
     net_holding_api,
     depth_dates_api, depth_overview_api, depth_frames_api, market_depth_sop_view,
-    broker_concentration_api,
+    concentrated_flow_api,
     hotstocks_api,
     broker_flow_radar_api,
     market_summary_api,
@@ -200,7 +200,7 @@ urlpatterns = [
     path('floorsheet/api/signals/', broker_signals_api, name='broker_signals_api'),
     path('floorsheet/api/stockwise/', stock_wise_api, name='stock_wise_api'),
     path('floorsheet/api/netholding/', net_holding_api, name='net_holding_api'),
-    path('floorsheet/api/concentration/', broker_concentration_api, name='broker_concentration_api'),
+    path('floorsheet/api/concentrated/', concentrated_flow_api, name='concentrated_flow_api'),
     path('floorsheet/api/hotstocks/', hotstocks_api, name='hotstocks_api'),
     # Market Depth tab — TMS top-5 replay (market_depth_snapshots).
     path('floorsheet/api/depth/dates/', depth_dates_api, name='depth_dates_api'),

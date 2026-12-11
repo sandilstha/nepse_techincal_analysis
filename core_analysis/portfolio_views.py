@@ -101,6 +101,15 @@ def _check_table_shape(row_number, raw):
         raise ValueError("Report contains too many table columns.")
 
 
+def _looks_like_header(norm):
+    """True when some cell STARTS with "scrip" (Scrip, Scrip Name, Scrip Symbol).
+
+    A substring test also matched "Description" and "Subscription", so a title
+    line above the real header was taken as the header.
+    """
+    return any(c.strip().lower().startswith("scrip") for c in norm)
+
+
 def _map_columns(header):
     """Locate the columns we need by header name (order-independent).
 
@@ -135,19 +144,24 @@ def _normalize_holdings_table(table):
     where each row is ``{symbol, quantity, last_close, ltp}`` and ``skipped``
     counts non-position lines that were ignored (header/total/blank/invalid).
     """
-    rows, skipped, col, seen = [], 0, None, set()
+    rows, skipped, col, seen = [], 0, None, {}
     for row_number, raw in enumerate(table, start=1):
         _check_table_shape(row_number, raw)
         norm = [" ".join(str(c or "").split()) for c in raw]
         if not norm or all(not c for c in norm):
             continue
         if col is None:
-            if any("scrip" in c.lower() for c in norm):
-                col = _map_columns(norm)
-                continue
-            skipped += 1
+            # A header must map BOTH the scrip and the quantity column. A title
+            # row such as "Description: …" used to be taken as the header (the
+            # old test was the substring "scrip"), after which every real row
+            # was read against the wrong columns and nothing imported.
+            mapped = _map_columns(norm) if _looks_like_header(norm) else {}
+            if "symbol" in mapped and "qty" in mapped:
+                col = mapped
+            else:
+                skipped += 1
             continue
-        if "symbol" not in col or col["symbol"] >= len(norm):
+        if col["symbol"] >= len(norm):
             skipped += 1
             continue
         sym = norm[col["symbol"]].strip().upper()
@@ -156,7 +170,6 @@ def _normalize_holdings_table(table):
             or len(sym) > 20
             or sym.startswith("TOTAL")
             or not _SYMBOL_RE.match(sym)
-            or sym in seen
         ):
             skipped += 1
             continue
@@ -169,13 +182,27 @@ def _normalize_holdings_table(table):
         ltp = _num(cell("ltp"))
         close = close if close is not None and 0 <= close < MAX_SNAPSHOT_PRICE else None
         ltp = ltp if ltp is not None and 0 <= ltp < MAX_SNAPSHOT_PRICE else None
-        seen.add(sym)
-        rows.append({
+        if sym in seen:
+            # Same scrip on several lines (free + pledged balances, lot-split
+            # exports): the position is the SUM. The old code dropped the
+            # repeat as a "non-position line" and under-counted the holding.
+            prior = seen[sym]
+            prior["quantity"] += qty
+            if prior["last_close"] is None:
+                prior["last_close"] = close
+            if prior["ltp"] is None:
+                prior["ltp"] = ltp
+            if not prior["quantity"] < MAX_QUANTITY:
+                raise ValueError(f"Combined quantity for {sym} is out of range.")
+            continue
+        row = {
             "symbol": sym,
             "quantity": qty,
             "last_close": close,
             "ltp": ltp,
-        })
+        }
+        seen[sym] = row
+        rows.append(row)
         if len(rows) > MAX_IMPORT_ROWS:
             raise ValueError("Report contains too many holdings.")
     return rows, skipped
@@ -262,19 +289,22 @@ def _normalize_wacc_table(table):
     ``{symbol, wacc_rate, quantity, total_cost, modified}``. Rows without a
     usable WACC rate, the header, and any total line are skipped.
     """
-    rows, skipped, col, seen = [], 0, None, set()
+    rows, skipped, col, seen = [], 0, None, {}
     for row_number, raw in enumerate(table, start=1):
         _check_table_shape(row_number, raw)
         norm = [" ".join(str(c or "").split()) for c in raw]
         if not norm or all(not c for c in norm):
             continue
         if col is None:
-            if any("scrip" in c.lower() for c in norm):
-                col = _map_wacc_columns(norm)
-                continue
-            skipped += 1
+            # Same rule as the holdings parser: a header must map the scrip AND
+            # the WACC-rate column, so a title row is never mistaken for it.
+            mapped = _map_wacc_columns(norm) if _looks_like_header(norm) else {}
+            if "symbol" in mapped and "rate" in mapped:
+                col = mapped
+            else:
+                skipped += 1
             continue
-        if "symbol" not in col or col["symbol"] >= len(norm):
+        if col["symbol"] >= len(norm):
             skipped += 1
             continue
         sym = norm[col["symbol"]].strip().upper()
@@ -283,7 +313,6 @@ def _normalize_wacc_table(table):
             or len(sym) > 20
             or sym.startswith("TOTAL")
             or not _SYMBOL_RE.match(sym)
-            or sym in seen
         ):
             skipped += 1
             continue
@@ -302,14 +331,30 @@ def _normalize_wacc_table(table):
         if cost is not None and not 0 <= cost < MAX_TOTAL_COST:
             skipped += 1
             continue
-        seen.add(sym)
-        rows.append({
+        if sym in seen:
+            # Repeated scrip: merge into one cost basis instead of keeping only
+            # the first line's rate. With quantities on both lines the merged
+            # rate is quantity-weighted (= combined cost ÷ combined quantity).
+            prior = seen[sym]
+            q0, q1 = prior["quantity"], qty
+            if q0 is not None and q1 is not None and (q0 + q1) > 0:
+                c0 = prior["total_cost"] if prior["total_cost"] is not None else prior["wacc_rate"] * q0
+                c1 = cost if cost is not None else rate * q1
+                prior["quantity"] = q0 + q1
+                prior["total_cost"] = c0 + c1
+                prior["wacc_rate"] = prior["total_cost"] / prior["quantity"]
+                if not (prior["quantity"] < MAX_QUANTITY and prior["total_cost"] < MAX_TOTAL_COST):
+                    raise ValueError(f"Combined WACC totals for {sym} are out of range.")
+            continue
+        row = {
             "symbol": sym,
             "wacc_rate": rate,
             "quantity": qty,
             "total_cost": cost,
             "modified": (cell("modified") or "")[:32],
-        })
+        }
+        seen[sym] = row
+        rows.append(row)
         if len(rows) > MAX_IMPORT_ROWS:
             raise ValueError("Report contains too many WACC rows.")
     return rows, skipped
@@ -358,9 +403,16 @@ def _table_from_excel(data):
     )
     try:
         ws = wb.active
-        if ws.max_row > MAX_TABLE_ROWS or ws.max_column > MAX_TABLE_COLUMNS:
-            raise ValueError("Spreadsheet dimensions exceed the safe processing limit.")
-        return [list(row) for row in ws.iter_rows(values_only=True)]
+        # Read-only mode trusts the sheet's <dimension> tag: when an exporter
+        # omits it max_row is None (the old `None > N` comparison crashed with
+        # "Could not read that file"), and a wrong one such as A1:A1 silently
+        # truncated the read. Ignore the tag and enforce the caps while reading.
+        ws.reset_dimensions()
+        out = []
+        for row_number, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            _check_table_shape(row_number, row)
+            out.append(list(row))
+        return out
     finally:
         wb.close()
 
@@ -777,6 +829,11 @@ def portfolio_manage(request):
                     and default_portfolio.name == DEFAULT_PORTFOLIO_NAME
                     and not default_portfolio.holdings.exists()
                     and not default_portfolio.costs.exists()
+                    # A broker ledger is real data too: without these checks a
+                    # user's own Account Statement was renamed into the NEW
+                    # portfolio (e.g. "Spouse") along with its cash and P/L.
+                    and not default_portfolio.ledger_transactions.exists()
+                    and not default_portfolio.ledger_imports.exists()
                 )
                 if reuse_placeholder:
                     redirect_portfolio = default_portfolio

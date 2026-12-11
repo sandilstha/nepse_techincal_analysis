@@ -21,7 +21,7 @@ per-day *aggregate*:
     }
 
 Every tab (Broker Favorites, Broker Flow Radar, Stock Wise Details, Hotstocks,
-Net Holding, Broker Concentration) is derived from this structure. Multi-day
+Net Holding) is derived from this structure. Multi-day
 ranges (1W / 1M / 3M)
 are just the element-wise sum of several cached day aggregates, so once a day is
 built it is reused everywhere. Day aggregates are cached long (immutable history)
@@ -864,49 +864,6 @@ def _is_mutual_fund(symbol, sector=None):
     if sector:
         return sector.strip().lower() == "mutual fund"
     return symbol.endswith("MF") or (len(symbol) > 2 and symbol[-1].isdigit() and "MF" in symbol)
-
-
-def broker_concentration(range_key="today", sector="All", start=None, end=None):
-    """Per-stock top-3 broker concentration on each side (Broker Concentration)."""
-    agg = _window_aggregate(range_key, start, end)
-    if not agg:
-        return {"ok": False, "rows": []}
-    rows = []
-    symbols = set(agg["buy"]) | set(agg["sell"])
-    for sym in symbols:
-        if sector and sector != "All" and agg["sector"].get(sym) != sector:
-            continue
-        buy_total = _side_total(agg["buy"], sym)
-        sell_total = _side_total(agg["sell"], sym)
-        market_total = max(buy_total, sell_total)
-        if market_total <= 0:
-            continue
-
-        def top3(side_map, side_total):
-            brokers = sorted(
-                side_map.get(sym, {}).items(), key=lambda kv: kv[1][0], reverse=True
-            )[:3]
-            out = [
-                {"broker": b, "pct": round(100.0 * q / side_total, 2)}
-                for b, (q, _a) in brokers
-                if side_total > 0
-            ]
-            return out, round(sum(x["pct"] for x in out), 2)
-
-        buy_top, buy_sum = top3(agg["buy"], buy_total)
-        sell_top, sell_sum = top3(agg["sell"], sell_total)
-        rows.append(
-            {
-                "symbol": sym,
-                "total": round(market_total),
-                "buy": buy_top,
-                "buy_sum": buy_sum,
-                "sell": sell_top,
-                "sell_sum": sell_sum,
-            }
-        )
-    rows.sort(key=lambda r: r["total"], reverse=True)
-    return {"ok": True, "rows": rows}
 
 
 def hotstocks(range_key="today", view="shares", sector="All", start=None, end=None):

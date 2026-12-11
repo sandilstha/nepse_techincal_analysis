@@ -17,7 +17,8 @@ Writes to --out (default: hf_data/hf_hydro/ in the project):
 Small tables, rebuilt in full each run; the Hub skips files whose bytes are unchanged.
 
 Plant locations: DoED coordinates where the DoED record has them (location_source "doed");
-otherwise the plant is placed in the district DoED gives ("district", approximate). Checked
+else the Nepal Hydropower Portal (Niti Foundation / NAXA) point ("naxa"); else the plant is
+placed in the district DoED gives ("district", approximate). Checked
 against every DoED record on 2026-12-07; corrections where DoED is wrong or silent are in
 LOCATION_FIXES below ("fixed"). The raw DoED address is not exported: for some plants it
 holds junk test strings saved in DoED's own database.
@@ -106,7 +107,8 @@ def plants():
         r["location_source"] = r["loc_source"] or None
         r["location_note"] = None
         r["doed_coords_raw"] = None if (r["coords_raw"] or "").startswith("39.7817") else r["coords_raw"]
-        fix = LOCATION_FIXES.get(r["doed_id"])
+        # A fix only stands in for a missing point: DoED or naxa coordinates win.
+        fix = LOCATION_FIXES.get(r["doed_id"]) if r["loc_source"] not in ("doed", "naxa") else None
         if fix:
             dist, la, lo, note = fix
             c = cents.get(dist) or {}
@@ -118,6 +120,8 @@ def plants():
             r["location_note"] = note
         elif r["loc_source"] == "district":
             r["location_note"] = "DoED record has no coordinates; point is the district location (approximate)"
+        elif r["loc_source"] == "naxa":
+            r["location_note"] = "DoED record has no usable coordinates; point from the Nepal Hydropower Portal (Niti Foundation / NAXA)"
     spec = [("doed_id", I), ("license_no", S), ("plant", S), ("company", S), ("symbol", S), ("river", S),
             ("capacity_mw", F), ("district", S), ("province", S), ("municipality", S), ("lat", F), ("lon", F),
             ("location_source", S), ("location_note", S), ("doed_coords_raw", S),
@@ -256,9 +260,13 @@ research notes, production disruptions and NEA's daily energy balance.
   (© OpenStreetMap contributors, ODbL 1.0).
 
 **Plant locations** (`plants`): `location_source` = `doed` (DoED coordinates, {n_doed} plants),
-`district` (DoED gives no coordinates; placed at the district, approximate, {n_dist} plants) or
-`fixed` (DoED wrong or silent; corrected from DoED's own municipality field or web sources,
-{n_fix} plants; see `location_note`). Checked against every DoED record on 2026-12-07.
+`naxa` (DoED gives no usable coordinates; point from the Nepal Hydropower Portal datasets table,
+a DoED-derived snapshot, {n_naxa} plants), `fixed` (corrected from DoED's own municipality field
+or web sources, {n_fix} plants; see `location_note`) or `district` (no coordinates anywhere;
+placed at the district, approximate, {n_dist} plants). Checked against every DoED record on
+2026-12-10. naxa points agree with DoED's own coordinates where both exist (35 of 36 within 2 km).
+Portal data: Nepal Hydropower Portal (https://hydro.naxa.com.np), Niti Foundation, developed by
+NAXA, supported by The Asia Foundation, UK Aid and Development Initiatives.
 
 **companies**: the hydro desk's per-company summary: 12-month generation (`gen12_gwh`),
 revenue (`rev12_m`), plant load factor (`plf`), year-on-year change, tariff, royalty status,
@@ -323,7 +331,7 @@ def main():
     src = tables["plants"]["location_source"].to_pylist()
     (out / "README.md").write_text(CARD.format(
         table="\n".join(lines), repo=REPO_ID, n_doed=src.count("doed"), n_dist=src.count("district"),
-        n_fix=src.count("fixed")), encoding="utf-8")
+        n_fix=src.count("fixed"), n_naxa=src.count("naxa")), encoding="utf-8")
     latest = max((m for m in tables["energy_monthly"]["month_bs"].to_pylist() if m), default="-")
     print(f"hydro: {tables['plants'].num_rows} plants, {tables['companies'].num_rows} companies, "
           f"energy to BS {latest}")

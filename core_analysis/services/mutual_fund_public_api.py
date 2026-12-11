@@ -21,7 +21,8 @@ Field mapping (holdings_monthly rows -> MutualFundHolding):
     company       -> company_name
     sector        -> sector (short code, e.g. "CB"; the desk re-resolves it)
     qty           -> kitta
-    amount        -> market_value        (== current_market_value)
+    amount        -> book_value          (published cost, NOT market value)
+    current_market_value -> market_value (falls back to amount if absent)
     port_weight   -> weight_percent       (fraction, so x100)
 Month label ("Ashad 2083") is canonicalised, so it MERGES with the existing
 "Ashadh 2083" rather than creating a duplicate period.
@@ -105,10 +106,30 @@ def _month_labels(holdings_monthly):
     return out
 
 
+def _nav_period(nav_date, holdings_monthly):
+    """Nepali month label for a NAV date, from the feed's own month calendar.
+
+    ``holdings_monthly.months`` pairs each BS month with its month-end AD date
+    (Kartik 2083 -> 2026-11-16), so the NAV's period is the month whose end is
+    the newest one on or before the NAV date. No AD->BS conversion is guessed.
+    """
+    if not nav_date:
+        return ""
+    best = None
+    for m in (holdings_monthly or {}).get("months") or []:
+        end = _parse_date(m.get("period_ad"))
+        if end and end <= nav_date and (best is None or end > best[0]):
+            best = (end, m.get("month_label"))
+    if best is None:
+        return ""
+    return canonical_period(best[1]) or ""
+
+
 def _store_profile(fund, detail):
     symbol = (fund.get("symbol") or "").strip().upper()
     if not symbol:
         return
+    nav_date = _parse_date(fund.get("nav_date"))
     MutualFundProfile.objects.update_or_create(
         symbol=symbol,
         defaults={
@@ -116,10 +137,65 @@ def _store_profile(fund, detail):
             "fund_size": _num(fund.get("aum")),
             "maturity_period": str(fund.get("maturity") or "")[:64],
             "daily_nav": _num(fund.get("nav_per_unit")),
-            "daily_nav_date": _parse_date(fund.get("nav_date")),
+            "daily_nav_date": nav_date,
             "monthly_nav": _num(fund.get("nav_per_unit")),
+            # Previously never written, so the old feed's "Ashadh 2083" stayed
+            # on rows whose NAV is dated Kartik.
+            "monthly_nav_period": _nav_period(
+                nav_date, (detail or {}).get("holdings_monthly"))[:32],
         },
     )
+
+
+def _backfill_missing_profiles(feed_symbols):
+    """Profiles for listed funds the feed does not carry, from the NAV table.
+
+    The public feed has omitted trading schemes (MNMF2, NICEF), which then had
+    no profile at all. ShareSansar's NAV feed does carry them, so a minimal
+    profile is built from its newest reading. Only funds that traded in the
+    last 30 days and are not matured qualify; feed-sourced rows are never
+    touched. Returns the symbols written.
+    """
+    from datetime import timedelta
+
+    from django.db.models import Max
+
+    from core_analysis.models import MutualFundNav, NepseDailyStockPrice
+
+    latest = {}
+    for row in MutualFundNav.objects.order_by("symbol", "-synced_at", "-id"):
+        latest.setdefault(row.symbol, row)
+    candidates = [s for s, r in latest.items()
+                  if s not in feed_symbols and r.fund_type != "1"]
+    if not candidates:
+        return []
+    cutoff = date.today() - timedelta(days=30)
+    traded = {r["symbol"] for r in NepseDailyStockPrice.objects
+              .filter(symbol__in=candidates).values("symbol")
+              .annotate(last=Max("business_date")) if r["last"] >= cutoff}
+
+    written = []
+    for symbol in sorted(traded):
+        nav = latest[symbol]
+        MutualFundProfile.objects.update_or_create(
+            symbol=symbol,
+            defaults={
+                "fund_name": nav.fund_name[:255],
+                # The feed's ``aum`` is in Rs thousands (C30MF 767,165 = Rs
+                # 767m); ShareSansar's fund_size is in rupees. Scale to match.
+                "fund_size": (nav.fund_size / 1000) if nav.fund_size is not None else None,
+                "maturity_date": nav.maturity_date,
+                "maturity_period": nav.maturity_period[:64],
+                "daily_nav": nav.nav_daily or nav.nav_monthly,
+                "daily_nav_date": nav.nav_daily_date,
+                "monthly_nav": nav.nav_monthly,
+                "monthly_nav_period": (canonical_period(nav.nav_period) or "")[:32],
+            },
+        )
+        written.append(symbol)
+    if written:
+        logger.info("MF feed: profiles backfilled from NAV table: %s", written)
+    return written
 
 
 @transaction.atomic
@@ -144,16 +220,23 @@ def _store_fund_months(symbol, fund_name, detail):
             script = (row.get("symbol") or "").strip().upper()
             if not script:
                 continue
-            amount = _num(row.get("amount"))
-            if amount:
-                equity += amount
+            # ``amount`` is the fund's published COST, not market value:
+            # SAHAS 79,912 kitta -> amount 57,936,200 (Rs 725/kitta) against
+            # current_market_value 58,191,918 (at LTP 728.2).
+            cost = _num(row.get("amount"))
+            market = _num(row.get("current_market_value"))
+            if market is None:
+                market = cost
+            if market:
+                equity += market
             weight = _num(row.get("port_weight"))
             seen[script] = {          # last row for a script wins (dedup)
                 "script": script,
                 "company_name": str(row.get("company") or "")[:255],
                 "sector": str(row.get("sector") or "")[:80],
                 "kitta": _num(row.get("qty")),
-                "market_value": amount,
+                "book_value": cost,
+                "market_value": market,
                 "weight_percent": (weight * HUNDRED) if weight is not None else None,
             }
 
@@ -198,6 +281,10 @@ def sync(only_symbols=None):
         stats["funds"] += 1
         stats["fund_months"] += len(written)
         stats["periods"].update(written)
+
+    if not only:
+        feed_symbols = {(f.get("symbol") or "").strip().upper() for f in funds}
+        stats["backfilled_profiles"] = _backfill_missing_profiles(feed_symbols)
 
     stats["holdings"] = MutualFundHolding.objects.filter(
         portfolio__period__in=stats["periods"]).count() if stats["periods"] else 0

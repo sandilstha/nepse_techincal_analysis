@@ -368,6 +368,9 @@
 
   // ── map ──────────────────────────────────────────────────────────────────
   var map = null, plantLayer = null, riverPick = "";
+  // Zoomed out (below PROVINCE_ZOOM) the map shows one count bubble per
+  // province; zoomed in, the individual plants.
+  var PROVINCE_ZOOM = 8, bubbleLayer = null, provLabelAt = {}, lastPlaced = [];
   var KIND_COLOR = { listed: "#16a34a", nea: "#2563eb", other: "#9333ea" };
   var GRID_STYLE = {
     "400": { c: "#dc2626", w: 3.6 }, "220": { c: "#f97316", w: 3 }, "132": { c: "#eab308", w: 2.3 },
@@ -378,21 +381,46 @@
 
   function initMap() {
     map = L.map("hd-map", { zoomSnap: 0.5, scrollWheelZoom: true });
+    // Keyless light base (CARTO's light tiles now watermark "API key required").
+    var light = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 16, attribution: "Base &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors" });
     var topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
       maxZoom: 17, attribution: "Map data &copy; OpenStreetMap contributors, SRTM | Style &copy; OpenTopoMap (CC-BY-SA)" });
-    var osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" });
+    // No "Streets" base: tile.openstreetmap.org blocks this app (403, OSM tile usage policy).
     var sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       maxZoom: 18, attribution: "Imagery &copy; Esri" });
     var rivers = L.tileLayer("https://tiles.arcgis.com/tiles/P3ePLMYs2RVChkJx/arcgis/rest/services/Esri_Hydro_Reference_Overlay/MapServer/tile/{z}/{y}/{x}", {
       maxZoom: 18, opacity: 0.95, attribution: "Rivers &copy; Esri World Hydro" });
     var districts = L.geoJSON(null, {
-      style: { color: "#475569", weight: 0.8, opacity: 0.8, fill: false },
+      style: { color: "#94a3b8", weight: 0.7, opacity: 0.7, fill: false },
       onEachFeature: function (f, l) { l.bindTooltip(f.properties.name + " · " + f.properties.province, { sticky: true }); }
     });
-    topo.addTo(map); rivers.addTo(map); districts.addTo(map);
+    light.addTo(map); districts.addTo(map);
     fetch(CFG.districts).then(function (r) { return r.json(); }).then(function (g) { districts.addData(g); districts.bringToBack(); });
-    plantLayer = L.layerGroup().addTo(map);
+    // Province borders (thick dashed) + names, built from the district map
+    // by scripts/build_province_outlines.py.
+    var provinces = L.layerGroup().addTo(map);
+    if (CFG.provinces) {
+      fetch(CFG.provinces).then(function (r) { return r.json(); }).then(function (g) {
+        g.features.forEach(function (f) {
+          var p = f.properties;
+          if (p.kind === "border") {
+            L.geoJSON(f, { style: { color: "#111827", weight: 2.2, opacity: 0.85, dashArray: "6 5" }, interactive: false })
+              .addTo(provinces);
+          } else {
+            var c = f.geometry.coordinates;
+            provLabelAt[p.province] = [c[1], c[0]];
+            L.marker([c[1], c[0]], { interactive: false, keyboard: false,
+              icon: L.divIcon({ className: "hd-plabel", html: esc(p.province), iconSize: [110, 16], iconAnchor: [55, -30] }) })
+              .addTo(provinces);
+          }
+        });
+        renderBubbles();
+      });
+    }
+    plantLayer = L.layerGroup();
+    bubbleLayer = L.layerGroup();
+    map.on("zoomend", syncZoomView);
     // Transmission grid (OpenStreetMap): lines by voltage + substations, loaded once on first view.
     var gridLines = L.layerGroup(), gridSubs = L.layerGroup(), gridLoaded = false;
     function loadGrid() {
@@ -413,7 +441,8 @@
           });
         g.substations.features.forEach(function (f) {
           var p = f.properties, c = f.geometry.coordinates, big = p.kv && p.kv >= 132;
-          L.circleMarker([c[1], c[0]], { radius: big ? 4.5 : 3, color: "#111827", weight: 1.3, fillColor: "#ffffff", fillOpacity: 1 })
+          L.marker([c[1], c[0]], { icon: L.divIcon({ className: "hd-sub-icon" + (big ? " big" : ""), html: "&#9889;",
+                                   iconSize: big ? [16, 16] : [12, 12] }) })
             .bindTooltip((p.name ? esc(p.name) : "Substation") + (p.kv ? " · " + num(p.kv, 0) + " kV" : "") +
               (p.operator ? " · " + esc(p.operator) : ""))
             .addTo(gridSubs);
@@ -423,8 +452,8 @@
     }
     gridLines.addTo(map); gridSubs.addTo(map); loadGrid();
     map.on("overlayadd", function (e) { if (e.layer === gridLines || e.layer === gridSubs) loadGrid(); });
-    L.control.layers({ "Terrain": topo, "Streets": osm, "Satellite": sat },
-                     { "Rivers": rivers, "District borders": districts,
+    L.control.layers({ "Light": light, "Terrain": topo, "Satellite": sat },
+                     { "Province borders": provinces, "Rivers": rivers, "District borders": districts,
                        "Transmission lines": gridLines, "Substations": gridSubs }, { collapsed: true }).addTo(map);
     var legend = L.control({ position: "bottomleft" });
     legend.onAdd = function () {
@@ -437,7 +466,9 @@
         ["400", "220", "132", "66"].map(function (k) {
           return "<span><b class='hd-lg-line' style='background:" + GRID_STYLE[k].c + "'></b>" + k + (k === "66" ? "↓" : "") + " kV</span>";
         }).join("") +
-        "<span><i class='hd-lg-sub'></i>Substation</span>";
+        "<span><i class='hd-lg-sub'>&#9889;</i>Substation</span>" +
+        "<span><b class='hd-lg-prov'></b>Province</span>" +
+        "<span><i class='hd-lg-bub'>n</i>Plants per province (zoom in for each plant)</span>";
       return d;
     };
     legend.addTo(map);
@@ -450,7 +481,7 @@
 
   function popupHtml(r) {
     var sym = r.symbol ? " · <a href='" + CFG.stockUrl + encodeURIComponent(r.symbol) + "/'>" + esc(r.symbol) + "</a>" : "";
-    var loc = r.loc === "doed" ? "DoED coordinates" : "approx. — " + esc(r.district) + " district centre";
+    var loc = r.loc === "doed" ? "DoED coordinates" : r.loc === "naxa" ? "naxa (DoED-derived)" : r.loc === "manual" ? "hand-checked site" : "approx. — " + esc(r.district) + " district centre";
     return "<div class='hd-pop'><b>" + esc(r.name) + "</b><div class='hd-sub'>" + esc(r.company) + sym + "</div>" +
       "<table>" +
       "<tr><td>Capacity</td><td>" + num(r.mw, 1) + " MW</td></tr>" +
@@ -487,6 +518,39 @@
     }).join("");
   }
 
+  // One bubble per province with its plant count; click to zoom into it.
+  function renderBubbles() {
+    if (!bubbleLayer) return;
+    bubbleLayer.clearLayers();
+    var by = {};
+    lastPlaced.forEach(function (r) {
+      var k = r.province || "Unknown";
+      (by[k] = by[k] || { n: 0, mw: 0, pts: [] });
+      by[k].n += 1; by[k].mw += r.mw || 0; by[k].pts.push([r.lat, r.lon]);
+    });
+    // Provinces with no plants in the current filter still get a "0" bubble.
+    Object.keys(provLabelAt).forEach(function (k) { by[k] = by[k] || { n: 0, mw: 0, pts: [] }; });
+    Object.keys(by).forEach(function (k) {
+      var b = by[k], at = provLabelAt[k] || L.latLngBounds(b.pts).getCenter();
+      var size = Math.round(30 + Math.min(18, Math.sqrt(b.n) * 2.2));
+      L.marker(at, { zIndexOffset: 1000, riseOnHover: true,     // above substation icons
+                     icon: L.divIcon({ className: "hd-pbubble" + (b.n ? "" : " empty"),
+                                       html: "<span style='line-height:" + size + "px'>" + b.n + "</span>",
+                                       iconSize: [size, size] }) })
+        .bindTooltip(esc(k) + " · " + b.n + " plant" + (b.n === 1 ? "" : "s") + " · " + num(b.mw, 0) + " MW")
+        .on("click", function () { if (b.pts.length) map.fitBounds(L.latLngBounds(b.pts).pad(0.15), { maxZoom: 10 }); })
+        .addTo(bubbleLayer);
+    });
+    syncZoomView();
+  }
+
+  function syncZoomView() {
+    if (!map || !plantLayer) return;
+    var far = map.getZoom() < PROVINCE_ZOOM && !riverPick;
+    if (far) { map.removeLayer(plantLayer); bubbleLayer.addTo(map); }
+    else { map.removeLayer(bubbleLayer); plantLayer.addTo(map); }
+  }
+
   function renderMap() {
     if (!window.L) { el("hd-map").innerHTML = "<div class='dsx-empty'>The map library could not load (no internet?).</div>"; return; }
     if (!map) initMap();
@@ -497,13 +561,15 @@
     var placed = rows.filter(function (r) { return r.lat != null && r.lon != null; })
       .sort(function (a, b) { return (b.mw || 0) - (a.mw || 0); });
     placed.forEach(function (r) {
-      var c = KIND_COLOR[r.kind] || KIND_COLOR.other, approx = r.loc !== "doed";
+      var c = KIND_COLOR[r.kind] || KIND_COLOR.other, approx = r.loc === "district" || !r.loc;
       L.circleMarker([r.lat, r.lon], {
         radius: Math.min(26, 3.5 + Math.sqrt(r.mw || 1) * 1.25), color: c, weight: approx ? 1.6 : 1.2,
         dashArray: approx ? "3 3" : null, fillColor: c, fillOpacity: approx ? 0.22 : 0.6
       }).bindTooltip(esc(r.name) + " · " + num(r.mw, 1) + " MW").bindPopup(popupHtml(r), { maxWidth: 300 }).addTo(plantLayer);
     });
-    var exact = placed.filter(function (r) { return r.loc === "doed"; }).length;
+    lastPlaced = placed;
+    renderBubbles();
+    var exact = placed.filter(function (r) { return r.loc && r.loc !== "district"; }).length;
     el("hd-map-sub").textContent = placed.length + " plants on map (" + exact + " exact, " + (placed.length - exact) +
       " approx.)" + (rows.length > placed.length ? " · " + (rows.length - placed.length) + " without a location" : "") +
       (riverPick ? " · river: " + riverPick : "");

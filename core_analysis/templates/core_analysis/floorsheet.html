@@ -54,7 +54,7 @@
     <button class="dsx-tab" data-tab="stockwise">Script Deep Dive</button>
     <button class="dsx-tab" data-tab="hotstocks">Market Heatmap</button>
     <button class="dsx-tab" data-tab="netholding">Net Position Analytics</button>
-    <button class="dsx-tab" data-tab="concentration">Broker Exposure Monitor</button>
+    <button class="dsx-tab" data-tab="concflow">Broker Grip</button>
     <button class="dsx-tab" data-tab="depth">Market Depth</button>
   </nav>
 
@@ -69,7 +69,7 @@
 
   The score is backtested (see services/accumulation.py) and the evidence strip
   below states the result INCLUDING its limits, because the honest headline is
-  "a 3-6 month screen with a ~53% hit rate", not "a signal".
+  "a descriptive flow lens that does not forecast" (rechecked 2026-12-10), not "a signal".
   {% endcomment %}
   <section class="dsx-panel active" id="panel-adradar">
     <div class="dsx-controls">
@@ -525,18 +525,47 @@
     <div class="dsx-treemap" id="nh-treemap"></div>
   </section>
 
-  <section class="dsx-panel" id="panel-concentration">
+  {% comment %}
+  Broker Grip — stocks where one or two brokers did most of the NET
+  buying or net selling in the window (services/concentrated_flow.py). Brokers
+  are netted first so churn cancels; matched blocks and non-equity listings
+  (promoter shares, debentures, funds) are dropped; a turnover floor keeps thin
+  scrips out. Replaces the gross-volume "Broker Exposure Monitor".
+  {% endcomment %}
+  <section class="dsx-panel" id="panel-concflow">
     <div class="dsx-controls">
-      <span class="dsx-blurb">Broker activity concentration in each stock based on % of total transactions</span>
-      {% include "core_analysis/includes/_date_range.html" with prefix="conc" %}
+      {% include "core_analysis/includes/_date_range.html" with prefix="cf" %}
       <label class="dsx-field">Choose Sector
-        <select id="conc-sector" class="dsx-select dsx-sector"></select>
+        <select id="cf-sector" class="dsx-select dsx-sector"></select>
       </label>
-      <button type="button" id="conc-analyze" class="dsx-analyze">Analyze</button>
+      <button type="button" id="cf-analyze" class="dsx-analyze">Analyze</button>
+      <a class="dsx-ad-sop" href="{% url 'floorsheet_sop' %}#concflow" target="_blank" rel="noopener"
+         title="How Broker Grip is calculated">Methodology</a>
     </div>
-    <div class="dsx-card">
-      <div class="dsx-table-wrap"><table class="dsx-table dsx-conc" id="conc-table"></table></div>
+    <div class="cf-evidence" id="cf-evidence"></div>
+    <div class="dsx-blurb cf-summary" id="cf-summary">Stocks where the top 2 brokers took most of the net buying or net selling.</div>
+    <div class="cf-grid">
+      <div class="dsx-card">
+        <div class="cf-head buy">Concentrated buying <span id="cf-buy-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-buy-table"></table></div>
+      </div>
+      <div class="dsx-card">
+        <div class="cf-head sell">Concentrated selling <span id="cf-sell-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-sell-table"></table></div>
+      </div>
+      <div class="dsx-card">
+        <div class="cf-head two">Broker-to-broker transfers <span id="cf-two-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-two-table"></table></div>
+      </div>
     </div>
+    <p class="cf-note">Grip = the top 2 brokers' net shares as % of all shares traded (the ranking).
+      Top-2 = their share of the net buying (or selling). Transfer = how much of the volume was real net
+      position change rather than churn. Lead days = sessions on which the #1 broker was net that way.
+      <b>Broker-to-broker transfers</b> = BOTH sides concentrated (top 2 ≥ 60% each), so a few brokers passed shares to
+      each other — listed once, separately, instead of appearing as both concentrated buying and selling.
+      <b>Warning</b> rows = one-sided concentrated selling over a 1-month window while the price fell — the only case that
+      held up in every backtest check.
+      Concentration is a flow observation, not proof of anything improper.</p>
   </section>
 
   {% comment %}

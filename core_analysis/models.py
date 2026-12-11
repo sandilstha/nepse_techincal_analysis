@@ -1428,7 +1428,9 @@ class HydroPlant(models.Model):
     # Location, from the plant's DoED detail page. DoED's own lat/lon fields
     # are often blank, in DMS ranges, or placeholders outside Nepal, so
     # loc_source records what the map uses: "doed" (parsed and inside the
-    # plant's district), "district" (district centre, approximate) or "".
+    # plant's district), "naxa" (Nepal Hydropower Portal table,
+    # DoED-derived), "manual" (hand-checked, MANUAL_COORDS in
+    # services/doed_hydro.py), "district" (district centre, approximate) or "".
     district = models.CharField(max_length=60, blank=True, default="")
     province = models.CharField(max_length=40, blank=True, default="")
     municipality = models.CharField(max_length=120, blank=True, default="")

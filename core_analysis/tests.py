@@ -1786,13 +1786,10 @@ class BrokerFlowRadarTests(SimpleTestCase):
 
         with patch.object(broker_analytics, "_window_aggregate", return_value=agg):
             stock = broker_analytics.stock_wise("NABIL")
-            concentration = broker_analytics.broker_concentration()
             hot = broker_analytics.hotstocks()
 
         self.assertEqual(stock["buy"][0]["pct"], 100.0)
         self.assertEqual(stock["sell"][0]["pct"], 100.0)
-        self.assertEqual(concentration["rows"][0]["buy_sum"], 100.0)
-        self.assertEqual(concentration["rows"][0]["sell_sum"], 100.0)
         self.assertEqual(hot["rows"][0]["top_buy"]["pct"], 100.0)
         self.assertEqual(hot["rows"][0]["top_sell"]["pct"], 100.0)
 
@@ -3362,6 +3359,29 @@ class DoedLocationTests(SimpleTestCase):
                                "municipality": "Shyafrubesi"}, address="Shyafrubesi Province 1")
         self.assertEqual((chilime["loc_source"], chilime["district"]), ("district", "Rasuwa"))
 
+    def test_naxa_match_needs_name_and_capacity(self):
+        from core_analysis.services import doed_hydro as h
+        lat, lon = h.naxa_point("Midim Khola(Karapu) HPP", 3000)     # bracketed alias ignored
+        self.assertAlmostEqual(lat, 28.1907, places=3)
+        self.assertAlmostEqual(lon, 84.285, places=3)
+        self.assertIsNone(h.naxa_point("Midim Khola(Karapu) HPP", 30000))   # capacity off
+        self.assertIsNone(h.naxa_point("No Such Plant", 3000))
+
+    def test_locate_priority_doed_then_naxa_then_district(self):
+        from core_analysis.services import doed_hydro as h
+        blank = {"district_raw": "Lamjung", "lat_raw": "", "lon_raw": ""}
+        # No DoED coordinates: the naxa point wins over the district centre.
+        loc = h.locate(75, blank, name="Midim Khola(Karapu) HPP", capacity_kw=3000)
+        self.assertEqual((loc["loc_source"], loc["district"]), ("naxa", "Lamjung"))
+        self.assertAlmostEqual(loc["lat"], 28.1907, places=3)
+        # Valid DoED coordinates still beat naxa.
+        loc = h.locate(75, {"district_raw": "Lamjung", "lat_raw": "28.30", "lon_raw": "84.40"},
+                       name="Midim Khola(Karapu) HPP", capacity_kw=3000)
+        self.assertEqual(loc["loc_source"], "doed")
+        # No name match: district centre as before.
+        loc = h.locate(75, blank, name="No Such Plant", capacity_kw=3000)
+        self.assertEqual(loc["loc_source"], "district")
+
 
 class HydroGradingBasisTests(SimpleTestCase):
     """Hydro departs from the workbook: trailing-12m profit, ROE floor, net worth."""
@@ -4018,3 +4038,330 @@ class LiveFloorsheetTests(TestCase):
         self.assertEqual(d["latest"][0]["time"], "11:02:00")
         self.assertIn("Contract,Time (NPT)", self.client.get("/floorsheet/api/live/?date=2026-12-03&format=csv").content.decode())
         self.assertEqual(self.client.get("/floorsheet/api/live/?symbol=bad sym").status_code, 400)
+
+
+class SopCombinedEngineTests(SimpleTestCase):
+    """SOP Combined confluence engine: warm-up window, EMA/MACD level votes,
+    blocked-setup counting, the flat-side pure signal and the min_agree note."""
+
+    @staticmethod
+    def _frame(closes, start="2024-01-01"):
+        import pandas as pd
+        dates = pd.bdate_range(start, periods=len(closes))
+        return pd.DataFrame({
+            "business_date": dates,
+            "open_price_adj": closes, "high_price_adj": closes,
+            "low_price_adj": closes, "close_price_adj": closes,
+            "volume": [1000.0] * len(closes),
+        })
+
+    def _rising(self, n=300):
+        return self._frame([100 * 1.01 ** i for i in range(n)])
+
+    def test_ema_macd_vote_on_level_not_only_on_a_cross(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        for ind in ("ema", "macd"):
+            p = s.INDICATOR_DEFAULTS[ind]
+            latched = s._indicator_state(df, ind, p, level=False)
+            level = s._indicator_state(df, ind, p)
+            # A trend that starts before the indicator is warm never produces
+            # a cross, so the old latch stayed flat for the whole series.
+            self.assertEqual(int(latched.sum()), 0, ind)
+            self.assertTrue(level[-1] == 1 and level.sum() > 150, ind)
+
+    def test_warmup_lets_the_first_window_bar_trade(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        start = df["business_date"].iloc[150]
+        m, trades, equity = s.run_sop_combined_simulation(
+            df, indicators=["ema", "macd", "donchian"], trade_from=start)
+        self.assertNotIn("error", m)
+        self.assertEqual(equity["business_date"].iloc[0], start)          # window only
+        self.assertEqual(trades["entry_date"].iloc[0], df["business_date"].iloc[151])
+        # Same window with no warm-up history: the slow indicators are cold.
+        m2, trades2, _ = s.run_sop_combined_simulation(
+            df.iloc[150:].reset_index(drop=True), indicators=["ema", "macd", "donchian"])
+        self.assertGreater(trades2["entry_date"].iloc[0], trades["entry_date"].iloc[0])
+
+    def test_trade_from_after_the_data_is_an_error(self):
+        from core_analysis.services import sop_strategy as s
+        m, _, _ = s.run_sop_combined_simulation(self._rising(), trade_from="2099-01-01")
+        self.assertIn("error", m)
+
+    def test_a_blocked_setup_counts_once(self):
+        import pandas as pd
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        bear = pd.DataFrame({"business_date": df["business_date"], "regime": "Bear"})
+        m, trades, _ = s.run_sop_combined_simulation(
+            df, indicators=["ema", "macd", "donchian"], regime_df=bear)
+        self.assertEqual(m["total_trades"], 0)
+        self.assertEqual(m["blocked_by_regime"], 1)      # was one per blocked bar
+
+    def test_flat_and_no_agreement_says_no_buy_not_sell(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._frame([100 * 0.99 ** i for i in range(300)])
+        m, _, _ = s.run_sop_combined_simulation(df, indicators=["ema", "macd", "donchian"])
+        self.assertEqual(m["signal"]["pure_action"], "NO BUY")
+        self.assertEqual(m["signal"]["action"], "WAIT")
+
+    def test_min_agree_override_is_reported(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        m, _, _ = s.run_sop_combined_simulation(df, min_agree=1)
+        self.assertEqual(m["min_agree"], 3)
+        self.assertIn("floor is 3", m["min_agree_note"])
+        m, _, _ = s.run_sop_combined_simulation(df, indicators=["ema", "macd", "donchian"], min_agree=5)
+        self.assertEqual(m["min_agree"], 3)
+        self.assertIn("only 3 indicators", m["min_agree_note"])
+        m, _, _ = s.run_sop_combined_simulation(df, min_agree=3)
+        self.assertEqual(m["min_agree_note"], "")
+
+
+class ConcentratedFlowTests(SimpleTestCase):
+    """Broker Grip: netting, block / non-equity exclusion, floor."""
+
+    def test_churn_cancels_so_a_round_tripping_broker_is_not_a_buyer(self):
+        from core_analysis.services.concentrated_flow import symbol_concentration
+
+        # Broker 1 bought 900 and sold 800 (net +100); broker 2 net +400 is the real buyer.
+        buy = {1: [900.0, 90_000.0], 2: [400.0, 40_000.0], 3: [100.0, 10_000.0]}
+        sell = {1: [800.0, 80_000.0], 4: [300.0, 30_000.0], 5: [300.0, 30_000.0]}
+        m = symbol_concentration(buy, sell)
+        self.assertEqual(m["buy"]["brokers"][0]["broker"], 2)
+        self.assertEqual(m["buy"]["brokers"][0]["net"], 400)
+        self.assertEqual(m["transfer"], 42.9)          # pool 600 / gross 1400
+        self.assertFalse(m["block"])
+
+    def test_matched_block_is_flagged(self):
+        from core_analysis.services.concentrated_flow import symbol_concentration
+
+        m = symbol_concentration({1: [1000.0, 1e5]}, {2: [1000.0, 1e5]})
+        self.assertTrue(m["block"])
+
+    def _agg(self):
+        buy = {
+            "AAA": {1: [8000.0, 8e6], 2: [1500.0, 1.5e6], 3: [500.0, 5e5]},
+            "AAAPO": {1: [8000.0, 8e6], 2: [2000.0, 2e6]},
+            "THIN": {1: [90.0, 9_000.0], 2: [10.0, 1_000.0]},
+        }
+        sell = {
+            "AAA": {b: [1000.0, 1e6] for b in range(10, 20)},
+            "AAAPO": {b: [1000.0, 1e6] for b in range(10, 20)},
+            "THIN": {b: [10.0, 1_000.0] for b in range(10, 20)},
+        }
+        sector = {"AAA": "Hydro Power", "AAAPO": "Hydro Power", "THIN": "Hydro Power"}
+        return {"dates": ["2026-12-10"], "buy": buy, "sell": sell, "sector": sector}
+
+    def test_scan_flags_buying_and_drops_promoter_and_thin_scrips(self):
+        from core_analysis.services import concentrated_flow as cf
+
+        with patch.object(cf.ba, "_window_aggregate", return_value=self._agg()), \
+             patch.object(cf.ba, "get_latest_trading_date", return_value="2026-12-10"), \
+             patch.object(cf.ba, "_range_generation", return_value="t1"), \
+             patch.object(cf.ba, "_company_names", return_value={"AAA": "A", "THIN": "T"}), \
+             patch.object(cf.acc, "_non_equity_symbols", return_value=set()), \
+             patch.object(cf, "_single_session_changes", return_value={"AAA": 1.5}), \
+             patch.object(cf.cache, "get", return_value=None), \
+             patch.object(cf.cache, "set"):
+            d = cf.concentrated_flow("today")
+
+        self.assertEqual([r["symbol"] for r in d["buy"]], ["AAA"])
+        self.assertEqual(d["sell"], [])                 # selling is spread over 10 brokers
+        row = d["buy"][0]
+        self.assertEqual(row["brokers"][0]["broker"], 1)
+        self.assertEqual(row["grip"], 95.0)             # (8000+1500) / 10000
+        self.assertEqual(row["price_chg"], 1.5)
+        self.assertEqual(d["skipped"]["instrument"], 1)  # AAAPO
+        self.assertEqual(d["skipped"]["turnover"], 1)    # THIN
+
+
+class AccumulationReadingTests(SimpleTestCase):
+    def _row(self, **kw):
+        row = {"band": "distribution", "sell_hhi": 4755, "sellers_n": 12, "buyers_n": 30,
+               "top1_pct": 52.1, "absorb_pct": 29.3, "group_n": 1, "price_chg_pct": -2.19}
+        row.update(kw)
+        return row
+
+    def test_distribution_with_concentrated_buying_does_not_claim_dispersed(self):
+        from core_analysis.services.accumulation import _reading
+
+        text = _reading(self._row())
+        self.assertNotIn("dispersed", text)
+        self.assertIn("one broker did 52.1% of the net buying", text)
+        self.assertIn("Net selling is concentrated", text)
+
+    def test_distribution_with_spread_buying_and_selling(self):
+        from core_analysis.services.accumulation import _reading
+
+        text = _reading(self._row(top1_pct=12.0, sell_hhi=900))
+        self.assertIn("Net selling is spread out", text)
+        self.assertIn("spread across 30 brokers", text)
+
+
+class ConcentratedFlowWarningTests(SimpleTestCase):
+    def _run(self, n_dates, price_chg, buy=None):
+        from core_analysis.services import concentrated_flow as cf
+
+        buy = buy or {"AAA": {b: [1000.0, 1e8] for b in range(10, 20)}}      # Rs 100 crore: clears any floor
+        sell = {"AAA": {1: [8000.0, 8e8], 2: [1500.0, 1.5e8], 3: [500.0, 5e7]}}
+        import datetime as _dt
+        base = _dt.date(2026, 1, 1)
+        dates = [(base + _dt.timedelta(days=i)).isoformat() for i in range(n_dates)]
+        agg = {"dates": dates, "buy": buy, "sell": sell, "sector": {"AAA": "Hydro Power"}}
+        day = {"buy": buy, "sell": sell, "sector": {"AAA": "Hydro Power"}}
+        with patch.object(cf.ba, "_window_aggregate", return_value=agg), \
+             patch.object(cf.ba, "get_day_aggregate", return_value=day), \
+             patch.object(cf.ba, "get_latest_trading_date", return_value=dates[-1]), \
+             patch.object(cf.ba, "_range_generation", return_value="t"), \
+             patch.object(cf.ba, "_company_names", return_value={"AAA": "A"}), \
+             patch.object(cf.ba, "_window_close_changes", return_value={"AAA": price_chg}), \
+             patch.object(cf, "_previous_session", return_value="2025-12-31"), \
+             patch.object(cf.acc, "_non_equity_symbols", return_value=set()), \
+             patch.object(cf.cache, "get", return_value=None), \
+             patch.object(cf.cache, "set"):
+            return cf.concentrated_flow("1m")
+
+    def test_month_of_selling_with_falling_price_is_a_warning(self):
+        d = self._run(19, -3.0)
+        self.assertTrue(d["sell"][0]["warning"])
+        self.assertEqual(d["sell"][0]["lead_days"], 19)
+        self.assertIn("evidence", d)
+
+    def test_short_window_or_rising_price_is_not_a_warning(self):
+        self.assertFalse(self._run(5, -3.0)["sell"][0]["warning"])
+        self.assertFalse(self._run(19, 2.0)["sell"][0]["warning"])
+
+    def test_long_ranges_get_no_warning_tag(self):
+        # Only month-like windows were backtested; a 3-month range is untested.
+        self.assertFalse(self._run(60, -3.0)["sell"][0]["warning"])
+
+    def test_two_sided_stock_goes_to_transfers_not_both_lists(self):
+        # Two buyers take everything the three sellers gave: both sides concentrated.
+        buy = {"AAA": {17: [7000.0, 7e8], 4: [3000.0, 3e8]}}
+        d = self._run(19, -3.0, buy=buy)
+        self.assertEqual(d["buy"], [])
+        self.assertEqual(d["sell"], [])
+        self.assertEqual(len(d["transfers"]), 1)
+        t = d["transfers"][0]
+        self.assertEqual(t["symbol"], "AAA")
+        self.assertEqual([b["broker"] for b in t["sell"]["brokers"]][:1], [1])
+        self.assertEqual([b["broker"] for b in t["buy"]["brokers"]][:1], [17])
+
+    def test_evidence_has_audited_structure(self):
+        ev = self._run(19, -3.0)["evidence"]
+        for key in ("warning", "sell", "buy", "two_sided"):
+            self.assertIn(key, ev)
+        for key in ("ret_20", "ret_20_typical", "beat_typical", "ret_60", "t_20"):
+            self.assertIn(key, ev["sell"]["rows"][0])
+
+
+class PortfolioReviewFixTests(TestCase):
+    """Regression tests for the 2026-12-11 My Portfolio review."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="pfreview", email="pfreview@example.com", password="StrongPass123!"
+        )
+        self.client.force_login(self.user)
+
+    # ── imports ─────────────────────────────────────────────────────────────
+    def test_repeated_symbol_quantities_are_summed(self):
+        from core_analysis.portfolio_views import parse_holdings_csv
+
+        rows, _ = parse_holdings_csv("Scrip,Current Balance\nNABIL,100\nNABIL,50\nNICA,10\n")
+        qty = {r["symbol"]: r["quantity"] for r in rows}
+        self.assertEqual(qty, {"NABIL": 150, "NICA": 10})
+
+    def test_title_row_mentioning_scrip_is_not_taken_as_header(self):
+        from core_analysis.portfolio_views import parse_holdings_csv
+
+        rows, _ = parse_holdings_csv(
+            "Description: Scrip-wise holdings report\nS.N,Scrip,Current Balance\n1,NABIL,100\n")
+        self.assertEqual([(r["symbol"], r["quantity"]) for r in rows], [("NABIL", 100)])
+
+    def test_repeated_wacc_rows_merge_quantity_weighted(self):
+        from core_analysis.portfolio_views import _normalize_wacc_table
+
+        rows, _ = _normalize_wacc_table([
+            ["Scrip Name", "WACC Calculated Quantity", "WACC Rate", "Total Cost of Capital"],
+            ["NABIL", "100", "400", "40000"],
+            ["NABIL", "100", "600", "60000"],
+        ])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["quantity"], 200)
+        self.assertAlmostEqual(rows[0]["wacc_rate"], 500.0)
+
+    def test_xlsx_without_dimension_tag_still_imports(self):
+        import io, re as _re, zipfile
+        from openpyxl import Workbook
+        from core_analysis.portfolio_views import _table_from_excel
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Scrip", "Current Balance"])
+        ws.append(["NABIL", 100])
+        buf = io.BytesIO(); wb.save(buf)
+        src, out = zipfile.ZipFile(io.BytesIO(buf.getvalue())), io.BytesIO()
+        with zipfile.ZipFile(out, "w") as dst:
+            for item in src.infolist():
+                data = src.read(item.filename)
+                if item.filename.startswith("xl/worksheets/sheet"):
+                    data = _re.sub(rb"<dimension[^>]*/>", b"", data)
+                dst.writestr(item, data)
+        table = _table_from_excel(out.getvalue())
+        self.assertIn(["NABIL", 100], [row[:2] for row in table])
+
+    def test_create_does_not_take_over_default_portfolio_with_a_ledger(self):
+        from core_analysis.models import BrokerLedgerImport
+
+        self.client.get(reverse("portfolio"))
+        default = Portfolio.objects.get(user=self.user)
+        BrokerLedgerImport.objects.create(portfolio=default, source_name="mine.pdf", file_sha256="x" * 64)
+        upload = SimpleUploadedFile(
+            "spouse.csv", b"Scrip,Current Balance\nNABIL,10\n", content_type="text/csv")
+        self.client.post(reverse("portfolio_manage"), {
+            "action": "create", "portfolio_type": Portfolio.PERSONAL,
+            "name": "Spouse", "file": upload})
+        default.refresh_from_db()
+        self.assertEqual(Portfolio.objects.filter(user=self.user).count(), 2)
+        self.assertNotEqual(default.name, "Spouse")
+        self.assertEqual(default.ledger_imports.count(), 1)
+
+    # ── analytics ───────────────────────────────────────────────────────────
+    def test_adjusted_series_does_not_book_a_bonus_as_a_crash(self):
+        d = [date(2026, 9, k) for k in (1, 2, 3)]
+        # Day 2: 25% bonus ex-date — raw close 1000 → 805, NEPSE previous_close re-based to 800.
+        adj = portfolio_analytics._adjusted_series(
+            [(d[0], 1000.0, 990.0), (d[1], 805.0, 800.0), (d[2], 810.0, 805.0)])
+        rets = portfolio_analytics._returns(adj)
+        self.assertAlmostEqual(rets[d[1]], 805 / 800 - 1)        # +0.6%, not −19.5%
+        self.assertAlmostEqual(rets[d[2]], 810 / 805 - 1)
+
+    def _price(self, sym, d, close, prev, api_id):
+        from django.utils import timezone as djtz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=api_id, business_date=d, security_id=sym, symbol=sym, security_name=sym,
+            open_price=close, high_price=close, low_price=close, close_price=close,
+            previous_close=prev, average_traded_price=close, total_traded_quantity=100,
+            total_traded_value=close * 100, total_trades=1, market_capitalization=0,
+            fifty_two_week_high=close, fifty_two_week_low=close, last_updated_time=djtz.now())
+
+    def test_day_move_is_zero_for_a_holding_that_did_not_trade_today(self):
+        from django.core.cache import cache
+        from core_analysis.models import Holding
+
+        self._price("AAA", date(2026, 12, 9), 110, 100, 1)   # AAA last traded yesterday, +10
+        self._price("BBB", date(2026, 12, 9), 50, 50, 2)
+        self._price("BBB", date(2026, 12, 10), 55, 50, 3)     # BBB traded today, +5
+        pf = Portfolio.objects.create(user=self.user, name="T")
+        Holding.objects.create(portfolio=pf, symbol="AAA", quantity=10)
+        Holding.objects.create(portfolio=pf, symbol="BBB", quantity=10)
+        cache.clear()
+        rows = {r["symbol"]: r for r in portfolio_analytics.build_portfolio_payload(pf)["rows"]}
+        self.assertEqual(rows["AAA"]["day_pl"], 0.0)
+        self.assertFalse(rows["AAA"]["traded_today"])
+        self.assertEqual(rows["BBB"]["day_pl"], 50.0)
+        self.assertTrue(rows["BBB"]["traded_today"])

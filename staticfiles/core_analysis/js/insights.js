@@ -613,7 +613,39 @@
       },
       noData: { text: "No sector turnover available", style: { color: t.foreColor } }
     };
+    // Phones: 13 upright columns leave no room for their labels, which pile up
+    // unreadably. Lay the bars on their side instead — one row per sector, name on
+    // the left with "amount · share" under it — and size the chart to the rows.
+    // (Apex's end-of-bar labels collide with the bars on horizontal charts, so the
+    // figures ride in the two-line category label instead.)
+    if (SECTOR_NARROW && SECTOR_NARROW.matches) {
+      opts.chart.height = Math.max(260, rows.length * 40 + 50);
+      opts.plotOptions.bar.horizontal = true;
+      opts.plotOptions.bar.barHeight = "62%";
+      opts.dataLabels = { enabled: false };
+      opts.xaxis.categories = rows.map(function (s) {
+        return [s.sector, fmtCompact(s.turnover) + (total ? " · " + (s.turnover / total * 100).toFixed(1) + "%" : "")];
+      });
+      opts.xaxis.labels = {
+        rotate: 0, rotateAlways: false, trim: false,
+        formatter: function (v) { return fmtCompact(Number(v)); },
+        style: { colors: t.foreColor, fontSize: "10px" }
+      };
+      opts.xaxis.min = 0;
+      opts.xaxis.tickAmount = 3;
+      opts.yaxis = {
+        labels: { maxWidth: 150, style: { colors: t.foreColor, fontSize: "11px", fontWeight: 600 } }
+      };
+      opts.grid.xaxis = { lines: { show: true } };
+      opts.grid.yaxis = { lines: { show: false } };
+    }
     mountChart("chart-sectors", "sectors", opts);
+  }
+
+  // Re-lay the sector chart when the phone rotates or the window crosses 560px.
+  var SECTOR_NARROW = window.matchMedia("(max-width: 560px)");
+  if (SECTOR_NARROW.addEventListener) {
+    SECTOR_NARROW.addEventListener("change", function () { renderSectorChart(); });
   }
 
   // Apex applies one style to a whole data label, so the second line (the

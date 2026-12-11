@@ -31,10 +31,7 @@ Those t-statistics are IN-SAMPLE and are kept only to document what the score
 is made of. Held out on 2025-01-01 onward the edge collapses: `absorb` falls
 from t=5.73 to t=0.70, and `top1_share` never had univariate power in either
 period and flips sign on 2023-24 alone. The composite is retained because it is
-a 
-
-
- description of flow structure, NOT because it was shown to work.
+a descriptive summary of flow structure, NOT because it was shown to work.
 
 The three z-scores are combined with EQUAL WEIGHTS (+1, -1, -1). That is a
 deliberate robustness choice, not a fitted result: regression weights on this
@@ -140,10 +137,11 @@ CACHE_TTL = 300
 # v7: price_chg_pct now prefers bonus/rights-ADJUSTED closes (a raw close made a
 # bonus ex-date look like a crash and put the scrip in Quiet Accumulation);
 # deterministic tie-break in the ranking; identity check in _symbol_flow.
+# v10: 20-session horizon row corrected by the 2026-12-10 recheck; `recheck` added.
 # v8: BACKTEST gained `rejected_round2` (persistence / spike / self-trade all
 # failed out-of-sample). The block is embedded in every cached payload, so the
 # version MUST move with it or stale caches keep serving the old evidence text.
-PAYLOAD_VERSION = 8
+PAYLOAD_VERSION = 10
 
 TOP_K = 5              # size of the "accumulating group" used by `absorb`
 
@@ -255,11 +253,13 @@ BACKTEST = {
     # 120-session forward returns sharing 95 of their sessions and overstated
     # significance. Spreads here are larger and t-statistics smaller — fewer,
     # genuinely independent observations.
-    # Out-of-sample by horizon. Only the 20-session row clears significance, and
-    # its +0.80% does not clear the ~0.6% round trip — so there is no horizon at
-    # which this is both statistically and economically supported.
+    # Out-of-sample by horizon. The 20-session row USED to read +0.80% (t=2.05,
+    # p=0.040, n=4,525) and was the only "significant" one. The 2026-12-10
+    # recheck (see RECHECK below) could not reproduce it with anchors spaced one
+    # full horizon apart market-wide: +0.58%, t=0.96. So no horizon is
+    # significant out-of-sample — and none clears the ~0.6% round trip anyway.
     "horizons": [
-        {"sessions": 20, "n": 4525, "spread_pct": 0.80, "t_stat": 2.05, "p_value": 0.040},
+        {"sessions": 20, "n": 2155, "spread_pct": 0.58, "t_stat": 0.96, "p_value": 0.35},
         {"sessions": 60, "n": 1500, "spread_pct": 1.74, "t_stat": 1.51, "p_value": 0.131},
         {"sessions": 120, "n": 745, "spread_pct": 1.64, "t_stat": 0.82, "p_value": 0.412},
     ],
@@ -286,6 +286,28 @@ BACKTEST = {
     # silently would bias results if attrition favoured one end of the score.
     # It does not: at the 120-session horizon 18.3% are lost, spread evenly
     # across score quintiles (Q1 18.6% … Q5 18.7%).
+    # Independent re-run on 2026-12-10 with the live scoring code, 900 sessions
+    # (2023-01-01 → 2026-12-10), anchors one full horizon apart, excess over the
+    # same-date median, returns chained from close/previous_close (adjustment-safe).
+    # 60/120-session results reproduced the published ones; the 20-session row
+    # did not and was corrected above. 2026 on its own shows nothing. The months
+    # since the model was frozen look better, but on 9 OVERLAPPING anchors in one
+    # 2.5-month market phase — indicative only, not evidence.
+    "recheck": {
+        "date": "2026-12-10",
+        "sessions": 900,
+        "oos_20": {"spread_pct": 0.58, "t_stat": 0.96, "anchors": 21},
+        "oos_60": {"spread_pct": 1.70, "t_stat": 1.02, "anchors": 6},
+        "oos_120": {"spread_pct": 1.40, "t_stat": 0.56, "anchors": 3},
+        "year_2026_20": {"spread_pct": 0.07, "t_stat": 0.07, "anchors": 10},
+        "post_freeze_20": {"spread_pct": 1.94, "anchors": 9, "overlapping": True,
+                           "period": "2026-08-21 → 2026-10-30"},
+        "note": ("Rechecked 10 Dec 2026 on 900 sessions: the 60- and 120-session results "
+                 "reproduce; the 20-session edge does not (+0.58%, not significant), and "
+                 "2026 on its own shows none (+0.07%). Since the model was frozen in "
+                 "August it has looked better (+1.9% over 20 sessions), but that is one "
+                 "2.5-month stretch — too short to count."),
+    },
     "attrition_120_pct": 18.3,
     "attrition_is_uniform": True,
     # Round 2 (2026-08-20): persistence, spike-concentration and self-trade
@@ -855,10 +877,27 @@ def _reading(row):
                 f"absorption did not come with a mark-up."
             )
     elif row["band"] in ("distribution", "mild_distribution"):
+        # Describe each ingredient as it actually is. The score SUBTRACTS buy-side
+        # concentration, so a scrip can land here because one broker did most of
+        # the net buying — the old fixed sentence ("net buying is dispersed")
+        # was then the opposite of the truth (CITY, ULHC on 2026-12-10).
+        hhi = row["sell_hhi"]
+        sell_word = ("concentrated" if hhi >= 2500
+                     else "moderately concentrated" if hhi >= 1500 else "spread out")
         bits.append(
-            f"Net selling is concentrated (sell-side HHI {row['sell_hhi']:,} across "
-            f"{row['sellers_n']} net sellers) while net buying is dispersed."
+            f"Net selling is {sell_word} (sell-side HHI {hhi:,} across "
+            f"{row['sellers_n']} net sellers)."
         )
+        if row["top1_pct"] >= 40:
+            bits.append(
+                f"On the buying side one broker did {row['top1_pct']}% of the net "
+                f"buying — buy-side concentration lowers this score too."
+            )
+        else:
+            bits.append(
+                f"Net buying was spread across {row['buyers_n']} brokers (largest "
+                f"{row['top1_pct']}%); the top 5 took {row['absorb_pct']}% of volume."
+            )
         if row["price_chg_pct"] is not None and row["price_chg_pct"] > 0:
             bits.append(
                 f"Price rose {row['price_chg_pct']}% over the window while that supply "

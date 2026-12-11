@@ -246,9 +246,10 @@
         </div>
         <div class="dsx-ad-note">
           Circle size = capacity. <b>Green</b> = NEPSE-listed company, <b>blue</b> = NEA, <b>purple</b> = other promoters.
-          A <b>solid</b> circle uses the coordinates DoED publishes; a <b>dashed</b> circle is placed at its district's
-          centre because DoED's coordinates are missing or wrong (blank, or a placeholder outside Nepal), so it is approximate.
-          Rivers come from the Esri World Hydro overlay; switch base maps (terrain, streets, satellite) at the top right.
+          A <b>solid</b> circle uses the coordinates DoED publishes or, where DoED's are blank or wrong, the DoED-derived
+          coordinates from the Nepal Hydropower Portal (Niti Foundation / NAXA); a <b>dashed</b> circle has neither and is placed
+          at its district's centre, so it is approximate.
+          Rivers come from the Esri World Hydro overlay; switch base maps (light, terrain, satellite) at the top right.
           Click a river on the right to show only its plants. Search and the Show filter apply to the map too.
           <b>Transmission lines</b> (layer menu, top right) are coloured by voltage — <b style="color:#dc2626">400 kV</b>,
           <b style="color:#f97316">220 kV</b>, <b style="color:#eab308">132 kV</b>, <b style="color:#64748b">66 kV and below</b>;
@@ -561,7 +562,8 @@
     canEdit: {% if user.is_authenticated %}true{% else %}false{% endif %},
     loginUrl: "{% url 'login' %}?next={{ request.get_full_path|urlencode }}",
     stockUrl: "/stock/",
-    districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}"
+    districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}",
+    provinces: "{% static 'core_analysis/geo/nepal_provinces.geojson' %}"
   };
   window.DA_CONFIG = { api: "{% url 'debenture_auction_api' %}" };
   window.CK_CONFIG = { api: "{% url 'daily_checklist_api' %}", track: "{% url 'checklist_track_api' %}", stockUrl: "/stock/" };

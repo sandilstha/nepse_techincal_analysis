@@ -996,7 +996,7 @@ def stock360_sop_api(request):
     if not quote:
         return JsonResponse({"ok": False, "error": f"No price data for {sym}."}, status=200)
 
-    key = f"stock360:sop:v1:{sym}:{quote['as_of']}"
+    key = f"stock360:sop:v2:{sym}:{quote['as_of']}"
     cached = cache.get(key)
     if cached is not None:
         return JsonResponse(cached, status=200)
