@@ -4529,3 +4529,30 @@ class IndexContributorsPromoterTests(TestCase):
         ListedShares.objects.create(symbol="NIMBPO", listed_shares=180, instrument="EQ",
                                     security_name="Bank Ltd. Promoter Share")
         self.assertEqual(set(ic._universe()), {"NIMB"})
+
+
+class IndexContributorsLateIndexTests(TestCase):
+    """The official index often lands after the prices: compute from yesterday's close."""
+
+    def test_points_without_todays_index(self):
+        from core_analysis.models import ListedShares, NepseDailyStockPrice, NepseMarketIndex
+        from core_analysis.services import index_contributors as ic
+        ListedShares.objects.create(symbol="AAA", listed_shares=1_000_000, instrument="EQ")
+        common = dict(open_index=0, high_index=0, low_index=0, absolute_change=0, percentage_change=0,
+                      turnover_values=0, turnover_volume=0, total_transaction=0,
+                      number_52_weeks_high=0, number_52_weeks_low=0,
+                      created_at=datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc))
+        NepseMarketIndex.objects.create(api_id=1, business_date=date(2026, 12, 14),
+                                        sector_name="NEPSE INDEX", close_index=1000, **common)
+        NepseDailyStockPrice.objects.create(
+            api_id=1, business_date=date(2026, 12, 15), security_id="1", symbol="AAA", security_name="A",
+            open_price=100, high_price=110, low_price=100, close_price=110, previous_close=100,
+            average_traded_price=105, total_traded_quantity=1, total_traded_value=110, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=110, fifty_two_week_low=90,
+            last_updated_time=datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc))
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(*ic._eod())
+        self.assertEqual(out["date"], "2026-12-15")
+        self.assertAlmostEqual(out["check"]["computed_change"], 100.0)     # 1e6 x 10 / (1e8 / 1000)
+        self.assertIsNone(out["check"]["official_change"])
+        self.assertEqual(out["index"]["value"], 1100.0)

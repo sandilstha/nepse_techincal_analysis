@@ -79,22 +79,26 @@ def _last_closes(before):
 
 
 def _live():
-    """(day, {sym: (price, prev)}, index_prev, index_now) from NEPSE-API, or None."""
+    """(day, {sym: (price, prev)}, index_prev, index_now, as_of) straight from NEPSE via
+    our NEPSE-API, or None. During the session /LiveMarket; after the close NEPSE empties
+    that list, so /PriceVolume (every traded stock's final price + previous close).
+    The day and time come from NEPSE's index stamp."""
     from core_analysis.services.live_floorsheet import API
     try:
-        market = requests.get(f"{API}/LiveMarket", timeout=30).json()
         indices = requests.get(f"{API}/NepseIndex", timeout=30).json()
+        market = requests.get(f"{API}/LiveMarket", timeout=30).json()
+        if not market:
+            market = requests.get(f"{API}/PriceVolume", timeout=30).json()
     except (requests.RequestException, ValueError):
         return None
     nepse = next((i for i in indices or [] if str(i.get("index", "")).upper() == "NEPSE INDEX"), None)
     if not market or not nepse:
         return None
-    stamp = max((str(r.get("lastUpdatedDateTime") or "") for r in market), default="")
-    day = timezone.localdate()
+    stamp = str(nepse.get("generatedTime") or "")
     try:
         day = timezone.datetime.fromisoformat(stamp[:10]).date()
     except ValueError:
-        pass
+        return None
     prices = {r["symbol"]: (_f(r.get("lastTradedPrice")), _f(r.get("previousClose"))) for r in market}
     return day, prices, _f(nepse.get("previousClose")), _f(nepse.get("currentValue")), stamp[11:19]
 
@@ -104,13 +108,29 @@ def _eod(day=None):
     day = day or P.objects.aggregate(d=Max("business_date"))["d"]
     if not day:
         return None
-    idx = I.objects.filter(business_date=day, sector_name="NEPSE INDEX").first()
-    if not idx:
-        return None
     prices = {s: (_f(c), _f(p)) for s, c, p in
               P.objects.filter(business_date=day).values_list("symbol", "close_price", "previous_close")}
-    close = _f(idx.close_index)
-    return day, prices, close - _f(idx.absolute_change), close, None
+    idx = I.objects.filter(business_date=day, sector_name="NEPSE INDEX").first()
+    if idx:
+        close = _f(idx.close_index)
+        return day, prices, close - _f(idx.absolute_change), close, None
+    # The index feed often lands after the prices. The divisor only needs the
+    # previous close, so the day's points can be computed now; the official
+    # comparison (check) fills in once the index arrives.
+    prev = (I.objects.filter(sector_name="NEPSE INDEX", business_date__lt=day)
+            .order_by("-business_date").values_list("close_index", flat=True).first())
+    return (day, prices, _f(prev), None, None) if prev else None
+
+
+def _settled_day():
+    """Newest day with both the official prices and the official NEPSE index (the index
+    feed often lands later than the prices)."""
+    from core_analysis.models import NepseDailyStockPrice as P, NepseMarketIndex as I
+    last_px = P.objects.aggregate(d=Max("business_date"))["d"]
+    if not last_px:
+        return None
+    return (I.objects.filter(sector_name="NEPSE INDEX", business_date__lte=last_px)
+            .aggregate(d=Max("business_date"))["d"])
 
 
 def compute(day, prices, index_prev, index_now, as_of=None, live=False):
@@ -186,6 +206,13 @@ def contributors(day=None):
         # While the market is open, yesterday's close would read as today's move:
         # without live prices (NEPSE-API not reachable, e.g. from the Docker
         # container) return nothing so the caller falls back to the contributors page.
+        if out is None and not live and day is None:
+            # After the close: NEPSE's own final prices and index via NEPSE-API (no
+            # dependence on the office price feed), unless the database already holds
+            # a newer settled day. The database is the fallback (and what Docker uses).
+            got = _live()
+            if got and got[0] >= (_settled_day() or got[0]):
+                out = compute(*got)
         if out is None and not live:
             got = _eod(day)
             if got:
@@ -194,5 +221,6 @@ def contributors(day=None):
         logger.exception("own index contributors failed")
         out = None
     if day is None:
-        cache.set(CACHE_KEY, out or {}, TTL_LIVE if (out or {}).get("live") else TTL_EOD)
+        # Live and "not ready" answers expire quickly; a settled close can stay longer.
+        cache.set(CACHE_KEY, out or {}, TTL_EOD if out and not out.get("live") else TTL_LIVE)
     return out

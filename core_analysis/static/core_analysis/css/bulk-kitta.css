@@ -126,3 +126,26 @@
   background: var(--bk-bg); color: var(--bk-ink); font-weight: 600; text-transform: uppercase; }
 .bk-pick input::placeholder { text-transform: none; font-weight: 400; color: var(--bk-ink2); }
 .bk-pick input:focus { outline: none; border-color: var(--bk-accent); }
+
+/* compact text: smaller type and tighter rows so more of the day fits on screen */
+.bk-root { font-size: 13px; }
+.bk-table { font-size: 1em; }
+.bk-table th { padding: 6px 8px; font-size: .92em; }
+.bk-table td { padding: 5px 8px; }
+.bk-companies td { padding-top: 4px; padding-bottom: 4px; }
+.bk-companies td.l .bk-name { font-size: .82em; margin-top: 0; }
+.bk-sym { font-size: 1em; }
+.bk-k small { font-size: .74em; }
+.bk-signal { min-width: 48px; padding: 1px 6px; font-size: .9em; border-width: 1px; }
+.bk-held, .bk-new { font-size: .72em; }
+.bk-press { width: 140px; height: 9px; }
+.bk-toolbar { padding: 8px 12px; gap: 8px 12px; }
+.bk-seg button { padding: 4px 10px; }
+.bk-pick input { padding: 4px 8px; width: 180px; }
+.bk-summary { gap: 8px; padding: 10px 12px 2px; }
+.bk-card { padding: 6px 10px; }
+.bk-card-v { font-size: 1.1em; }
+.bk-card-sub, .bk-meta { font-size: .78em; }
+.bk-note { font-size: .76em; padding: 8px 12px; }
+.bk-bar { padding: 4px 8px; font-size: 13px; }
+.bk-chip { font-size: .82em; padding: 2px 9px; }
