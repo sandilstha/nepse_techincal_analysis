@@ -27,10 +27,11 @@ otherwise today's live capture (live_floorsheet_trades).
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, timedelta, timezone
+from datetime import date, time, timedelta, timezone
 
 from django.core.cache import cache
 from django.db import DatabaseError
+from django.utils import timezone as djtz
 
 NPT = timezone(timedelta(hours=5, minutes=45))
 PAYLOAD_VERSION = 3
@@ -59,6 +60,26 @@ def latest_day():
         eod = None
     days = [d for d in (live, eod) if d]
     return max(days) if days else None
+
+
+# On a trading day Bulk Kitta belongs to today from the pre-open (10:45): it starts
+# empty and fills as trades arrive, instead of showing yesterday until the first
+# trade is stored. If nothing has traded by HOLIDAY_AFTER it is not a trading day
+# (holiday), so the last session is shown again.
+HOLIDAY_AFTER = time(11, 30)
+
+
+def session_day(now=None):
+    """The day Bulk Kitta shows: today from 10:45 on a trading day, else the last session."""
+    from core_analysis.models import LiveFloorsheetTrade
+    from core_analysis.services.live_floorsheet import NPT, OPEN
+
+    now = (now or djtz.now()).astimezone(NPT)
+    today = now.date()
+    if now.weekday() < 5 and now.time() >= OPEN:
+        if now.time() < HOLIDAY_AFTER or LiveFloorsheetTrade.objects.filter(business_date=today).exists():
+            return today
+    return latest_day()
 
 
 def load_trades(day):
@@ -215,7 +236,7 @@ def bulk_kitta(day=None, min_kitta=DEFAULT_MIN_KITTA, held=(), shares_only=False
     from core_analysis.services import broker_analytics as ba
     from core_analysis.services import live_floorsheet as lf
 
-    day = day or latest_day()
+    day = day or session_day()
     if not day:
         return {"ok": False, "reason": "No floorsheet captured yet."}
     if isinstance(day, str):

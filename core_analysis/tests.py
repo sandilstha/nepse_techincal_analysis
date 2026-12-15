@@ -4556,3 +4556,41 @@ class IndexContributorsLateIndexTests(TestCase):
         self.assertAlmostEqual(out["check"]["computed_change"], 100.0)     # 1e6 x 10 / (1e8 / 1000)
         self.assertIsNone(out["check"]["official_change"])
         self.assertEqual(out["index"]["value"], 1100.0)
+
+
+class BulkKittaSessionDayTests(TestCase):
+    """Bulk Kitta shows today's session from the 10:45 pre-open, not yesterday's."""
+
+    def _trade(self, day, cid):
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.create(
+            contract_id=cid, business_date=day, trade_time=datetime(day.year, day.month, day.day, 9, 0, tzinfo=timezone.utc),
+            symbol="AAA", quantity=10, rate=Decimal("100"), amount=Decimal("1000"), raw={})
+
+    def _at(self, day, hh, mm):
+        from core_analysis.services.live_floorsheet import NPT
+        return datetime(day.year, day.month, day.day, hh, mm, tzinfo=NPT)
+
+    def test_switches_to_today_at_pre_open(self):
+        from core_analysis.services import bulk_orders as bo
+        self._trade(date(2026, 12, 15), 1)                       # Tuesday's session
+        wed = date(2026, 12, 16)
+        self.assertEqual(bo.session_day(self._at(wed, 10, 30)), date(2026, 12, 15))   # before the open
+        self.assertEqual(bo.session_day(self._at(wed, 10, 45)), wed)                  # pre-open: new day
+        self._trade(wed, 2)
+        self.assertEqual(bo.session_day(self._at(wed, 14, 0)), wed)
+
+    def test_holiday_falls_back_to_last_session(self):
+        from core_analysis.services import bulk_orders as bo
+        self._trade(date(2026, 12, 15), 1)
+        wed = date(2026, 12, 16)                                 # no trades all morning
+        self.assertEqual(bo.session_day(self._at(wed, 11, 0)), wed)
+        self.assertEqual(bo.session_day(self._at(wed, 12, 0)), date(2026, 12, 15))
+        sat = date(2026, 12, 19)
+        self.assertEqual(bo.session_day(self._at(sat, 12, 0)), date(2026, 12, 15))
+
+    def test_empty_new_day_is_ok(self):
+        from core_analysis.services import bulk_orders as bo
+        out = bo.bulk_kitta(day=date(2026, 12, 16))
+        self.assertTrue(out["ok"])
+        self.assertEqual((out["contracts"], out["companies"], out["recent"]), (0, [], []))

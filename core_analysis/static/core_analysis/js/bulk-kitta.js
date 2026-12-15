@@ -146,6 +146,12 @@
       clearTimeout(st.timer);
       if (live) st.timer = setTimeout(function () { if (!document.hidden) load(); else schedule(true); }, REFRESH_MS);
     }
+    function emptyText(d) {
+      var msg = !d.contracts
+        ? "Market open: no trades captured yet for " + esc(d.date) + ". The 10:45 pre-open trades show up within a minute or two."
+        : "No orders of " + nf(d.min_kitta) + "+ kitta" + (st.sym ? " for " + esc(st.sym) : "") + (d.live ? " yet today." : ".");
+      return "<div class='bk-empty'>" + msg + "</div>";
+    }
     function isNew(o) { return o.id > st.seen; }
     function newTag(o) { return isNew(o) ? " <span class='bk-new'>New</span>" : ""; }
 
@@ -224,7 +230,7 @@
 
     function renderCompanies(d) {
       var rows = sorted(pick(d.companies));
-      if (!rows.length) { body.innerHTML = "<div class='bk-empty'>No orders of " + nf(d.min_kitta) + "+ kitta" + (st.sym ? " for " + esc(st.sym) : "") + ".</div>"; return; }
+      if (!rows.length) { body.innerHTML = emptyText(d); return; }
       var max = 0;
       rows.forEach(function (c) { max = Math.max(max, c.buy_kitta, c.sell_kitta); });
       var cols = [["Company", "symbol", "l"], ["Signal", "net_kitta", "c"], ["Sold", "sell_kitta"],
@@ -276,7 +282,7 @@
 
     function renderRecent(d) {
       var rows = pick(d.recent);
-      if (!rows.length) { body.innerHTML = "<div class='bk-empty'>No orders of " + nf(d.min_kitta) + "+ kitta" + (st.sym ? " for " + esc(st.sym) : "") + ".</div>"; return; }
+      if (!rows.length) { body.innerHTML = emptyText(d); return; }
       body.innerHTML = orderTable(rows, true);
     }
 
@@ -325,7 +331,10 @@
         return "<span class='bk-chip " + (up ? "buy" : "sell") + "'><span class='bk-dim'>" + hm(o.time) + "</span> <b>" + esc(o.symbol) + "</b> " +
           (up ? "▲ " : "▼ ") + "<b>" + nf(o.kitta) + "</b></span>";
       }).join("");
-      track.innerHTML = items ? items + items : "<span class='bk-dim'>No big orders yet</span>";   // doubled for a seamless loop
+      // Live: doubled for a seamless scrolling loop. After the close (15:00) nothing new
+      // arrives, so the strip stops: each order once, scrollable by hand.
+      root.classList.toggle("bk-still", !d.live);
+      track.innerHTML = !items ? "<span class='bk-dim'>No big orders yet</span>" : d.live ? items + items : items;
       track.style.animationDuration = Math.max(30, d.recent.slice(0, 30).length * 4) + "s";
     }
     // While the panel is open it refreshes itself and feeds the ticker (onData),

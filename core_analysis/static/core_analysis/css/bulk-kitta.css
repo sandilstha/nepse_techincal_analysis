@@ -149,3 +149,8 @@
 .bk-note { font-size: .76em; padding: 8px 12px; }
 .bk-bar { padding: 4px 8px; font-size: 13px; }
 .bk-chip { font-size: .82em; padding: 2px 9px; }
+
+/* market closed: the ticker stands still (bulk-kitta.js adds .bk-still) */
+.bk-still .bk-track { animation: none; }
+.bk-still .bk-ticker { overflow-x: auto; mask-image: none; scrollbar-width: thin; }
+.bk-still .bk-pause { display: none; }

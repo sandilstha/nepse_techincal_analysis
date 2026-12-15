@@ -15,7 +15,7 @@ How it stays polite
   if page 0 was entirely new trades. A normal poll is ONE floorsheet request.
 * When it starts mid-day it backfills the earlier part of the day slowly, a few pages
   per poll, instead of downloading the whole sheet at once.
-* Outside 10:55-15:10 Nepal time it sends nothing. Inside that window it checks the
+* Outside 10:45-15:10 Nepal time it sends nothing. Inside that window it checks the
   market status every 10 minutes and only polls while the market is (or was today)
   open; after the close it does a final pass to pick up the last trades and stops.
 * After an error the next poll waits 2, 4, 8 ... up to 10 minutes.
@@ -41,7 +41,7 @@ from pathlib import Path
 log = logging.getLogger("live_floorsheet")
 
 NPT = timezone(timedelta(hours=5, minutes=45))      # Nepal has no daylight saving
-WINDOW_OPEN, WINDOW_CLOSE = dtime(10, 55), dtime(15, 10)
+WINDOW_OPEN, WINDOW_CLOSE = dtime(10, 45), dtime(15, 10)   # 10:45 = pre-open
 PAGE_SIZE = 500
 STATUS_EVERY_S = 600
 

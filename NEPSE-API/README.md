@@ -394,7 +394,7 @@ The `encryptedId` from `/financials` (or `/agm`) is what you pass to
 
 #### Live floorsheet collector
 
-Started with the server (`LIVE_FLOORSHEET=0` turns it off). From 10:55 to 15:10 Nepal time
+Started with the server (`LIVE_FLOORSHEET=0` turns it off). From 10:45 (pre-open) to 15:10 Nepal time
 it follows NEPSE's floorsheet and stores every trade in `data/live_floorsheet.sqlite`:
 
 - **One poll a minute** (randomised ±25 %). A poll reads only page 0, newest first, plus the

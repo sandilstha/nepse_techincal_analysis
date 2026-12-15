@@ -1,6 +1,6 @@
 @echo off
 REM Live floorsheet capture, driven by Windows Task Scheduler (task "NEPSE Live Floorsheet",
-REM every minute 11:00-15:05, Monday-Friday). One poll of the office live-floorsheet feed
+REM every minute 10:45-15:05, Monday-Friday). One poll of the office live-floorsheet feed
 REM (LIVE_FLOORSHEET_URL, default http://192.168.1.29:5173/api/live-floorsheet/); new trades
 REM go to the live_floorsheet_trades table. Outside market hours it exits immediately.
 REM Output is appended to logs\live_floorsheet.log.

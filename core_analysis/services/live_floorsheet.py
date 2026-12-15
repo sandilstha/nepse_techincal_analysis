@@ -40,7 +40,7 @@ API = os.environ.get("LIVE_FLOORSHEET_API", "http://127.0.0.1:7000").rstrip("/")
 API_CHUNK = 5000
 PAGE_SIZE = 500
 MAX_PAGES = 200
-OPEN, CLOSE = time(11, 0), time(15, 0)
+OPEN, CLOSE = time(10, 45), time(15, 0)          # 10:45 = pre-open; its trades are stamped ~10:46
 
 _KEYS = {
     "contract_id": ("contract_id", "contractId", "contract_no", "contractNo", "id"),
