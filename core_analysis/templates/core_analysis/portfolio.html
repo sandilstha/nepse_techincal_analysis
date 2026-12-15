@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'core_analysis/css/insights.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/portfolio.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/bulk-kitta.css' %}?v={{ asset_version }}">
   {# Shared mobile layer, loaded LAST so its @media overrides win. #}
   {# Every rule inside is gated behind a max-width query: desktop untouched. #}
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version|default:1 }}">
@@ -58,6 +59,9 @@
   </header>
 
   {% include "core_analysis/includes/_primary_nav.html" with active_section='portfolio' %}
+
+  {# Bulk kitta: the day's big orders; "Held" marks this user's holdings. #}
+  <div id="bk-bar" aria-label="Bulk kitta"></div>
 
   <section class="pf-portfolio-board" aria-label="Portfolio management">
     <div class="pf-portfolio-context">
@@ -477,6 +481,8 @@
   window.PF_APPROVAL_ACTION_URL = "{% url 'portfolio_approval_action' %}";
 </script>
 <script src="{% static 'core_analysis/js/portfolio.js' %}?v={{ asset_version }}"></script>
+<script src="{% static 'core_analysis/js/bulk-kitta.js' %}?v={{ asset_version }}"></script>
+<script>if (window.BulkKitta) BulkKitta.bar(document.getElementById("bk-bar"));</script>
 <script defer src="{% static 'core_analysis/js/responsive.js' %}?v={{ asset_version|default:1 }}"></script>
 </body>
 </html>

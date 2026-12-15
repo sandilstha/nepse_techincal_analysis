@@ -44,3 +44,24 @@ def live_floorsheet_api(request):
         return resp
     limit = min(int(request.GET.get("limit") or 200), 2000) if (request.GET.get("limit") or "200").isdigit() else 200
     return JsonResponse(lf.summary(day=day, symbol=sym, limit=limit))
+
+
+@require_GET
+def bulk_kitta_api(request):
+    """Big orders of a day (Bulk kitta): /floorsheet/api/bulk-kitta/?date=&min=5000&shares=1"""
+    from core_analysis.services import bulk_orders as bo
+
+    try:
+        day = date.fromisoformat(request.GET["date"]) if request.GET.get("date") else None
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "bad date"}, status=400)
+    raw_min = request.GET.get("min") or str(bo.DEFAULT_MIN_KITTA)
+    min_kitta = max(100, min(int(raw_min), 10_000_000)) if raw_min.isdigit() else bo.DEFAULT_MIN_KITTA
+    held = ()
+    if request.user.is_authenticated:
+        from core_analysis.models import Holding
+
+        held = set(Holding.objects.filter(portfolio__user=request.user, portfolio__is_archived=False,
+                                          quantity__gt=0).values_list("symbol", flat=True))
+    return JsonResponse(bo.bulk_kitta(day=day, min_kitta=min_kitta, held=held,
+                                      shares_only=request.GET.get("shares") == "1"))

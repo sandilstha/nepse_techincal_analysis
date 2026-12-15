@@ -202,3 +202,8 @@ nepse_platform_code.zip
 
 # Local Hugging Face export copies (rebuilt by scripts/export_*_hf.py; the real copy is on the Hub)
 hf_data/
+
+# NEPSE-API live floorsheet store (rebuilt from NEPSE each trading day)
+NEPSE-API/data/*.sqlite
+NEPSE-API/data/*.sqlite-*
+NEPSE-API/__pycache__/

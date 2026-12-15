@@ -11,6 +11,16 @@ Each poll stores new trades keyed on ``contract_id`` (never duplicates) and stop
 once it reaches trades already stored, so a poll every minute stays cheap even late in the
 session. Field names are read tolerantly (snake_case or camelCase) because the feed has not
 been seen with live data yet; the raw row is kept in ``raw``.
+
+PREFERRED SOURCE (2026-12-15): our own NEPSE-API server (``LIVE_FLOORSHEET_API``, default
+http://127.0.0.1:7000), whose collector follows NEPSE's floorsheet under a strict rate limit
+and — unlike the office feed — includes the buyer and seller broker of every trade.
+``sync()`` reads from it and falls back to the office feed only when it is unreachable.
+Reading it costs NEPSE nothing (it serves its local store).
+
+Times: the office feed stamps Nepal time with a "Z" (UTC) suffix — 14:56 NPT arrives as
+"14:56:59Z" — so a trailing Z is read as NEPAL time, not UTC (migration 0043 corrected the
+rows stored before this fix). NEPSE-API sends naive Nepal times.
 """
 from __future__ import annotations
 
@@ -24,6 +34,8 @@ from django.utils import timezone
 
 NPT = ZoneInfo("Asia/Kathmandu")
 URL = os.environ.get("LIVE_FLOORSHEET_URL", "http://192.168.1.29:5173/api/live-floorsheet/")
+API = os.environ.get("LIVE_FLOORSHEET_API", "http://127.0.0.1:7000").rstrip("/")
+API_CHUNK = 5000
 PAGE_SIZE = 500
 MAX_PAGES = 200
 OPEN, CLOSE = time(11, 0), time(15, 0)
@@ -70,7 +82,9 @@ def _when(v, day):
     """Feed time -> aware datetime. Accepts ISO datetimes or a bare 'HH:MM:SS' on ``day``."""
     if not v:
         return None
-    s = str(v).strip().replace("Z", "+00:00")
+    s = str(v).strip()
+    if s.endswith("Z"):        # the office feed's "Z" is Nepal time, not UTC (see module doc)
+        s = s[:-1]
     try:
         dt = datetime.fromisoformat(s)
     except ValueError:
@@ -172,6 +186,80 @@ def poll(session=None, log=print) -> dict:
     log(f"live floorsheet: {res['new']} new trades ({res['fetched']} read, {res['pages']} page(s)); "
         f"{res['stored_today']} stored today")
     return res
+
+
+def _store_rows(rows):
+    """Save parsed feed rows that are not stored yet; returns how many were new."""
+    from core_analysis.models import LiveFloorsheetTrade
+
+    parsed = [p for p in (parse_row(x) for x in rows) if p]
+    if not parsed:
+        return 0
+    ids = [p["contract_id"] for p in parsed]
+    have = set(LiveFloorsheetTrade.objects.filter(contract_id__in=ids).values_list("contract_id", flat=True))
+    new = [LiveFloorsheetTrade(**p) for p in parsed if p["contract_id"] not in have]
+    LiveFloorsheetTrade.objects.bulk_create(new, ignore_conflicts=True, batch_size=1000)
+    return len(new)
+
+
+def poll_api(session=None, log=print) -> dict:
+    """Copy new trades (with brokers) from our NEPSE-API collector.
+
+    Incremental by contract id; if the local count is still below the collector's
+    (it backfills the morning AFTER storing the newest trades, so older contract
+    ids arrive late), re-reads the whole day in chunks — a local call, no NEPSE cost.
+    """
+    from core_analysis.models import LiveFloorsheetTrade
+
+    session = session or requests.Session()
+    st = session.get(f"{API}/LiveFloorSheetStatus", timeout=15)
+    st.raise_for_status()
+    status = st.json()
+    day = status.get("business_date")
+    if not day:
+        log("live floorsheet (NEPSE-API): nothing captured yet")
+        return {"source": "nepse-api", "new": 0, "fetched": 0, "stored_today": 0}
+
+    def walk(after):
+        fetched = added = 0
+        while True:
+            params = {"business_date": day, "limit": API_CHUNK}
+            if after is not None:
+                params["after_contract"] = after
+            r = session.get(f"{API}/LiveFloorSheet", params=params, timeout=60)
+            r.raise_for_status()
+            data = r.json()
+            rows = data.get("rows") or []
+            fetched += len(rows)
+            added += _store_rows(rows)
+            if len(rows) < API_CHUNK:
+                return fetched, added
+            after = data.get("next_after_contract")
+
+    qs = LiveFloorsheetTrade.objects.filter(business_date=day)
+    from django.db.models import Max
+
+    top = qs.aggregate(m=Max("contract_id"))["m"]       # ids are fixed-width (16 digits)
+    newest = int(top) if top and str(top).isdigit() else None
+    fetched, added = walk(newest)
+    remote = int(status.get("trades_stored") or 0)
+    if qs.count() < remote:
+        f2, a2 = walk(None)
+        fetched, added = fetched + f2, added + a2
+    res = {"source": "nepse-api", "business_date": day, "fetched": fetched, "new": added,
+           "stored_today": qs.count(), "collector_state": status.get("state")}
+    log(f"live floorsheet (NEPSE-API): {added} new trades ({fetched} read); {res['stored_today']} stored for {day}"
+        f" · collector: {status.get('state')}")
+    return res
+
+
+def sync(log=print) -> dict:
+    """Preferred entry point: NEPSE-API (with brokers), else the office feed."""
+    try:
+        return poll_api(log=log)
+    except (requests.ConnectionError, requests.Timeout) as e:
+        log(f"NEPSE-API unreachable ({type(e).__name__}); falling back to the office feed")
+        return poll(log=log)
 
 
 def summary(day=None, symbol: str = "", limit: int = 200) -> dict:

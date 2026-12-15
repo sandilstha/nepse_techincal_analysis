@@ -4365,3 +4365,111 @@ class PortfolioReviewFixTests(TestCase):
         self.assertFalse(rows["AAA"]["traded_today"])
         self.assertEqual(rows["BBB"]["day_pl"], 50.0)
         self.assertTrue(rows["BBB"]["traded_today"])
+
+
+class BulkKittaTests(TestCase):
+    """Bulk kitta: contracts -> orders (services/bulk_orders.py) and the live sync from NEPSE-API."""
+
+    def _t(self, n, sym, b, s, q, r, t="12:47:34"):
+        return (2026121404000000 + n, sym, b, s, q, r, t)
+
+    def test_sweep_with_one_seller_is_a_confirmed_sell(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "UNHPL", 58, 41, 60, 391.3), self._t(2, "UNHPL", 36, 41, 1000, 391.1),
+                  self._t(3, "UNHPL", 43, 41, 5045, 390.0)]
+        (o,) = group_orders(trades)
+        self.assertEqual((o["side"], o["likely"], o["broker"], o["kitta"], o["contracts"]), ("sell", False, 41, 6105, 3))
+        self.assertEqual((o["rate_from"], o["rate_to"]), (391.3, 390.0))
+
+    def test_next_second_starts_a_new_order(self):
+        # 2026-12-14 NIMB: …5382 shares buyer 42 with the 14:23:16 order but is broker 28's sell at 14:23:20.
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(80, "NIMB", 42, 1, 25, 213.5, "14:23:16"), self._t(81, "NIMB", 42, 45, 1086, 213.5, "14:23:16"),
+                  self._t(82, "NIMB", 42, 28, 1034, 213.0, "14:23:20"), self._t(83, "NIMB", 38, 28, 1000, 213.0, "14:23:20"),
+                  self._t(84, "NIMB", 44, 28, 7966, 212.8, "14:23:20")]
+        a, b = group_orders(trades)
+        self.assertEqual((a["side"], a["broker"], a["kitta"]), ("buy", 42, 1111))
+        self.assertEqual((b["side"], b["broker"], b["kitta"], b["likely"]), ("sell", 28, 10000, False))
+
+    def test_single_contract_side_is_likely_from_the_tick(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "AAA", 1, 2, 10, 100.0, "11:00:00"), self._t(3, "AAA", 3, 4, 9000, 101.0, "11:00:05"),
+                  self._t(5, "AAA", 5, 6, 9000, 101.0, "11:00:09")]
+        _, up, same = group_orders(trades)
+        self.assertEqual((up["side"], up["likely"]), ("buy", True))        # uptick
+        self.assertEqual((same["side"], same["likely"]), ("buy", True))    # unchanged: previous direction
+
+    def test_without_brokers_groups_by_number_and_second(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "AAA", None, None, 100, 50.0), self._t(2, "AAA", None, None, 100, 49.5),
+                  self._t(3, "BBB", None, None, 100, 10.0)]
+        a, b = group_orders(trades, has_brokers=False)
+        self.assertEqual((a["contracts"], a["side"], a["likely"], a["broker"]), (2, "sell", True, None))
+        self.assertEqual(b["symbol"], "BBB")
+
+    def test_api_company_table_and_held_flag(self):
+        from core_analysis.models import Holding, LiveFloorsheetTrade, Portfolio
+
+        day = date(2026, 12, 15)
+        at = datetime(2026, 12, 15, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=45)))
+        for i, (b, s, q, r) in enumerate([(5, 41, 3000, 391.3), (6, 41, 3000, 390.0), (9, 9, 50, 390.0)]):
+            LiveFloorsheetTrade.objects.create(contract_id=str(2026121501000001 + i), business_date=day, trade_time=at,
+                                               symbol="UNHPL", rate=r, quantity=q, amount=q * r, buyer=b, seller=s)
+        user = get_user_model().objects.create_user(username="bk", password="StrongPass123!")
+        pf = Portfolio.objects.create(user=user, name="P")
+        Holding.objects.create(portfolio=pf, symbol="UNHPL", quantity=10)
+        self.client.force_login(user)
+        d = self.client.get("/floorsheet/api/bulk-kitta/?date=2026-12-15&min=5000").json()
+        self.assertTrue(d["ok"])
+        (c,) = d["companies"]
+        self.assertEqual((c["symbol"], c["sell_kitta"], c["sell_orders"], c["net_kitta"], c["signal"], c["held"]),
+                         ("UNHPL", 6000, 1, -6000, "sell", True))
+        self.assertAlmostEqual(c["of_day"], 99.2, places=1)
+        self.assertEqual(d["recent"][0]["contracts"], 2)
+        self.assertEqual(self.client.get("/floorsheet/api/bulk-kitta/?date=bad").status_code, 400)
+
+    def test_sync_reads_nepse_api_and_closes_the_backfill_gap(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+
+        def row(n):
+            return {"contract_id": 2026121501000000 + n, "business_date": "2026-12-15",
+                    "trade_time": f"2026-12-15T11:00:{n:02d}.5", "symbol": "NABIL", "buyer": 1, "seller": 2,
+                    "quantity": 10, "rate": 500.0, "amount": 5000.0}
+        store = {"rows": [row(3), row(4)]}
+
+        class Resp:
+            def __init__(self, data):
+                self.data = data
+            def json(self):
+                return self.data
+            def raise_for_status(self):
+                pass
+
+        class S:
+            def get(self, url, params=None, timeout=None):
+                if url.endswith("/LiveFloorSheetStatus"):
+                    return Resp({"business_date": "2026-12-15", "trades_stored": len(store["rows"]), "state": "live"})
+                after = (params or {}).get("after_contract")
+                rows = sorted((r for r in store["rows"] if after is None or r["contract_id"] > after),
+                              key=lambda r: r["contract_id"])
+                return Resp({"rows": rows, "next_after_contract": rows[-1]["contract_id"] if rows else after})
+
+        self.assertEqual(lf.poll_api(S(), log=lambda *a: None)["new"], 2)
+        store["rows"] += [row(1), row(2), row(5)]          # backfilled older trades + one new
+        self.assertEqual(lf.poll_api(S(), log=lambda *a: None)["new"], 3)
+        self.assertEqual(LiveFloorsheetTrade.objects.count(), 5)
+        t = LiveFloorsheetTrade.objects.get(contract_id="2026121501000001")
+        self.assertEqual((t.buyer, t.seller), (1, 2))
+        self.assertEqual(t.trade_time.astimezone(timezone(timedelta(hours=5, minutes=45))).strftime("%H:%M:%S"), "11:00:01")
+
+    def test_office_feed_z_suffix_is_nepal_time(self):
+        from core_analysis.services import live_floorsheet as lf
+
+        p = lf.parse_row({"contract_id": "1", "stock_symbol": "ADBL", "trade_time": "2026-12-11T14:56:59.209305Z",
+                          "business_date": "2026-12-11"})
+        self.assertEqual(p["trade_time"].astimezone(lf.NPT).strftime("%H:%M"), "14:56")
