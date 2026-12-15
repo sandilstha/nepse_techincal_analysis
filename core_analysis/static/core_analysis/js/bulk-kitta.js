@@ -109,7 +109,7 @@
         st.data = d;
         status.textContent = (d.live ? "Live · " : "Closed · ") + d.date + " · " + nf(d.contracts) + " contracts to " +
           (d.last_time || "-") + (d.source === "live" ? " · live capture" : " · official floorsheet") +
-          (d.has_brokers ? "" : " · no broker numbers: every side is “likely”");
+          (d.has_brokers ? "" : " · NEPSE hides broker numbers until the close: every side is “likely” for now");
         render();
         schedule(d.live);
         if (opts.onData) opts.onData(d);

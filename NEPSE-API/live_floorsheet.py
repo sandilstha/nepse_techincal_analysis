@@ -2,7 +2,9 @@
 live_floorsheet.py
 ==================
 Live floorsheet collector: follows NEPSE's floorsheet (/api/nots/nepse-data/floorsheet)
-during market hours and keeps every trade, with buyer and seller broker, in SQLite.
+during market hours and keeps every trade in SQLite. NEPSE hides the buyer/seller broker
+numbers while the market is open (null until the close, checked 2026-12-15), so intraday
+rows carry no brokers.
 
 How it stays polite
 -------------------

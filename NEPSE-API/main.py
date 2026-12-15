@@ -972,7 +972,7 @@ async def live_floor_sheet(
     limit: int = Query(500, ge=1, le=5000),
     newest_first: bool = Query(False),
 ):
-    """Trades captured by the live collector, WITH buyer and seller broker.
+    """Trades captured by the live collector (NEPSE hides brokers until the close).
 
     Reads the local store only, so calling it often costs NEPSE nothing.
     """

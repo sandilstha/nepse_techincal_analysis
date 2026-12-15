@@ -13,8 +13,10 @@ session. Field names are read tolerantly (snake_case or camelCase) because the f
 been seen with live data yet; the raw row is kept in ``raw``.
 
 PREFERRED SOURCE (2026-12-15): our own NEPSE-API server (``LIVE_FLOORSHEET_API``, default
-http://127.0.0.1:7000), whose collector follows NEPSE's floorsheet under a strict rate limit
-and — unlike the office feed — includes the buyer and seller broker of every trade.
+http://127.0.0.1:7000), whose collector follows NEPSE's floorsheet under a strict rate limit.
+NOTE: NEPSE hides buyer/seller broker numbers DURING trading (null in its own floorsheet,
+checked 2026-12-15); they appear only after the close, so intraday rows have no brokers
+from either source. The official end-of-day floorsheet (15:15 sync) brings them.
 ``sync()`` reads from it and falls back to the office feed only when it is unreachable.
 Reading it costs NEPSE nothing (it serves its local store).
 

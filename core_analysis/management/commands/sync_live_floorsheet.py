@@ -1,7 +1,7 @@
 """sync_live_floorsheet - capture live trades during market hours.
 
-Source: our NEPSE-API collector (LIVE_FLOORSHEET_API, default http://127.0.0.1:7000; has
-buyer/seller brokers); falls back to the office live-floorsheet feed if it is unreachable.
+Source: our NEPSE-API collector (LIVE_FLOORSHEET_API, default http://127.0.0.1:7000; NEPSE
+hides brokers until the close); falls back to the office live-floorsheet feed if it is unreachable.
 
     python manage.py sync_live_floorsheet          # one poll (scheduled every minute 11:00-15:05)
     python manage.py sync_live_floorsheet --force  # poll even outside market hours (testing)
