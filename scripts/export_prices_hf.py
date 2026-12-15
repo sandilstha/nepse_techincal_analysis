@@ -7,6 +7,7 @@ Usage (from the project root, with the venv):
 Writes to --out (default: hf_data/hf_price/ in the project):
     data/prices.parquet     nepse_daily_stock_prices: one row per symbol per day
     adjusted/adjusted.parquet  nepse_todayprice_adj: split/bonus-adjusted OHLC
+    listed_shares/listed_shares.parquet  nepse_listed_shares: NEPSE listed share counts
     README.md
 Small tables (~300k rows), rebuilt in full each run; the Hub skips unchanged bytes.
 Upload needs `hf auth login` or HF_TOKEN.
@@ -59,6 +60,17 @@ ADJ = [
     ("close_adj", pa.float64()), ("adjustment_factor", pa.float64()), ("vwap_adj", pa.float64()),
 ]
 
+SHARES_SQL = """
+SELECT symbol, security_id, security_name, sector, instrument, listed_shares,
+       public_shares, promoter_shares, DATE(synced_at)
+FROM nepse_listed_shares ORDER BY symbol
+"""
+SHARES = [
+    ("symbol", pa.string()), ("security_id", pa.int64()), ("security_name", pa.string()),
+    ("sector", pa.string()), ("instrument", pa.string()), ("listed_shares", pa.int64()),
+    ("public_shares", pa.int64()), ("promoter_shares", pa.int64()), ("synced", pa.date32()),
+]
+
 CARD = """---
 license: other
 pretty_name: NEPSE Daily Stock Prices
@@ -74,6 +86,8 @@ configs:
   data_files: "data/prices.parquet"
 - config_name: adjusted
   data_files: "adjusted/adjusted.parquet"
+- config_name: listed_shares
+  data_files: "listed_shares/listed_shares.parquet"
 ---
 
 # NEPSE Daily Stock Prices
@@ -83,6 +97,11 @@ End-of-day prices for every security traded on the Nepal Stock Exchange.
 - **default**: {p_start} to {p_end}, {p_rows:,} rows, {p_syms} symbols (`data/prices.parquet`)
 - **adjusted**: split/bonus-adjusted OHLC, {a_start} to {a_end}, {a_rows:,} rows
   (`adjusted/adjusted.parquet`). `close_adj = close x adjustment_factor`.
+- **listed_shares**: NEPSE's listed share count per stock ({s_rows} stocks, refreshed weekly;
+  `listed_shares = public_shares + promoter_shares`). Market cap = listed_shares x price, which
+  is what the NEPSE index weights by. Promoter-share securities (e.g. NIMBPO) are listed
+  separately but their shares are already inside the company's count. `instrument`: EQ =
+  ordinary shares (in the NEPSE index), CDS = mutual funds, NCD = debentures.
 
 Sorted by symbol, then date. Companion datasets:
 [floorsheet](https://huggingface.co/datasets/sandil716/Nepse_Floorsheet) (every trade) and
@@ -152,11 +171,14 @@ def main():
     prices, adj = fetch(PRICES_SQL, PRICES), fetch(ADJ_SQL, ADJ)
     write(prices, out / "data" / "prices.parquet")
     write(adj, out / "adjusted" / "adjusted.parquet")
+    shares = fetch(SHARES_SQL, SHARES)
+    write(shares, out / "listed_shares" / "listed_shares.parquet")
     (ps, pe), (as_, ae) = span(prices), span(adj)
     (out / "README.md").write_text(CARD.format(
         p_start=ps, p_end=pe, p_rows=prices.num_rows, p_syms=len(set(prices["symbol"].to_pylist())),
-        a_start=as_, a_end=ae, a_rows=adj.num_rows, repo=REPO_ID), encoding="utf-8")
-    print(f"prices: {prices.num_rows:,} rows {ps} .. {pe} | adjusted: {adj.num_rows:,} rows {as_} .. {ae}")
+        a_start=as_, a_end=ae, a_rows=adj.num_rows, s_rows=shares.num_rows, repo=REPO_ID), encoding="utf-8")
+    print(f"prices: {prices.num_rows:,} rows {ps} .. {pe} | adjusted: {adj.num_rows:,} rows {as_} .. {ae}"
+          f" | listed shares: {shares.num_rows}")
 
     if args.no_upload:
         return
@@ -165,7 +187,8 @@ def main():
     api.create_repo(REPO_ID, repo_type="dataset", exist_ok=True)
     print(f"uploading to datasets/{REPO_ID} as {api.whoami()['name']} ...")
     api.upload_folder(repo_id=REPO_ID, repo_type="dataset", folder_path=str(out),
-                      allow_patterns=["README.md", "data/prices.parquet", "adjusted/adjusted.parquet"],
+                      allow_patterns=["README.md", "data/prices.parquet", "adjusted/adjusted.parquet",
+                                      "listed_shares/listed_shares.parquet"],
                       commit_message=f"Prices {ps} .. {pe} ({prices.num_rows:,} rows)")
     print("done: https://huggingface.co/datasets/" + REPO_ID)
 
