@@ -150,10 +150,21 @@ def _parse(html):
 
 
 def fetch_contributors():
-    """Return index, stock contributors and sector contributors from HATHLYTICS."""
+    """Return index, stock contributors and sector contributors.
+
+    Our own calculation first (services/index_contributors.py: listed shares x price
+    moves); the HATHLYTICS page only when ours has no data (share counts not synced,
+    NEPSE-API down and no official prices yet)."""
     cached = cache.get(CACHE_KEY)
     if cached is not None:
         return None if cached == FAIL_SENTINEL else cached
+
+    from core_analysis.services import index_contributors as own
+    data = own.contributors()
+    if data:
+        data = {k: data[k] for k in ("index", "positive", "negative", "sectors", "source", "check", "live")}
+        cache.set(CACHE_KEY, data, CACHE_TTL)
+        return data
 
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:

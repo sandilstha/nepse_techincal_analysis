@@ -4473,3 +4473,59 @@ class BulkKittaTests(TestCase):
         p = lf.parse_row({"contract_id": "1", "stock_symbol": "ADBL", "trade_time": "2026-12-11T14:56:59.209305Z",
                           "business_date": "2026-12-11"})
         self.assertEqual(p["trade_time"].astimezone(lf.NPT).strftime("%H:%M"), "14:56")
+
+
+class IndexContributorsTests(TestCase):
+    """Our own index points: listed shares x price move / divisor."""
+
+    def setUp(self):
+        from core_analysis.models import ListedShares
+        ListedShares.objects.create(symbol="AAA", listed_shares=1_000_000, sector="Banks", instrument="EQ")
+        ListedShares.objects.create(symbol="BBB", listed_shares=3_000_000, sector="Hydro", instrument="EQ")
+        ListedShares.objects.create(symbol="CCC", listed_shares=2_000_000, sector="Hydro", instrument="EQ")
+        ListedShares.objects.create(symbol="MFX", listed_shares=9_000_000, sector="Mutual Fund", instrument="MF")
+
+    def test_points_add_up_to_the_index_move(self):
+        from core_analysis.services import index_contributors as ic
+        # previous market cap = 1e6*100 + 3e6*200 + 2e6*50 = 800e6; index 2000 -> divisor 400,000
+        prices = {"AAA": (110.0, 100.0), "BBB": (190.0, 200.0), "CCC": (50.0, 50.0), "MFX": (12.0, 10.0)}
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(date(2026, 12, 15), prices, 2000.0, None)
+        pts = {r["symbol"]: r["points"] for r in out["all"]}
+        self.assertAlmostEqual(pts["AAA"], 25.0)           # 1e6 x 10 / 4e5
+        self.assertAlmostEqual(pts["BBB"], -75.0)          # 3e6 x -10 / 4e5
+        self.assertNotIn("CCC", pts)                       # unchanged price: no points
+        self.assertNotIn("MFX", pts)                       # mutual funds are not in the NEPSE index
+        self.assertEqual(out["index"]["value"], 1950.0)
+        self.assertEqual(out["check"]["computed_change"], -50.0)
+        self.assertEqual(out["sectors"]["negative"], [{"sector": "Hydro", "points": -75.0}])
+        self.assertEqual([r["symbol"] for r in out["positive"]], ["AAA"])
+
+    def test_untraded_stock_keeps_its_last_close_in_the_divisor(self):
+        from core_analysis.models import NepseDailyStockPrice
+        from core_analysis.services import index_contributors as ic
+        NepseDailyStockPrice.objects.create(
+            api_id=1, business_date=date(2026, 12, 14), security_id="1", symbol="CCC", security_name="C",
+            open_price=50, high_price=50, low_price=50, close_price=50, previous_close=50,
+            average_traded_price=50, total_traded_quantity=1, total_traded_value=50, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=50, fifty_two_week_low=50,
+            last_updated_time=datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc))
+        prices = {"AAA": (110.0, 100.0), "BBB": (200.0, 200.0)}       # CCC did not trade
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(date(2026, 12, 15), prices, 2000.0, 2025.0)
+        self.assertAlmostEqual(out["all"][0]["points"], 25.0)
+        self.assertEqual(out["check"]["gap"], 0.0)
+
+    def test_not_ready_without_share_counts(self):
+        from core_analysis.services import index_contributors as ic
+        self.assertIsNone(ic.compute(date(2026, 12, 15), {"AAA": (110.0, 100.0)}, 2000.0, None))
+
+
+class IndexContributorsPromoterTests(TestCase):
+    def test_promoter_share_security_is_not_counted_twice(self):
+        from core_analysis.models import ListedShares
+        from core_analysis.services import index_contributors as ic
+        ListedShares.objects.create(symbol="NIMB", listed_shares=300, instrument="EQ", security_name="Bank Limited")
+        ListedShares.objects.create(symbol="NIMBPO", listed_shares=180, instrument="EQ",
+                                    security_name="Bank Ltd. Promoter Share")
+        self.assertEqual(set(ic._universe()), {"NIMB"})

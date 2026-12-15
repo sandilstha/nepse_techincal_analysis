@@ -33,7 +33,7 @@ from django.core.cache import cache
 from django.db import DatabaseError
 
 NPT = timezone(timedelta(hours=5, minutes=45))
-PAYLOAD_VERSION = 2
+PAYLOAD_VERSION = 3
 DEFAULT_MIN_KITTA = 5000
 MAX_RECENT = 400
 CACHE_S = 30
@@ -225,10 +225,15 @@ def bulk_kitta(day=None, min_kitta=DEFAULT_MIN_KITTA, held=(), shares_only=False
     non_eq = set(base["non_equity"])
     brokers = ba.broker_names()
 
-    big = [o for o in base["orders"] if o["kitta"] >= min_kitta and o["side"]
-           and not (shares_only and o["symbol"] in non_eq)]
+    # Time order, not contract order: NEPSE contract numbers carry a 2-digit block
+    # after the date (…14 01 xxxxxx, …14 04 xxxxxx), so across stocks a higher number
+    # can be an EARLIER trade. Within one block numbers are sequential, which is all
+    # the grouping relies on.
+    big = sorted((o for o in base["orders"] if o["kitta"] >= min_kitta and o["side"]
+                  and not (shares_only and o["symbol"] in non_eq)),
+                 key=lambda o: (o["time"] or "", o["id"]))
     comp = {}
-    for o in big:                                         # contract order = time order
+    for o in big:                                         # oldest first: running net builds up
         c = comp.get(o["symbol"])
         if c is None:
             c = comp[o["symbol"]] = {"symbol": o["symbol"], "name": base["names"].get(o["symbol"]) or o["symbol"],
@@ -256,7 +261,7 @@ def bulk_kitta(day=None, min_kitta=DEFAULT_MIN_KITTA, held=(), shares_only=False
         rows.append(c)
     rows.sort(key=lambda r: (not r["held"], -abs(r["net_amount"])))
 
-    recent = sorted(big, key=lambda o: o["id"], reverse=True)[:MAX_RECENT]
+    recent = big[::-1][:MAX_RECENT]                       # newest first
     recent = [dict(o, name=base["names"].get(o["symbol"]) or o["symbol"], held=o["symbol"] in held,
                    broker_name=brokers.get(str(o["broker"])) if o["broker"] is not None else None)
               for o in recent]

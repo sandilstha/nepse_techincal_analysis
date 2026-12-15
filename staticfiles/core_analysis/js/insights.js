@@ -912,6 +912,13 @@
     renderSectorMoverList("sector-positive", (c.sectors || {}).positive, "up", contribPending);
     renderSectorMoverList("sector-negative", (c.sectors || {}).negative, "down", contribPending);
     scheduleContribRecheck(contribPending);
+    var hint = el("contrib-hint"), ck = c.check;
+    if (hint) {
+      hint.textContent = c.source === "own" && ck && isNum(ck.official_change)
+        ? "our calculation from listed shares · stocks add up to " + (ck.computed_change > 0 ? "+" : "") +
+          ck.computed_change.toFixed(2) + " pts, NEPSE moved " + (ck.official_change > 0 ? "+" : "") + ck.official_change.toFixed(2)
+        : "points each stock moved the NEPSE index today";
+    }
   }
 
   // While contributors are pending, fetch again shortly so the panels fill in

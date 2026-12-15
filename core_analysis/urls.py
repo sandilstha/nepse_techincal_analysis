@@ -43,6 +43,7 @@ from .checklist_views import checklist_sop_view, checklist_track_api, daily_chec
 from .insights_views import (
     market_insights_view,
     market_insights_api,
+    index_contributors_api,
     subindex_comparison_api,
     sector_turnover_api,
 )
@@ -117,6 +118,7 @@ urlpatterns = [
     path('', market_insights_view, name='market_insights'),
     path('insights/', market_insights_view),
     path('insights/api/', market_insights_api, name='market_insights_api'),
+    path('insights/contributors/', index_contributors_api, name='index_contributors_api'),
     path('insights/subindices/', subindex_comparison_api, name='subindex_comparison_api'),
     path('insights/sector-turnover/', sector_turnover_api, name='sector_turnover_api'),
 

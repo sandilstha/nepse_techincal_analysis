@@ -310,7 +310,8 @@
     <article class="mi-card">
       <div class="mi-card-head">
         <h2 class="mi-card-title">Index Contributors</h2>
-        <span class="mi-card-hint">points each stock moved the NEPSE index today</span>
+        <span class="mi-card-hint" id="contrib-hint">points each stock moved the NEPSE index today</span>
+        <button type="button" class="mi-contrib-all-btn" id="contrib-all-btn" aria-expanded="false">View all</button>
       </div>
       <div class="mi-contrib">
         <div class="mi-contrib-col">
@@ -322,12 +323,13 @@
           <div id="contrib-negative"></div>
         </div>
       </div>
+      <div class="mi-contrib-all" id="contrib-all" hidden></div>
     </article>
 
     <article class="mi-card mi-sector-movers-card">
       <div class="mi-card-head">
         <h2 class="mi-card-title">Sector Movers</h2>
-        <span class="mi-card-hint">same contributors API</span>
+        <span class="mi-card-hint">index points by sector</span>
       </div>
       <div class="mi-sector-movers">
         <div class="mi-sector-mover-col">
@@ -388,6 +390,7 @@
 <script defer src="{% static 'core_analysis/vendor/apexcharts.min.js' %}"></script>
 <script defer src="{% static 'core_analysis/vendor/lightweight-charts.standalone.production.js' %}"></script>
 <script defer src="{% static 'core_analysis/js/insights.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/index-contributors.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/ohlc-chart.js' %}?v={{ asset_version }}"></script>
 {% if tv_enabled %}
 <script defer src="{% static 'core_analysis/js/tv-chart.js' %}?v={{ asset_version }}"></script>

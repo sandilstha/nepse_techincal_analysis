@@ -1764,3 +1764,29 @@ class ChecklistPick(models.Model):
 
     def __str__(self):
         return f"{self.session} {self.symbol} {'Top ' + str(self.best_rank) if self.best_rank else self.verdict}"
+
+
+class ListedShares(models.Model):
+    """Listed share count per equity, from NEPSE's security details (via our NEPSE-API).
+
+    NEPSE's index is market-cap weighted: market cap = listed shares x price. With these
+    counts and the live prices we compute each stock's index points ourselves
+    (services/index_contributors.py). Refreshed weekly by sync_listed_shares (bonus and
+    right shares change the count).
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    security_id = models.IntegerField(null=True, blank=True)
+    security_name = models.CharField(max_length=255, blank=True, default="")
+    sector = models.CharField(max_length=100, blank=True, default="")
+    instrument = models.CharField(max_length=10, blank=True, default="")      # EQ, MF, ...
+    listed_shares = models.BigIntegerField()
+    public_shares = models.BigIntegerField(null=True, blank=True)
+    promoter_shares = models.BigIntegerField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nepse_listed_shares"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.listed_shares:,}"

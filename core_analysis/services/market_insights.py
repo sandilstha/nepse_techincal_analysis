@@ -732,6 +732,9 @@ def _contributors_block(contrib, pending=False):
         "negative": contrib.get("negative", []),
         "sectors": contrib.get("sectors", {"positive": [], "negative": []}),
         "pending": False,
+        # "own" = our listed-shares calculation (check = our sum vs NEPSE's move).
+        "source": contrib.get("source") or "hathlytics",
+        "check": contrib.get("check"),
     }
 
 

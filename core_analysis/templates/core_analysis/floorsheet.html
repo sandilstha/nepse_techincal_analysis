@@ -677,7 +677,7 @@
   // Bulk Kitta tab: build the panel the first time the tab is shown (click or ?tab=bulkkitta).
   document.addEventListener("DOMContentLoaded", function () {
     var tab = document.querySelector('.dsx-tab[data-tab="bulkkitta"]'), done = false;
-    function boot() { if (done || !window.BulkKitta) return; done = true; BulkKitta.panel(document.getElementById("bk-panel")).load(); }
+    function boot() { if (done || !window.BulkKitta) return; done = true; BulkKitta.bar(document.getElementById("bk-panel"), { fixed: true }); }
     tab.addEventListener("click", boot);
     // A deep link activates the tab without a click: watch its class too.
     new MutationObserver(function () { if (tab.classList.contains("active")) boot(); })
