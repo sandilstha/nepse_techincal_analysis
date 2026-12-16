@@ -1,6 +1,6 @@
 # Registers the daily post-close sync tasks, the checklist snapshot, the daily hydro
 # research sync and the weekly reference sync
-# with Windows Task Scheduler.
+# with Windows Task Scheduler, plus the NEPSE-API server and the live floorsheet capture.
 # Run once, from an ordinary (non-admin) PowerShell:
 #     powershell -ExecutionPolicy Bypass -File scripts\register_sync_tasks.ps1
 # Re-running is safe: existing tasks of the same name are replaced.
@@ -99,5 +99,20 @@ Register-ScheduledTask -TaskName 'NEPSE Live Floorsheet' -TaskPath $path -Action
     -Trigger $trigger -Settings $set -Force `
     -Description 'Live floorsheet capture every minute in market hours. Log: logs\live_floorsheet.log' | Out-Null
 Write-Host "registered Mon-Fri 10:45-15:05 every 1 min  NEPSE Live Floorsheet"
+
+# NEPSE-API (NEPSE-API\run_server.bat): rate-limited NEPSE client + live floorsheet
+# collector on 127.0.0.1:7000, used by the live floorsheet task, Bulk Kitta and the
+# index contributors. Starts 10:40 Mon-Fri, or as soon as the user logs in if the PC was
+# off (StartWhenAvailable); stops after 8 hours. Kept in the ROOT task folder under its
+# original name so re-running replaces it instead of starting a second server on port 7000.
+$apiDir  = Join-Path $root 'NEPSE-API'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$(Join-Path $apiDir 'run_server.bat')`"" -WorkingDirectory $apiDir
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At '10:40'
+$set     = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 8) `
+               -MultipleInstances IgnoreNew -StartWhenAvailable -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE API Server' -TaskPath '\' -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'NEPSE-API server + rate-limited live floorsheet collector on 127.0.0.1:7000 (stops after 8 h).' | Out-Null
+Write-Host "registered Mon-Fri 10:40 (8 h)                NEPSE API Server"
 
 Get-ScheduledTask -TaskPath $path | Select-Object TaskName, State

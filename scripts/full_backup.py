@@ -41,6 +41,17 @@ Restore on the other PC
        python manage.py collectstatic --noinput
        python manage.py runserver 0.0.0.0:8501
   5. If that PC's MySQL password differs, edit DB_PASSWORD in project\\.env
+  6. NEPSE-API (live floorsheet, live prices for Bulk Kitta and Index Contributors):
+       double-click project\\NEPSE-API\\run_server.bat  (creates its own .venv the first time,
+       then serves http://127.0.0.1:7000). Its live data is in NEPSE-API\\data\\.
+  7. Scheduled tasks: in the project folder, from PowerShell as the user who will be logged in:
+       powershell -ExecutionPolicy Bypass -File scripts\\register_sync_tasks.ps1
+     (post-close syncs, live floorsheet 10:45-15:05, NEPSE-API server 10:40, weekly
+     reference sync, ...). Tasks run only while that user is logged in.
+  8. Public site (optional): install Docker Desktop, then in the project folder
+       docker compose -f docker-compose.nepwatch.yml up -d --build
+     and install the Cloudflare tunnel service (cloudflared) with a NEW tunnel token.
+  9. Hugging Face uploads: run  hf auth login  once with your token.
 
 Keep this file private: project\\.env contains passwords.
 """
