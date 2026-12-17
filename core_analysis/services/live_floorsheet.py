@@ -117,6 +117,16 @@ def parse_row(row: dict, today=None) -> dict | None:
     }
 
 
+# Polling runs past the close: NEPSE publishes the broker numbers after 15:00 and the
+# NEPSE-API collector fills them in (~15:05); polls until POLL_UNTIL copy them here.
+POLL_UNTIL = time(15, 40)
+
+
+def poll_window(now=None) -> bool:
+    now = (now or timezone.now()).astimezone(NPT)
+    return now.weekday() < 5 and OPEN <= now.time() <= POLL_UNTIL
+
+
 def market_open(now=None) -> bool:
     now = (now or timezone.now()).astimezone(NPT)
     return now.weekday() < 5 and OPEN <= now.time() <= time(15, 5)        # NEPSE trades Mon-Fri
@@ -204,6 +214,23 @@ def _store_rows(rows):
     return len(new)
 
 
+def _fill_brokers(rows, missing):
+    """Put buyer/seller onto stored trades that have none yet. ``missing`` = {contract_id: pk}."""
+    from core_analysis.models import LiveFloorsheetTrade
+
+    upd = []
+    for row in rows:
+        p = parse_row(row)
+        if not p or (p["buyer"] is None and p["seller"] is None):
+            continue
+        pk = missing.pop(p["contract_id"], None)
+        if pk is not None:
+            upd.append(LiveFloorsheetTrade(pk=pk, buyer=p["buyer"], seller=p["seller"], raw=p["raw"]))
+    if upd:
+        LiveFloorsheetTrade.objects.bulk_update(upd, ["buyer", "seller", "raw"], batch_size=1000)
+    return len(upd)
+
+
 def poll_api(session=None, log=print) -> dict:
     """Copy new trades (with brokers) from our NEPSE-API collector.
 
@@ -222,7 +249,7 @@ def poll_api(session=None, log=print) -> dict:
         log("live floorsheet (NEPSE-API): nothing captured yet")
         return {"source": "nepse-api", "new": 0, "fetched": 0, "stored_today": 0}
 
-    def walk(after):
+    def walk(after, missing=None):
         fetched = added = 0
         while True:
             params = {"business_date": day, "limit": API_CHUNK}
@@ -233,7 +260,7 @@ def poll_api(session=None, log=print) -> dict:
             data = r.json()
             rows = data.get("rows") or []
             fetched += len(rows)
-            added += _store_rows(rows)
+            added += _fill_brokers(rows, missing) if missing is not None else _store_rows(rows)
             if len(rows) < API_CHUNK:
                 return fetched, added
             after = data.get("next_after_contract")
@@ -248,9 +275,18 @@ def poll_api(session=None, log=print) -> dict:
     if qs.count() < remote:
         f2, a2 = walk(None)
         fetched, added = fetched + f2, added + a2
+    # After the close the collector fills in the broker numbers NEPSE hid during trading;
+    # copy them onto our rows (one local re-read of the day, no NEPSE cost).
+    filled = 0
+    if status.get("brokers_done"):
+        missing = dict(qs.filter(buyer__isnull=True, seller__isnull=True).values_list("contract_id", "pk"))
+        if missing:
+            f3, filled = walk(None, missing)
+            fetched += f3
     res = {"source": "nepse-api", "business_date": day, "fetched": fetched, "new": added,
-           "stored_today": qs.count(), "collector_state": status.get("state")}
-    log(f"live floorsheet (NEPSE-API): {added} new trades ({fetched} read); {res['stored_today']} stored for {day}"
+           "brokers_filled": filled, "stored_today": qs.count(), "collector_state": status.get("state")}
+    log(f"live floorsheet (NEPSE-API): {added} new trades, {filled} given broker numbers ({fetched} read);"
+        f" {res['stored_today']} stored for {day}"
         f" · collector: {status.get('state')}")
     return res
 

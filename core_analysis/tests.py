@@ -4594,3 +4594,163 @@ class BulkKittaSessionDayTests(TestCase):
         out = bo.bulk_kitta(day=date(2026, 12, 16))
         self.assertTrue(out["ok"])
         self.assertEqual((out["contracts"], out["companies"], out["recent"]), (0, [], []))
+
+
+class MarketRadarScanTests(TestCase):
+    """Market Radar replays trades against each stock's own baseline (pure function: scan)."""
+
+    def _base(self, **kw):
+        b = {"sessions": 20, "avg_vol": 10_000, "avg_move": 1.0, "hi20": 110.0, "lo20": 95.0,
+             "hi52": 130.0, "lo52": 80.0, "prev": 100.0}
+        b.update(kw)
+        return {"AAA": b}
+
+    def _scan(self, trades, **kw):
+        from core_analysis.services import market_radar as mr
+        curve = [1.0] * (mr.SESSION_END - mr.SESSION_START + 1)      # flat: expected = avg_vol all day
+        return mr.scan(trades, self._base(**kw), curve)
+
+    def test_volume_jump_fires_only_highest_level_once(self):
+        alerts, stocks = self._scan([("AAA", 60_000, 100.0, "11:00:00"), ("AAA", 100, 100.0, "11:01:00")])
+        vol = [a for a in alerts if a["type"] == "volume"]
+        self.assertEqual([a["text"][:3] for a in vol], ["5x "])
+        self.assertEqual(stocks["AAA"]["vol_x"], 6.0)
+
+    def test_illiquid_stock_gets_no_volume_alert(self):
+        alerts, _ = self._scan([("AAA", 15_000, 100.0, "11:00:00")], avg_vol=100)   # Rs 15 lakh < 20 lakh
+        self.assertFalse([a for a in alerts if a["type"] == "volume"])
+
+    def test_20_day_breakout_needs_volume_52_week_does_not(self):
+        alerts, _ = self._scan([("AAA", 10, 111.0, "11:00:00")], prev=106.0)        # tiny trade above hi20
+        self.assertFalse([a for a in alerts if a["type"] == "breakout"])
+        alerts, _ = self._scan([("AAA", 30_000, 111.0, "11:00:00")], prev=106.0)
+        self.assertEqual([a["text"][:10] for a in alerts if a["type"] == "breakout"], ["Above its "])
+        alerts, _ = self._scan([("AAA", 10, 105.0, "11:00:00")], hi52=104.0, hi20=104.0, prev=100.0)
+        self.assertEqual([a["text"][:13] for a in alerts if a["type"] == "level52"], ["New 52-week h"])
+        alerts, _ = self._scan([("AAA", 10, 104.2, "11:00:00")], hi52=104.0, hi20=104.0, prev=100.0)
+        self.assertFalse([a for a in alerts if a["type"] == "level52"])             # only 0.2% past: noise
+
+    def test_move_and_circuit(self):
+        alerts, _ = self._scan([("AAA", 30_000, 104.0, "11:00:00"), ("AAA", 30_000, 109.9, "12:00:00")])
+        kinds = [a["type"] for a in alerts]
+        self.assertEqual(kinds.count("move"), 1)                                     # once per direction
+        self.assertIn("circuit", kinds)
+
+    def test_unadjusted_previous_close_is_skipped(self):
+        # Bonus book-close: trades at 70 against a stale previous close of 100 (beyond the 10% circuit).
+        alerts, stocks = self._scan([("AAA", 30_000, 70.0, "11:00:00")], lo52=75.0, lo20=90.0)
+        self.assertFalse([a for a in alerts if a["type"] in ("move", "circuit", "breakout", "level52")])
+        self.assertIsNone(stocks["AAA"]["change"])
+        self.assertTrue(stocks["AAA"]["adjusted"])
+
+    def test_five_minute_burst(self):
+        trades = [("AAA", 15_000, 100.0, "11:00:00"), ("AAA", 4_000, 100.0, "12:00:00"),
+                  ("AAA", 4_000, 101.0, "12:02:00"), ("AAA", 4_000, 102.5, "12:04:00")]
+        from core_analysis.services import market_radar as mr
+        n = mr.SESSION_END - mr.SESSION_START + 1
+        curve = [min(1.0, (m + 1) / n) for m in range(n)]
+        alerts, _ = mr.scan(trades, self._base(), curve)
+        burst = [a for a in alerts if a["type"] == "burst"]
+        self.assertEqual(len(burst), 1)
+        self.assertEqual(burst[0]["time"], "12:04:00")
+
+    def test_api_empty_day(self):
+        resp = self.client.get("/floorsheet/api/radar/?date=2026-12-16")
+        d = resp.json()
+        self.assertTrue(d["ok"])
+        self.assertEqual((d["contracts"], d["alerts"], d["hot"]), (0, [], []))
+        self.assertEqual(self.client.get("/floorsheet/api/radar/?date=bad").status_code, 400)
+
+
+class MarketRadarAdjustedPrevTests(TestCase):
+    def test_official_previous_close_fixes_change_and_blocks_levels(self):
+        from core_analysis.services import market_radar as mr
+        base = {"AAA": {"sessions": 20, "avg_vol": 10_000, "avg_move": 1.0, "hi20": 560.0, "lo20": 540.0,
+                        "hi52": 600.0, "lo52": 530.0, "prev": 566.0}}
+        curve = [1.0] * (mr.SESSION_END - mr.SESSION_START + 1)
+        # Book close: NEPSE adjusted 566 -> 515.45; trading at 515.5 is flat, not -8.9%.
+        alerts, stocks = mr.scan([("AAA", 30_000, 515.5, "11:00:00")], base, curve, prev_override={"AAA": 515.45})
+        self.assertAlmostEqual(stocks["AAA"]["change"], 0.01, places=2)
+        self.assertTrue(stocks["AAA"]["adjusted"])
+        self.assertFalse([a for a in alerts if a["type"] in ("move", "breakout", "level52")])
+
+
+class LiveBrokerDayTests(TestCase):
+    """Today's broker numbers (filled in after the close) feed the broker tabs before the official sync."""
+
+    def _trades(self, day, n, brokers=True):
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.bulk_create([LiveFloorsheetTrade(
+            contract_id=f"{day:%Y%m%d}{i:08d}", business_date=day,
+            trade_time=datetime(day.year, day.month, day.day, 8, 0, tzinfo=timezone.utc),
+            symbol="AAA" if i % 2 else "BBB", quantity=10, rate=Decimal("100"), amount=Decimal("1000"),
+            buyer=(41 if i % 3 else 58) if brokers else None, seller=(58 if brokers else None), raw={})
+            for i in range(n)])
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_day_counts_only_once_brokers_are_in(self):
+        from core_analysis.services import broker_analytics as ba
+        d = date(2026, 12, 16)
+        self._trades(d, 1200, brokers=False)
+        self.assertIsNone(ba.live_broker_day())
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.filter(business_date=d).update(buyer=41, seller=58)
+        from django.core.cache import cache
+        cache.clear()
+        self.assertEqual(ba.live_broker_day(), "2026-12-16")
+        self.assertEqual(ba.get_latest_trading_date(), "2026-12-16")
+
+    def test_live_day_aggregate(self):
+        from core_analysis.services import broker_analytics as ba
+        self._trades(date(2026, 12, 16), 1200)
+        buy, sell, _sector = ba._aggregate_day("2026-12-16")
+        self.assertEqual(sum(q for b in buy.values() for q, _a in b.values()), 12_000)
+        self.assertEqual(sell["AAA"][58][0], 6_000)
+
+    def test_fill_brokers_from_collector_rows(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        self._trades(date(2026, 12, 16), 3, brokers=False)
+        missing = dict(LiveFloorsheetTrade.objects.values_list("contract_id", "pk"))
+        rows = [{"contract_id": int(c), "business_date": "2026-12-16", "symbol": "AAA", "quantity": 10,
+                 "rate": 100, "amount": 1000, "buyer": 44, "seller": 33} for c in list(missing)[:2]]
+        self.assertEqual(lf._fill_brokers(rows, missing), 2)
+        self.assertEqual(LiveFloorsheetTrade.objects.filter(buyer=44, seller=33).count(), 2)
+        self.assertEqual(len(missing), 1)
+
+    def test_poll_window_runs_past_the_close(self):
+        from core_analysis.services import live_floorsheet as lf
+        wed = datetime(2026, 12, 16, 15, 20, tzinfo=lf.NPT)
+        self.assertTrue(lf.poll_window(wed))
+        self.assertFalse(lf.market_open(wed))
+        self.assertFalse(lf.poll_window(datetime(2026, 12, 16, 15, 45, tzinfo=lf.NPT)))
+
+
+class MutualFundPublicStatementTests(TestCase):
+    """The public feed's statementnav lands in MutualFundStatementItem."""
+
+    def test_statements_stored_by_month_end(self):
+        from core_analysis.models import MutualFundStatementItem as S
+        from core_analysis.services import mutual_fund_public_api as api
+        fmt = [{"MySqlColumnName": c, "WorkSheetColumnName": n} for c, n in [
+            ("Investments", "INVESTMENTS"), ("FundSupervisorFee1", "Fund Supervisor Fee"),
+            ("NavPerUnit", "NAV per Unit"), ("IncomeStatement", "INCOME STATEMENT"),
+            ("FundSupervisorFee2", "Fund Supervisor Fee"), ("NetIncome", "Net Income")]]
+        detail = {
+            "holdings_monthly": {"months": [
+                {"month_label": "Kartik 2083", "period_ad": "2026-11-16"}]},
+            "statementnav": {"data": {"format": fmt, "statementnav": [
+                {"Date": "2026-11-16", "Investments": 100.5, "FundSupervisorFee1": 1,
+                 "NavPerUnit": 10.03, "FundSupervisorFee2": 2, "NetIncome": -5},
+                {"Date": "2026-11-20", "Investments": 999}]}},   # no month end: skipped
+        }
+        self.assertEqual(api._store_statements("XMF", detail), ["Kartik 2083"])
+        got = {(r.fs_type, r.item_name): float(r.amount)
+               for r in S.objects.filter(symbol="XMF", period="Kartik 2083")}
+        self.assertEqual(got, {
+            ("BS", "INVESTMENTS"): 100.5, ("BS", "Fund Supervisor Fee"): 1.0,
+            ("BS", "NAV per Unit"): 10.03, ("IS", "Fund Supervisor Fee"): 2.0,
+            ("IS", "Net Income"): -5.0})

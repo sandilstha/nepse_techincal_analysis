@@ -394,14 +394,19 @@ The `encryptedId` from `/financials` (or `/agm`) is what you pass to
 
 #### Live floorsheet collector
 
-Started with the server (`LIVE_FLOORSHEET=0` turns it off). From 10:45 (pre-open) to 15:10 Nepal time
+Started with the server (`LIVE_FLOORSHEET=0` turns it off). From 10:45 (pre-open) to 15:40 Nepal time (after ~15:05 only the broker pass)
 it follows NEPSE's floorsheet and stores every trade in `data/live_floorsheet.sqlite`:
 
 - **One poll a minute** (randomised ±25 %). A poll reads only page 0, newest first, plus the
   next page only if page 0 was all new trades — normally **one request a minute**.
 - Started mid-day, it **backfills** the earlier trades a few pages per poll, not all at once.
 - It checks the market status every 10 minutes and polls only on days the market opened;
-  after the close it does a final pass for the last trades, then stops until the next day.
+  after the close it does a final pass for the last trades.
+- **Broker numbers after the close.** NEPSE hides buyer/seller brokers while the market is open
+  and publishes them at the close. The collector then re-reads the day's sheet once (about 70
+  pages, 10 per cycle, same rate limiter) and fills them into the stored trades, so the day is
+  complete with brokers at about 15:05 (`brokers_done` / `trades_without_brokers` in
+  `/LiveFloorSheetStatus`). It then stops until the next day; nothing is sent after 15:40.
 - After an error the next poll waits 2×, 4×, 8× longer (up to 10 minutes).
 - Restart-safe: it resumes from the newest stored contract.
 

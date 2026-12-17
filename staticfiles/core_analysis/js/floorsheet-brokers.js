@@ -2528,7 +2528,10 @@
           var win = d.start === d.end ? d.end : d.start + " → " + d.end;
           sum.textContent = win + " · " + d.sessions + " session" + (d.sessions === 1 ? "" : "s") +
             " · " + d.scanned + " stocks checked (" + (sk.instrument || 0) + " non-equity, " +
-            (sk.turnover || 0) + " below the turnover floor, " + (sk.block || 0) + " matched blocks left out)";
+            (sk.turnover || 0) + " below the turnover floor, " + (sk.block || 0) + " matched blocks left out)" +
+            (d.source === "live" ? " · today from NEPSE's live floorsheet (official copy replaces it at the 15:15 sync)" : "");
+          var nb = el("cf-notice");
+          if (nb) { nb.hidden = !d.notice; nb.textContent = d.notice || ""; }
           var warnN = (d.sell || []).filter(function (r) { return r.warning; }).length;
           el("cf-buy-n").textContent = "· " + (d.buy || []).length + " · backtest: no edge, information only";
           el("cf-sell-n").textContent = "· " + (d.sell || []).length +

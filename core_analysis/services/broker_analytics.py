@@ -77,8 +77,55 @@ _MISSING = object()
 # ─────────────────────────────────────────────────────────────────────────────
 # Local DB read + per-day aggregate
 # ─────────────────────────────────────────────────────────────────────────────
+# Today's broker numbers before the official floorsheet: NEPSE hides brokers while the
+# market is open and publishes them at the close; the live collector then fills them in
+# (live_floorsheet_trades, ~15:05). A live day counts as a floorsheet day once (nearly)
+# every trade has its brokers, until the official end-of-day sync (15:15) brings the
+# same day in — the official rows then win, because day aggregates re-read every
+# DAY_TTL_LATEST seconds and _aggregate_day prefers the official table.
+LIVE_MIN_TRADES = 1000
+LIVE_MAX_MISSING = 0.005           # at most 0.5% of trades still without brokers
+
+
+def live_broker_day():
+    """'YYYY-MM-DD' of the newest live-captured day whose trades carry broker numbers, else None."""
+    cached = cache.get("fs_live_broker_day")
+    if cached is not None:
+        return cached or None
+    day = None
+    try:
+        from django.db.models import Count, Max, Q
+
+        from core_analysis.models import LiveFloorsheetTrade
+
+        newest = LiveFloorsheetTrade.objects.aggregate(m=Max("business_date"))["m"]
+        if newest:
+            c = LiveFloorsheetTrade.objects.filter(business_date=newest).aggregate(
+                n=Count("id"), open=Count("id", filter=Q(buyer__isnull=True, seller__isnull=True)))
+            if c["n"] >= LIVE_MIN_TRADES and c["open"] <= LIVE_MAX_MISSING * c["n"]:
+                day = newest.isoformat()
+    except Exception:  # pragma: no cover - DB optional for this overlay
+        day = None
+    cache.set("fs_live_broker_day", day or "", LATEST_DATE_TTL)
+    return day
+
+
+def day_source(date_str):
+    """'official' (end-of-day floorsheet), 'live' (live capture with brokers) or None."""
+    from core_analysis.models import NepseFloorsheet
+
+    try:
+        if NepseFloorsheet.objects.filter(business_date=date_str).exists():
+            return "official"
+    except Exception:  # pragma: no cover
+        pass
+    return "live" if date_str == live_broker_day() else None
+
+
 def get_latest_trading_date():
-    """Most recent date that has floorsheet rows ('YYYY-MM-DD'), or None."""
+    """Most recent date that has floorsheet rows ('YYYY-MM-DD'), or None.
+
+    Includes today from the close once the live capture has every trade's brokers."""
     cached = cache.get("fs_latest_date")
     if cached is not None:
         return None if cached == FAIL_SENTINEL else cached
@@ -91,7 +138,13 @@ def get_latest_trading_date():
             .first()
         )
         latest = latest.isoformat() if latest else None
+        failed = False
     except Exception:  # pragma: no cover - DB optional for this overlay
+        latest, failed = None, True
+    live = live_broker_day()
+    if live and (not latest or live > latest):
+        latest = live
+    if failed and not latest:
         cache.set("fs_latest_date", FAIL_SENTINEL, FAIL_TTL)
         return None
     if latest:
@@ -108,7 +161,7 @@ def _day_has_rows(date_str):
     try:
         from core_analysis.models import NepseFloorsheet
 
-        has = NepseFloorsheet.objects.filter(business_date=date_str).exists()
+        has = NepseFloorsheet.objects.filter(business_date=date_str).exists() or date_str == live_broker_day()
     except Exception:  # pragma: no cover
         return False
     cache.set(key, has, DAY_TTL_PAST if not _is_latest(date_str) else DAY_TTL_LATEST)
@@ -141,6 +194,8 @@ def _aggregate_day(date_str):
 
     from core_analysis.models import NepseFloorsheet
 
+    if day_source(date_str) == "live":
+        return _aggregate_live_day(date_str)
     base = NepseFloorsheet.objects.filter(business_date=date_str, quantity__gt=0)
     buy, sell, sector = {}, {}, {}
 
@@ -175,6 +230,25 @@ def _aggregate_day(date_str):
         if r["stock_symbol"]:
             sector.setdefault(r["stock_symbol"], r["sector"])
 
+    return buy, sell, sector
+
+
+def _aggregate_live_day(date_str):
+    """Same (buy, sell, sector) shape from today's live capture (after the close, with brokers)."""
+    from django.db.models import Sum
+
+    from core_analysis.models import CompanyProfile, LiveFloorsheetTrade
+
+    base = LiveFloorsheetTrade.objects.filter(business_date=date_str, quantity__gt=0)
+    buy, sell = {}, {}
+    for side, out in (("buyer", buy), ("seller", sell)):
+        for r in (base.filter(**{f"{side}__isnull": False})
+                  .values("symbol", side).annotate(q=Sum("quantity"), a=Sum("amount"))):
+            if r["symbol"]:
+                out.setdefault(r["symbol"], {})[r[side]] = [float(r["q"] or 0), max(0.0, float(r["a"] or 0))]
+    traded = set(buy) | set(sell)
+    sector = {sym: sec for sym, sec in CompanyProfile.objects.filter(symbol__in=traded)
+              .values_list("symbol", "sector_name") if sec}
     return buy, sell, sector
 
 

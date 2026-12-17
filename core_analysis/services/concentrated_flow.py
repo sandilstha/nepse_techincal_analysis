@@ -241,6 +241,51 @@ def _single_session_changes(symbols, date_str):
         return {}
 
 
+def _live_session_changes(symbols, date_str):
+    """% change of the last live trade vs the previous close (today, before NEPSE's prices sync)."""
+    try:
+        from core_analysis.models import LiveFloorsheetTrade, NepseDailyStockPrice
+
+        prev = {}
+        for s, c in (NepseDailyStockPrice.objects.filter(business_date__lt=date_str, symbol__in=list(symbols),
+                                                         business_date__gte=_days_before(date_str, 20))
+                     .order_by("business_date").values_list("symbol", "close_price")):
+            if c:
+                prev[s] = float(c)
+        out = {}
+        for s in symbols:
+            last = (LiveFloorsheetTrade.objects.filter(business_date=date_str, symbol=s)
+                    .order_by("-trade_time", "-contract_id").values_list("rate", flat=True).first())
+            if last and prev.get(s):
+                out[s] = round(100.0 * (float(last) / prev[s] - 1), 2)
+        return out
+    except Exception:  # pragma: no cover - price overlay is best-effort
+        logger.exception("live price change failed")
+        return {}
+
+
+def _days_before(date_str, n):
+    from datetime import date, timedelta
+
+    return date.fromisoformat(date_str) - timedelta(days=n)
+
+
+def _today_notice(end):
+    """While today's session runs (or before its brokers are in), say which day is shown and why."""
+    from django.utils import timezone as djtz
+
+    from core_analysis.services import bulk_orders as bo
+
+    today = djtz.localdate()
+    try:
+        if not end or end >= today.isoformat() or bo.session_day() != today:
+            return None
+    except Exception:  # pragma: no cover - the notice is best-effort
+        return None
+    return (f"Showing {end}, the last session with broker numbers. NEPSE publishes today's broker numbers "
+            f"after the 3 pm close; Broker Grip switches to today automatically at about 15:05.")
+
+
 def _previous_session(date_str):
     """The last trading date before ``date_str`` (None if unknown)."""
     try:
@@ -354,6 +399,8 @@ def concentrated_flow(range_key="today", sector="All", start=None, end=None):
         changes = ba._window_close_changes(shown, ([prev] if prev else []) + dates)
     else:
         changes = _single_session_changes(shown, dates[0]) if dates else {}
+        if dates and not changes and ba.day_source(dates[0]) == "live":
+            changes = _live_session_changes(shown, dates[0])
 
     for key, sign in (("buy", 1), ("sell", -1)):
         for r in flagged[key]:
@@ -385,6 +432,8 @@ def concentrated_flow(range_key="today", sector="All", start=None, end=None):
         "buy": flagged["buy"],
         "sell": flagged["sell"],
         "transfers": transfers,
+        "source": ba.day_source(dates[-1]) if dates else None,
+        "notice": _today_notice(dates[-1] if dates else None),
     }
     cache.set(ck, payload, ba.RANGE_TTL)
     return payload

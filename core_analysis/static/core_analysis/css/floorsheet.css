@@ -1610,3 +1610,8 @@ a.hd-csv { display: inline-flex; align-items: center; text-decoration: none; }
 .cf-tag.warn { background: #fee2e2; color: #991b1b; }
 .cf-warn-row td { background: rgba(239, 68, 68, .07); }
 .cf-head.two { color: #b45309; }
+
+/* Broker Grip: which day is shown while today's broker numbers are not out yet. */
+.cf-notice { margin: 6px 0 8px; padding: 8px 12px; border-radius: 8px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, #d97706 45%, transparent);
+  background: color-mix(in srgb, #d97706 12%, transparent); color: var(--ink-1, inherit); }

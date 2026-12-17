@@ -65,3 +65,21 @@ def bulk_kitta_api(request):
                                           quantity__gt=0).values_list("symbol", flat=True))
     return JsonResponse(bo.bulk_kitta(day=day, min_kitta=min_kitta, held=held,
                                       shares_only=request.GET.get("shares") == "1"))
+
+
+@require_GET
+def market_radar_api(request):
+    """Unusual-trading alerts of a day (Market Radar): /floorsheet/api/radar/?date="""
+    from core_analysis.services import market_radar as mr
+
+    try:
+        day = date.fromisoformat(request.GET["date"]) if request.GET.get("date") else None
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "bad date"}, status=400)
+    held = ()
+    if request.user.is_authenticated:
+        from core_analysis.models import Holding
+
+        held = set(Holding.objects.filter(portfolio__user=request.user, portfolio__is_archived=False,
+                                          quantity__gt=0).values_list("symbol", flat=True))
+    return JsonResponse(mr.radar(day=day, held=held))

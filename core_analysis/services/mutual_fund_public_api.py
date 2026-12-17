@@ -253,6 +253,67 @@ def _store_fund_months(symbol, fund_name, detail):
     return written
 
 
+# statementnav section headings that carry no figure of their own.
+_STATEMENT_SKIP = {"StatementOfNav", "IncomeStatement"}
+
+
+def _store_statements(symbol, detail):
+    """Each month's published Balance Sheet + Income Statement lines.
+
+    ``statementnav.data.format`` lists the lines in filing order; everything
+    after its "INCOME STATEMENT" heading is IS, everything before is BS. The two
+    fee lines appear in both statements under different columns (…Fee1 = BS
+    accrual, …Fee2 = IS expense), which is why the column name, not the label,
+    is the key. Figures are stored as filed (Rs '000), same as the old feed.
+
+    The month comes from the feed's own calendar: a statement dated exactly on a
+    month's end date belongs to that month. A date that matches no month end is
+    skipped rather than guessed. Returns the periods written.
+    """
+    from core_analysis.models import MutualFundStatementItem
+
+    data = ((detail or {}).get("statementnav") or {}).get("data") or {}
+    layout = data.get("format") or []
+    rows = data.get("statementnav") or []
+    if not layout or not rows:
+        return []
+
+    month_of = {}
+    for m in ((detail.get("holdings_monthly") or {}).get("months") or []):
+        end = _parse_date(m.get("period_ad"))
+        period = canonical_period(m.get("month_label") or "")
+        if end and period:
+            month_of[end] = period
+
+    lines, fs = [], "BS"
+    for item in layout:
+        col = item.get("MySqlColumnName")
+        if col == "IncomeStatement":
+            fs = "IS"
+        if not col or col in _STATEMENT_SKIP:
+            continue
+        lines.append((fs, col, (item.get("WorkSheetColumnName") or col).strip()))
+
+    written = []
+    for row in rows:
+        nav_date = _parse_date(row.get("Date"))
+        period = month_of.get(nav_date)
+        if not period:
+            continue
+        items = [
+            MutualFundStatementItem(
+                symbol=symbol, period=period, fs_type=fs, item_name=name[:120],
+                amount=_num(row.get(col)), nav_date=nav_date, position=i)
+            for i, (fs, col, name) in enumerate(lines)
+        ]
+        with transaction.atomic():
+            MutualFundStatementItem.objects.filter(
+                symbol=symbol, period=period).delete()
+            MutualFundStatementItem.objects.bulk_create(items, ignore_conflicts=True)
+        written.append(period)
+    return written
+
+
 def sync(only_symbols=None):
     """Pull the public feed into the local MF tables.
 
@@ -264,7 +325,7 @@ def sync(only_symbols=None):
     if not funds:
         raise FeedError("Fund list was empty.")
 
-    stats = {"funds": 0, "fund_months": 0, "periods": set(),
+    stats = {"funds": 0, "fund_months": 0, "statement_months": 0, "periods": set(),
              "holdings": 0, "errors": []}
     for fund in funds:
         symbol = (fund.get("symbol") or "").strip().upper()
@@ -278,6 +339,7 @@ def sync(only_symbols=None):
             continue
         _store_profile(fund, detail)
         written = _store_fund_months(symbol, fund.get("full_name"), detail)
+        stats["statement_months"] += len(_store_statements(symbol, detail))
         stats["funds"] += 1
         stats["fund_months"] += len(written)
         stats["periods"].update(written)

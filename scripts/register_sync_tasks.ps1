@@ -86,18 +86,19 @@ Register-ScheduledTask -TaskName 'NEPSE Hydro Research Sync' -TaskPath $path -Ac
     -Description 'Hydropower analyst Google Sheet + NEA daily energy panel. Log: logs\hydro_research_sync.log' | Out-Null
 Write-Host "registered daily 09:00  NEPSE Hydro Research Sync"
 
-# Live floorsheet: every minute 10:45 (pre-open)-15:05, Monday-Friday (NEPSE session hours). Each run is
-# one quick poll of the office feed; outside hours the command exits at once.
+# Live floorsheet: every minute 10:45 (pre-open)-15:40, Monday-Friday. Each run is one quick poll of
+# NEPSE-API; after the 15:00 close it copies the broker numbers NEPSE publishes then (Broker Grip etc.
+# show today from ~15:05). Outside that window the command exits at once.
 $live    = Join-Path $root 'scripts\live_floorsheet_sync.bat'
 $action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$live`"" -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At '10:45'
 $trigger.Repetition = (New-ScheduledTaskTrigger -Once -At '10:45' `
-    -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Hours 4 -Minutes 21)).Repetition
+    -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Hours 4 -Minutes 56)).Repetition
 $set     = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 3) `
                -MultipleInstances IgnoreNew -DontStopOnIdleEnd
 Register-ScheduledTask -TaskName 'NEPSE Live Floorsheet' -TaskPath $path -Action $action `
     -Trigger $trigger -Settings $set -Force `
     -Description 'Live floorsheet capture every minute in market hours. Log: logs\live_floorsheet.log' | Out-Null
-Write-Host "registered Mon-Fri 10:45-15:05 every 1 min  NEPSE Live Floorsheet"
+Write-Host "registered Mon-Fri 10:45-15:40 every 1 min  NEPSE Live Floorsheet"
 
 Get-ScheduledTask -TaskPath $path | Select-Object TaskName, State

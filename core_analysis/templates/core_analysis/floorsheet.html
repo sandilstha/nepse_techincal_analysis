@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="{% static 'core_analysis/css/insights.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/floorsheet.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/bulk-kitta.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/market-radar.css' %}?v={{ asset_version }}">
   {# Shared mobile layer, loaded LAST so its @media overrides win. #}
   {# Every rule inside is gated behind a max-width query: desktop untouched. #}
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version|default:1 }}">
@@ -57,6 +58,7 @@
     <button class="dsx-tab" data-tab="netholding">Net Position Analytics</button>
     <button class="dsx-tab" data-tab="concflow">Broker Grip</button>
     <button class="dsx-tab" data-tab="bulkkitta">Bulk Kitta</button>
+    <button class="dsx-tab" data-tab="mradar">Market Radar</button>
     <button class="dsx-tab" data-tab="depth">Market Depth</button>
   </nav>
 
@@ -544,6 +546,7 @@
       <a class="dsx-ad-sop" href="{% url 'floorsheet_sop' %}#concflow" target="_blank" rel="noopener"
          title="How Broker Grip is calculated">Methodology</a>
     </div>
+    <div class="cf-notice" id="cf-notice" role="status" hidden></div>
     <div class="cf-evidence" id="cf-evidence"></div>
     <div class="dsx-blurb cf-summary" id="cf-summary">Stocks where the top 2 brokers took most of the net buying or net selling.</div>
     <div class="cf-grid">
@@ -579,6 +582,11 @@
   {% endcomment %}
   <section class="dsx-panel" id="panel-bulkkitta">
     <div id="bk-panel"></div>
+  </section>
+
+  {# Market Radar: unusual-trading alerts replayed from the day's trades (services/market_radar.py). #}
+  <section class="dsx-panel" id="panel-mradar">
+    <div id="mr-panel"></div>
   </section>
 
   <section class="dsx-panel" id="panel-depth">
@@ -673,16 +681,29 @@
 </script>
 <script defer src="{% static 'core_analysis/js/floorsheet-depth.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/bulk-kitta.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/market-radar.js' %}?v={{ asset_version }}"></script>
 <script>
-  // Bulk Kitta tab: build the panel the first time the tab is shown (click or ?tab=bulkkitta).
+  // Bulk Kitta / Market Radar tabs: build each panel the first time its tab is shown (click or ?tab=…).
   document.addEventListener("DOMContentLoaded", function () {
-    var tab = document.querySelector('.dsx-tab[data-tab="bulkkitta"]'), done = false;
-    function boot() { if (done || !window.BulkKitta) return; done = true; BulkKitta.bar(document.getElementById("bk-panel"), { fixed: true }); }
-    tab.addEventListener("click", boot);
-    // A deep link activates the tab without a click: watch its class too.
-    new MutationObserver(function () { if (tab.classList.contains("active")) boot(); })
-      .observe(tab, { attributes: true, attributeFilter: ["class"] });
-    if (tab.classList.contains("active")) boot();
+    function lazy(name, start) {
+      var tab = document.querySelector('.dsx-tab[data-tab="' + name + '"]'), done = false;
+      function boot() { if (done || !start()) return; done = true; }
+      tab.addEventListener("click", boot);
+      // A deep link activates the tab without a click: watch its class too.
+      new MutationObserver(function () { if (tab.classList.contains("active")) boot(); })
+        .observe(tab, { attributes: true, attributeFilter: ["class"] });
+      if (tab.classList.contains("active")) boot();
+    }
+    lazy("bulkkitta", function () {
+      if (!window.BulkKitta) return false;
+      BulkKitta.bar(document.getElementById("bk-panel"), { fixed: true });
+      return true;
+    });
+    lazy("mradar", function () {
+      if (!window.MarketRadar) return false;
+      MarketRadar.panel(document.getElementById("mr-panel"));
+      return true;
+    });
   });
 </script>
 <script defer src="{% static 'core_analysis/js/responsive.js' %}?v={{ asset_version|default:1 }}"></script>

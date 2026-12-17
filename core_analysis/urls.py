@@ -38,7 +38,7 @@ from .grading_views import sector_grading_api
 from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
                           hydro_research_edit_api, hydro_series_api)
 from .auction_views import debenture_auction_api
-from .live_floorsheet_views import bulk_kitta_api, live_floorsheet_api
+from .live_floorsheet_views import bulk_kitta_api, live_floorsheet_api, market_radar_api
 from .checklist_views import checklist_sop_view, checklist_track_api, daily_checklist_api
 from .insights_views import (
     market_insights_view,
@@ -198,6 +198,7 @@ urlpatterns = [
     path('floorsheet/api/meta/', broker_meta_api, name='broker_meta_api'),
     path('floorsheet/api/live/', live_floorsheet_api, name='live_floorsheet_api'),
     path('floorsheet/api/bulk-kitta/', bulk_kitta_api, name='bulk_kitta_api'),
+    path('floorsheet/api/radar/', market_radar_api, name='market_radar_api'),
     path('floorsheet/api/favorites/', broker_favorites_api, name='broker_favorites_api'),
     path('floorsheet/api/persistence/', broker_persistence_api, name='broker_persistence_api'),
     path('floorsheet/api/signals/', broker_signals_api, name='broker_signals_api'),

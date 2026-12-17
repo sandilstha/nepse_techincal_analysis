@@ -3,7 +3,8 @@
 Source: our NEPSE-API collector (LIVE_FLOORSHEET_API, default http://127.0.0.1:7000; NEPSE
 hides brokers until the close); falls back to the office live-floorsheet feed if it is unreachable.
 
-    python manage.py sync_live_floorsheet          # one poll (scheduled every minute 10:45-15:05)
+    python manage.py sync_live_floorsheet          # one poll (scheduled every minute 10:45-15:40;
+                                                   # after the close it copies the broker numbers)
     python manage.py sync_live_floorsheet --force  # poll even outside market hours (testing)
 
 Feed URL: LIVE_FLOORSHEET_URL in .env (default http://192.168.1.29:5173/api/live-floorsheet/).
@@ -21,7 +22,7 @@ class Command(BaseCommand):
         parser.add_argument("--force", action="store_true", help="Poll even outside market hours.")
 
     def handle(self, *args, **opts):
-        if not opts["force"] and not lf.market_open():
+        if not opts["force"] and not lf.poll_window():
             self.stdout.write("market closed - nothing to poll")
             return
         try:

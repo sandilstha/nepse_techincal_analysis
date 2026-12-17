@@ -4,7 +4,10 @@ live_floorsheet.py
 Live floorsheet collector: follows NEPSE's floorsheet (/api/nots/nepse-data/floorsheet)
 during market hours and keeps every trade in SQLite. NEPSE hides the buyer/seller broker
 numbers while the market is open (null until the close, checked 2026-12-15), so intraday
-rows carry no brokers.
+rows carry no brokers. After the close NEPSE publishes them: a broker pass then re-reads the
+day's sheet once (about 70 pages, same rate limiter) and fills buyer/seller into the stored
+trades, so the day is complete with brokers by about 15:05 instead of waiting for the
+official end-of-day floorsheet.
 
 How it stays polite
 -------------------
@@ -15,7 +18,7 @@ How it stays polite
   if page 0 was entirely new trades. A normal poll is ONE floorsheet request.
 * When it starts mid-day it backfills the earlier part of the day slowly, a few pages
   per poll, instead of downloading the whole sheet at once.
-* Outside 10:45-15:10 Nepal time it sends nothing. Inside that window it checks the
+* Outside 10:45-15:40 Nepal time it sends nothing (15:10-15:40 only for the broker pass). Inside that window it checks the
   market status every 10 minutes and only polls while the market is (or was today)
   open; after the close it does a final pass to pick up the last trades and stops.
 * After an error the next poll waits 2, 4, 8 ... up to 10 minutes.
@@ -41,13 +44,17 @@ from pathlib import Path
 log = logging.getLogger("live_floorsheet")
 
 NPT = timezone(timedelta(hours=5, minutes=45))      # Nepal has no daylight saving
-WINDOW_OPEN, WINDOW_CLOSE = dtime(10, 45), dtime(15, 10)   # 10:45 = pre-open
+WINDOW_OPEN, WINDOW_CLOSE = dtime(10, 45), dtime(15, 40)   # 10:45 = pre-open; after ~15:05 only the broker pass
+BROKERS_FROM = dtime(15, 0)
+CLOSE_WATCH_FROM = dtime(14, 58)   # from here market status is re-checked every poll        # a restart after this with today's trades stored resumes the post-close work
 PAGE_SIZE = 500
 STATUS_EVERY_S = 600
 
 POLL_SECONDS = float(os.environ.get("LIVE_FS_POLL_SECONDS", 60))
 BACKFILL_PAGES = int(os.environ.get("LIVE_FS_BACKFILL_PAGES", 3))
 MAX_NEW_PAGES = int(os.environ.get("LIVE_FS_MAX_NEW_PAGES", 6))
+BROKER_PAGES = int(os.environ.get("LIVE_FS_BROKER_PAGES", 10))     # pages per cycle in the broker pass
+BROKER_SWEEPS = 2                  # full re-reads before giving up on a few rows NEPSE never filled
 DB_PATH = os.environ.get("LIVE_FS_DB", str(Path(__file__).parent / "data" / "live_floorsheet.sqlite"))
 
 COLUMNS = ("contract_id", "business_date", "trade_time", "symbol", "security_name", "stock_id",
@@ -123,10 +130,14 @@ class LiveFloorsheetCollector:
         self.backfill_done = False
         self.seen_open = False            # market seen open today
         self.final_done = False           # post-close pass finished
+        self.broker_page = 0              # next page of the post-close broker pass
+        self.broker_sweeps = 0
+        self.brokers_done = False
         if day:
             row = self.db.execute("SELECT MAX(contract_id) FROM trades WHERE business_date=?", (day,)).fetchone()
             self.newest = row[0]          # resume after a restart without re-reading
             self.backfill_done = self._meta(f"backfill_done:{day}") == "1"
+            self.brokers_done = self._meta(f"brokers_done:{day}") == "1"
 
     def _meta(self, key, value=None):
         if value is None:
@@ -188,18 +199,30 @@ class LiveFloorsheetCollector:
         if self.day != today and self.seen_open and self.final_done:
             self.seen_open = self.final_done = False        # new calendar day
 
-        if self.market_open is None or time.monotonic() - self.status_checked > STATUS_EVERY_S:
+        # Every 10 min normally; every poll around the close, so the broker pass starts at ~15:01.
+        every = 50 if now.time() >= CLOSE_WATCH_FROM else STATUS_EVERY_S
+        if self.market_open is None or time.monotonic() - self.status_checked > every:
             status = await self.nepse.getMarketStatus()
             self.market_open = str((status or {}).get("isOpen", "")).upper() not in ("CLOSE", "CLOSED", "")
             self.status_checked = time.monotonic()
             if self.market_open:
                 self.seen_open = True
 
+        if not self.market_open and not self.seen_open and now.time() >= BROKERS_FROM \
+                and self.db.execute("SELECT 1 FROM trades WHERE business_date=? LIMIT 1", (today,)).fetchone():
+            # Restarted after the close: today's trades are here, so finish the day.
+            if self.day != today:
+                self._reset_day(today)
+            self.seen_open = True
         if not self.market_open and not self.seen_open:
             self.info["state"] = "waiting for the market to open"
             return min(300.0, STATUS_EVERY_S) * random.uniform(0.8, 1.2)
+        if not self.market_open and self.final_done and not self.brokers_done:
+            delay = await self._broker_pass()
+            self.failures = 0
+            return delay
         if not self.market_open and self.final_done:
-            self.info["state"] = "closed - today's floorsheet complete"
+            self.info["state"] = "closed - today's floorsheet complete with brokers"
             return self._until_window(now.replace(hour=WINDOW_CLOSE.hour, minute=WINDOW_CLOSE.minute) + timedelta(minutes=1))
 
         added = await self._poll()
@@ -283,6 +306,49 @@ class LiveFloorsheetCollector:
         self.info["last_new"] = added
         return added
 
+    # ── after the close: fill in the broker numbers ───────────────────────
+    def _fill_brokers(self, rows):
+        vals = [(_num(r.get("buyerMemberId"), int), _num(r.get("sellerMemberId"), int),
+                 r.get("buyerBrokerName"), r.get("sellerBrokerName"), _num(r.get("contractId"), int))
+                for r in rows if r.get("buyerMemberId") is not None or r.get("sellerMemberId") is not None]
+        if not vals:
+            return 0
+        cur = self.db.executemany(
+            "UPDATE trades SET buyer=?, seller=?, buyer_name=?, seller_name=? "
+            "WHERE contract_id=? AND buyer IS NULL AND seller IS NULL", vals)
+        self.db.commit()
+        return cur.rowcount
+
+    def missing_brokers(self, day):
+        return self.db.execute("SELECT COUNT(*) FROM trades WHERE business_date=? AND buyer IS NULL AND seller IS NULL",
+                               (day,)).fetchone()[0] if day else 0
+
+    async def _broker_pass(self):
+        """Read BROKER_PAGES pages of the closed day's sheet and fill buyer/seller in."""
+        filled = 0
+        for _ in range(BROKER_PAGES):
+            rows, total = await self._page(self.broker_page)
+            self.info["last_poll"] = datetime.now(NPT).isoformat(timespec="seconds")
+            if not rows:
+                break                                      # empty page: retry it next cycle
+            if self.broker_page == 0 and all(r.get("buyerMemberId") is None for r in rows):
+                self.info["state"] = "closed - waiting for NEPSE to publish broker numbers"
+                return self._jittered()
+            self._store(rows)                              # any trade still missing
+            filled += self._fill_brokers(rows)
+            self.broker_page += 1
+            if self.broker_page >= total:
+                self.broker_sweeps += 1
+                if not self.missing_brokers(self.day) or self.broker_sweeps >= BROKER_SWEEPS:
+                    self.brokers_done = True
+                    self._meta(f"brokers_done:{self.day}", "1")
+                    break
+                self.broker_page = 0                      # a few rows still open: one more sweep
+        self.info["last_new"] = filled
+        self.info["state"] = ("closed - today's floorsheet complete with brokers" if self.brokers_done
+                              else f"closed - filling in broker numbers (page {self.broker_page})")
+        return random.uniform(4, 8)
+
     # ── reading ────────────────────────────────────────────────────────────
     def latest_day(self):
         row = self.db.execute("SELECT MAX(business_date) FROM trades").fetchone()
@@ -326,6 +392,8 @@ class LiveFloorsheetCollector:
             "market_open": self.market_open,
             "backfill": {"done": self.backfill_done, "next_page": self.backfill_page, "total_pages": self.total_pages},
             "complete": self.complete_for(day),
+            "brokers_done": bool(day and day == self.day and self.brokers_done),
+            "trades_without_brokers": self.missing_brokers(day),
             "settings": {"poll_seconds": POLL_SECONDS, "backfill_pages_per_poll": BACKFILL_PAGES,
                          "max_new_pages_per_poll": MAX_NEW_PAGES, "window": f"{WINDOW_OPEN:%H:%M}-{WINDOW_CLOSE:%H:%M} NPT"},
             "rate_limiter": self.nepse.rate_limiter.snapshot(),

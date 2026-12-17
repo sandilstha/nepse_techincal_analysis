@@ -1,6 +1,7 @@
 @echo off
 REM NEPSE-API server + live floorsheet collector (http://127.0.0.1:7000).
-REM The collector polls NEPSE only 10:55-15:10 Nepal time, rate-limited; the Django task
+REM The collector polls NEPSE only 10:45-15:40 Nepal time (after the close only to fill in the broker
+REM numbers), rate-limited; the Django task
 REM "NEPSE Live Floorsheet" copies its trades (with brokers) into live_floorsheet_trades.
 REM Output: NEPSE-API\logs\server.log
 setlocal
