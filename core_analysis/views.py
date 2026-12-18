@@ -1,6 +1,6 @@
 import re
 import os
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 from core_analysis.models import CompanyProfile, NepseDailyStockPrice, NepseMarketIndex, StockPriceAdjustment
 from core_analysis.services.CCI import run_cci_long_only_simulation
 from core_analysis.services.IMM import run_imm_scoring_system
-from core_analysis.services.msv_strategy import run_msv_long_only_simulation
+from core_analysis.services.msv_strategy import run_msv_long_only_simulation, trade_stats
 from core_analysis.services.moving_average import run_ema_50_200_long_only_simulation
 from core_analysis.services.RSI_SMA import run_rsi_sma_long_only_simulation
 from core_analysis.services.sop_strategy import (
@@ -342,7 +342,24 @@ def _build_standard_dataframe(symbol, start_date, end_date, use_unadjusted_fallb
         }, inplace=True)
         df["price_source"] = "Market index"
     else:
-        # OPTIMIZED: Only select required columns and apply date filter at DB level
+        # Company symbols: bonus/rights-adjusted prices derived from NEPSE's own
+        # daily rows (services/price_adjust.py). The upstream adjusted feed
+        # froze on 2026-07-10, and mixing its rows with raw closes after that
+        # date turned every later book-closure into a fake crash.
+        from core_analysis.services.price_adjust import adjusted_ohlc
+        derived = adjusted_ohlc(symbol_upper, start_date, end_date)
+        if not derived.empty:
+            df = derived
+            df["business_date"] = pd.to_datetime(df["business_date"])
+            for col in ["open_price_adj", "high_price_adj", "low_price_adj", "close_price_adj"]:
+                df[col] = df[col].astype(float)
+            df["volume"] = pd.to_numeric(df["volume"], errors="coerce")
+            return df[
+                (df["business_date"] >= pd.to_datetime(start_date))
+                & (df["business_date"] <= pd.to_datetime(end_date))
+            ].reset_index(drop=True)
+
+        # No raw rows at all (very old range): the stored upstream table.
         qs = StockPriceAdjustment.objects.filter(
             company_id__exact=symbol_upper,
             business_date__gte=start_date,
@@ -729,6 +746,24 @@ def crud_dashboard_view(request):
 SOP_WARMUP_DAYS = 400
 
 
+def _in_window(df, from_iso, col="business_date"):
+    """Rows of ``df`` on/after ``from_iso`` (the user's window, warmup removed)."""
+    if df is None or df.empty or col not in df.columns:
+        return df
+    return df[pd.to_datetime(df[col]) >= pd.to_datetime(from_iso)].reset_index(drop=True)
+
+
+def _drop_warmup_warnings(metrics, df, from_iso):
+    """The "NaN in warmup region" notes are noise once real history sits before
+    the window — keep them only when the symbol has no bars before ``from``."""
+    if not isinstance(metrics, dict) or not metrics.get("warnings"):
+        return
+    had_history = df is not None and not df.empty and (
+        pd.to_datetime(df["business_date"]).min() < pd.to_datetime(from_iso))
+    if had_history:
+        metrics["warnings"] = [w for w in metrics["warnings"] if "warmup" not in w.lower()]
+
+
 def _sop_warmup_from(from_iso):
     """From date pushed back by SOP_WARMUP_DAYS (unchanged if unparseable)."""
     from datetime import timedelta
@@ -908,6 +943,15 @@ def build_dashboard_context(request):
     rrg_to   = g.get("rrg_to_date",   g.get("to_date",   "")).strip()
     rrg_indices_from = g.get("rrg_indices_from_date", g.get("from_date", "")).strip()
     rrg_indices_to   = g.get("rrg_indices_to_date",   g.get("to_date",   "")).strip()
+    if active_tab in RRG_TABS:
+        # Open on a result, not an empty form: a missing range means the last
+        # six months, the usual window for a 14-bar RRG.
+        _rrg_default_to = date.today().isoformat()
+        _rrg_default_from = (date.today() - timedelta(days=182)).isoformat()
+        rrg_from = rrg_from or _rrg_default_from
+        rrg_to = rrg_to or _rrg_default_to
+        rrg_indices_from = rrg_indices_from or _rrg_default_from
+        rrg_indices_to = rrg_indices_to or _rrg_default_to
     stage_volume_multiplier = _safe_float(g.get("stage_volume_multiplier", 1.5), 1.5)
     stage_resistance_lookback = _safe_int(g.get("stage_resistance_lookback", 20), 20, minimum=2)
     stage_volume_lookback = _safe_int(g.get("stage_volume_lookback", 20), 20, minimum=2)
@@ -1114,9 +1158,11 @@ def build_dashboard_context(request):
         if not (msv_from and msv_to):
             msv_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
+            # Indicators need history BEFORE the window (MACD/Supertrend/ATR
+            # warm-up); load it, compute, then show only the chosen range.
             df = _build_standard_dataframe(
                 msv_selected_symbol,
-                msv_from,
+                _sop_warmup_from(msv_from),
                 msv_to,
                 use_unadjusted_fallback=True,
             )
@@ -1148,26 +1194,40 @@ def build_dashboard_context(request):
                     msv_trades_df = pd.DataFrame()
                     msv_indicator_df = pd.DataFrame()
                 if isinstance(msv_backtest_metrics, dict) and "error" not in msv_backtest_metrics:
+                    _drop_warmup_warnings(msv_backtest_metrics, df, msv_from)
+                    msv_indicator_df = _in_window(msv_indicator_df, msv_from)
+                    if not msv_trades_df.empty:
+                        msv_trades_df = _in_window(msv_trades_df, msv_from, col="entry_date")
+                    sig = msv_indicator_df["signal"] if not msv_indicator_df.empty else pd.Series(dtype=str)
+                    msv_backtest_metrics["entries"] = int((sig == "Buy").sum())
+                    msv_backtest_metrics["exits"] = int((sig == "Exit").sum())
+                    msv_backtest_metrics["total_rows"] = int(len(msv_indicator_df))
+                    msv_backtest_metrics.update(trade_stats(
+                        list(msv_trades_df["pnl_pct"]) if not msv_trades_df.empty else []))
                     if not msv_trades_df.empty:
                         msv_trades_df["entry_date"] = pd.to_datetime(msv_trades_df["entry_date"]).dt.strftime("%Y-%m-%d")
                         msv_trades_df["exit_date"] = pd.to_datetime(msv_trades_df["exit_date"]).dt.strftime("%Y-%m-%d")
                         msv_completed_trades = msv_trades_df.iloc[::-1].to_dict(orient="records")
                     if not msv_indicator_df.empty:
                         msv_indicator_df["business_date"] = pd.to_datetime(msv_indicator_df["business_date"]).dt.strftime("%Y-%m-%d")
-                        msv_indicator_rows = msv_indicator_df.tail(150).iloc[::-1].to_dict(orient="records")
+                        _rows = msv_indicator_df.tail(150).iloc[::-1]
+                        msv_indicator_rows = _rows.astype(object).where(pd.notna(_rows), None).to_dict(orient="records")
 
     # TAB 7: IMM institutional technical scoring
     if imm_selected_symbol and active_tab == "imm_backtest":
         if not (imm_from and imm_to):
             imm_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
+            # The score uses a 200-day average: without history before the
+            # window only its last few weeks could ever signal (measured: 52 of
+            # the 60 most-traded scrips showed no buy in a 1-year range).
             stock_df = _build_standard_dataframe(
                 imm_selected_symbol,
-                imm_from,
+                _sop_warmup_from(imm_from),
                 imm_to,
                 use_unadjusted_fallback=True,
             )
-            nepse_df = _build_standard_dataframe("NEPSE INDEX", imm_from, imm_to)
+            nepse_df = _build_standard_dataframe("NEPSE INDEX", _sop_warmup_from(imm_from), imm_to)
             if stock_df.empty:
                 imm_backtest_metrics = {"error": f"No price data found for '{imm_selected_symbol}' in the selected date range."}
             elif len(stock_df) < SNAPSHOT_TRIGGER_BARS["imm"]:
@@ -1195,7 +1255,14 @@ def build_dashboard_context(request):
                     supertrend_multiplier=_safe_float(g.get("imm_supertrend_multiplier", 3.0), 3.0),
                 )
                 if isinstance(imm_backtest_metrics, dict) and "error" not in imm_backtest_metrics and not imm_df.empty:
+                    _drop_warmup_warnings(imm_backtest_metrics, stock_df, imm_from)
+                    imm_df = _in_window(imm_df, imm_from)
+                    imm_backtest_metrics["buy_count"] = int(imm_df["buy_signal"].fillna(False).astype(bool).sum())
+                    imm_backtest_metrics["sell_count"] = int(imm_df["sell_signal"].fillna(False).astype(bool).sum())
+                if isinstance(imm_backtest_metrics, dict) and "error" not in imm_backtest_metrics and not imm_df.empty:
                     imm_df["business_date"] = pd.to_datetime(imm_df["business_date"]).dt.strftime("%Y-%m-%d")
+                    # NaN (e.g. no NEPSE index row that day) -> None, so cells render blank, not "nan".
+                    imm_df = imm_df.astype(object).where(pd.notna(imm_df), None)
                     imm_indicator_rows = imm_df.tail(150).iloc[::-1].to_dict(orient="records")
                     imm_event_rows = (
                         imm_df[(imm_df["buy_signal"] == True) | (imm_df["sell_signal"] == True)]
@@ -1209,9 +1276,11 @@ def build_dashboard_context(request):
         if not (stage_from and stage_to):
             stage_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
+            # 30-week EMA + 60-bar momentum: load history before the window
+            # so the first weeks of the range are classified, not warming up.
             df = _build_standard_dataframe(
                 stage_selected_symbol,
-                stage_from,
+                _sop_warmup_from(stage_from),
                 stage_to,
                 use_unadjusted_fallback=True,
             )

@@ -22,7 +22,7 @@ from core_analysis.models import (
     NepseFloorsheet,
     NepseMarketCapDaily,
     NepseMarketIndex,
-    StockPriceAdjustment,
+    AdjustedPrice,
 )
 
 # Prices older than this many calendar days are stale — long enough to cover a
@@ -99,8 +99,9 @@ def build(today=None):
              "Trade-level broker rows. Feeds the Floorsheet desk."),
         _row("Market cap", _max(NepseMarketCapDaily), ref, LAG_WARN_DAYS,
              "Whole-market totals. Pulled by the 15:15 close sync; button under Maintenance."),
-        _row("Adjusted prices", _max(StockPriceAdjustment), ref, LAG_WARN_DAYS,
-             "Split/bonus-adjusted series the strategy desks run on. Comes from the relay's own job."),
+        _row("Adjusted prices", _max(AdjustedPrice), ref, LAG_WARN_DAYS,
+             "Bonus/rights-adjusted series the desks run on. Built here after every 15:15 sync "
+             "(build_adjusted_prices)."),
         _row("Market depth", _max(MarketDepthSnapshot), ref, LAG_WARN_DAYS,
              "TMS top-5 book captures. Button under Maintenance."),
     ]

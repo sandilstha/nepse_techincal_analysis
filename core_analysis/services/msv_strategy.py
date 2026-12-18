@@ -306,34 +306,7 @@ def run_msv_long_only_simulation(
     # ── Backtest summary stats ────────────────────────────────────────────
     # Equal-weight, sequential, full-position trades from the per-trade P&L list
     # (the still-open position is included, marked exit_reason=end_of_data).
-    pnls = [t["pnl_pct"] for t in trades]
-    wins = [p for p in pnls if p > 0]
-    losses = [p for p in pnls if p <= 0]
-    stats = {
-        "trades_count": len(pnls),
-        "win_rate": round(100.0 * len(wins) / len(pnls), 1) if pnls else None,
-        "avg_win_pct": round(sum(wins) / len(wins), 2) if wins else None,
-        "avg_loss_pct": round(sum(losses) / len(losses), 2) if losses else None,
-        "best_trade_pct": round(max(pnls), 2) if pnls else None,
-        "worst_trade_pct": round(min(pnls), 2) if pnls else None,
-        # Profit factor on equal-weight percent P&L (gross win % / gross loss %).
-        # "∞" (display string) when there are wins and no losses — a numeric inf
-        # renders as the literal text "inf" in the template.
-        "profit_factor": (
-            round(sum(wins) / abs(sum(losses)), 2) if wins and losses and sum(losses) != 0
-            else ("∞" if wins and not losses else None)
-        ),
-    }
-    if pnls:
-        # Baseline 1.0 prepended so a drawdown that starts on the very first
-        # trade is measured against the starting equity, not against itself.
-        equity = np.cumprod([1.0] + [1.0 + p / 100.0 for p in pnls])
-        peak = np.maximum.accumulate(equity)
-        stats["total_return_pct"] = round((equity[-1] - 1.0) * 100.0, 2)
-        stats["max_drawdown_pct"] = round(float((equity / peak - 1.0).min()) * 100.0, 2)
-    else:
-        stats["total_return_pct"] = None
-        stats["max_drawdown_pct"] = None
+    stats = trade_stats([t["pnl_pct"] for t in trades])
 
     metrics = {
         "total_rows": int(len(df)),
@@ -372,3 +345,36 @@ def run_msv_long_only_simulation(
     trades_df = pd.DataFrame(trades)
 
     return metrics, trades_df, indicator_df
+
+
+def trade_stats(pnls):
+    """Summary stats from a list of per-trade P&L percentages."""
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p <= 0]
+    stats = {
+        "trades_count": len(pnls),
+        "win_rate": round(100.0 * len(wins) / len(pnls), 1) if pnls else None,
+        "avg_win_pct": round(sum(wins) / len(wins), 2) if wins else None,
+        "avg_loss_pct": round(sum(losses) / len(losses), 2) if losses else None,
+        "best_trade_pct": round(max(pnls), 2) if pnls else None,
+        "worst_trade_pct": round(min(pnls), 2) if pnls else None,
+        # Profit factor on equal-weight percent P&L (gross win % / gross loss %).
+        # "∞" (display string) when there are wins and no losses — a numeric inf
+        # renders as the literal text "inf" in the template.
+        "profit_factor": (
+            round(sum(wins) / abs(sum(losses)), 2) if wins and losses and sum(losses) != 0
+            else ("∞" if wins and not losses else None)
+        ),
+    }
+    if pnls:
+        # Baseline 1.0 prepended so a drawdown that starts on the very first
+        # trade is measured against the starting equity, not against itself.
+        equity = np.cumprod([1.0] + [1.0 + p / 100.0 for p in pnls])
+        peak = np.maximum.accumulate(equity)
+        stats["total_return_pct"] = round((equity[-1] - 1.0) * 100.0, 2)
+        stats["max_drawdown_pct"] = round(float((equity / peak - 1.0).min()) * 100.0, 2)
+    else:
+        stats["total_return_pct"] = None
+        stats["max_drawdown_pct"] = None
+
+    return stats

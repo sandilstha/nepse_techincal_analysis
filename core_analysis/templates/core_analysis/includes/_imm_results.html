@@ -21,7 +21,7 @@
               <div class="card p-4 border-0 metric-card shadow-sm rounded-3 h-100">
                 <span class="metrics-card-label text-secondary">Latest Row</span>
                 <h5 class="mt-2 mb-0 fw-bold text-light">{{ imm_data_upload_date|default:"N/A" }}</h5>
-                <div class="small text-muted mt-1">Unadjusted fallback</div>
+                <div class="small text-muted mt-1">Bonus/rights-adjusted prices</div>
               </div>
             </div>
             <div class="col-md">
@@ -89,7 +89,7 @@
                     <td class="text-muted">{{ row.score_classification }}</td>
                     <td class="{% if 'Greed' in row.volume_greed %}text-success-custom{% elif 'Fear' in row.volume_greed %}text-danger-custom{% else %}text-muted{% endif %}">{{ row.volume_greed }}</td>
                     <td class="td-num">{{ row.volume_ratio|floatformat:2 }}x</td>
-                    <td class="td-num">{{ row.relative_strength|floatformat:3 }}</td>
+                    <td class="td-num">{% if row.relative_strength is not None %}{{ row.relative_strength|floatformat:3 }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                     <td class="td-num">{{ row.atr_percent|floatformat:2 }}</td>
                     <td class="{% if row.volume_breakout %}text-success-custom{% else %}text-muted{% endif %}">{% if row.volume_breakout %}Yes{% else %}No{% endif %}</td>
                     <td>
@@ -170,7 +170,7 @@
                     <td class="text-muted">{{ row.score_classification }}</td>
                     <td class="{% if 'Greed' in row.volume_greed %}text-success-custom{% elif 'Fear' in row.volume_greed %}text-danger-custom{% else %}text-muted{% endif %}">{{ row.volume_greed }}</td>
                     <td class="td-num">{{ row.volume_ratio|floatformat:2 }}x</td>
-                    <td class="td-num">{{ row.relative_strength|floatformat:3 }}</td>
+                    <td class="td-num">{% if row.relative_strength is not None %}{{ row.relative_strength|floatformat:3 }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                     <td class="td-num">{{ row.atr_percent|floatformat:2 }}</td>
                   </tr>
                   {% empty %}

@@ -122,6 +122,7 @@ def run_rrg_simulation(
         "latest_quadrant": latest["Quadrant"],
         "rs_ratio_delta": round(float(latest["RS_Ratio"] - previous["RS_Ratio"]), 2),
         "rs_momentum_delta": round(float(latest["RS_Momentum"] - previous["RS_Momentum"]), 2),
+        **rrg_heading(out_df),
         "data_points": int(len(out_df)),
         "source_bars": source_bars,
         "benchmark_bars": benchmark_bars,
@@ -130,6 +131,46 @@ def run_rrg_simulation(
     }
 
     return metrics, out_df
+
+
+HEADING_BARS = 5
+
+# One-word read of where a point is heading, per quadrant. Momentum (y) is the
+# early signal on an RRG, so most reads turn on dy; in Improving the question is
+# whether it is moving right, toward Leading.
+_READS = {
+    "Leading": lambda dx, dy: ("Strengthening", "good") if dy >= 0 and dx >= 0
+    else ("Losing momentum", "warn") if dy < 0 else ("Holding", "good"),
+    "Weakening": lambda dx, dy: ("Recovering", "good") if dy > 0 else ("Fading", "warn"),
+    "Lagging": lambda dx, dy: ("Bottoming", "warn") if dy > 0 else ("Weak", "bad"),
+    "Improving": lambda dx, dy: ("Gaining", "good") if dx > 0 else ("Stalling", "warn"),
+}
+
+
+def rrg_heading(out_df: pd.DataFrame, bars: int = HEADING_BARS) -> dict:
+    """Direction of travel over the last ``bars`` sessions.
+
+    The one-bar deltas are noisy (a single session can flip their sign); five
+    bars is long enough to show the rotation and short enough to stay current.
+    ``heading_deg`` is a compass-free math angle: 0 = right (gaining relative
+    strength), 90 = up (gaining momentum).
+    """
+    n = min(bars, len(out_df) - 1)
+    if n < 1:
+        return {"heading_deg": None, "heading_dx": 0.0, "heading_dy": 0.0,
+                "heading_speed": 0.0, "read": "", "read_tone": ""}
+    last, first = out_df.iloc[-1], out_df.iloc[-1 - n]
+    dx = float(last["RS_Ratio"] - first["RS_Ratio"])
+    dy = float(last["RS_Momentum"] - first["RS_Momentum"])
+    read, tone = _READS.get(str(last["Quadrant"]), lambda *_: ("", ""))(dx, dy)
+    return {
+        "heading_deg": round(float(np.degrees(np.arctan2(dy, dx))), 1),
+        "heading_dx": round(dx, 2),
+        "heading_dy": round(dy, 2),
+        "heading_speed": round(float(np.hypot(dx, dy)) / n, 2),
+        "read": read,
+        "read_tone": tone,
+    }
 
 
 def _z(series: pd.Series, lookback: int) -> pd.Series:

@@ -43,6 +43,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+# NEPSE trades about 225-231 sessions a year (225-231 over 2024-2026),
+# not the 252 of a US-style calendar: 252 rows was ~13 months here, so a full
+# 1-year range always "fell short" and warned. 52 / 13 weeks of NEPSE sessions:
+ROWS_52W = 225
+ROWS_13W = 56
+
 
 DEFAULT_LEVEL_FAMILIES = (
     "pivots",
@@ -255,8 +261,8 @@ def _add_retracements(levels: list, df: pd.DataFrame, window: int, label: str) -
 
 def _build_fibonacci_level_rows(work_df: pd.DataFrame, latest_price: float) -> list[dict[str, Any]]:
     fibonacci_levels = []
-    _add_retracements(fibonacci_levels, work_df, 252, "52 Week")
-    _add_retracements(fibonacci_levels, work_df, 65, "13 Week")
+    _add_retracements(fibonacci_levels, work_df, ROWS_52W, "52 Week")
+    _add_retracements(fibonacci_levels, work_df, ROWS_13W, "13 Week")
     _add_retracements(fibonacci_levels, work_df, 20, "4 Week")
     rows = _merge_levels(fibonacci_levels, latest_price)
     for row in rows:
@@ -483,11 +489,11 @@ def _build_simple_level_rows(
     _historical_window) to be consistent with the swing-high/low windows.
     """
     rows = []
-    previous_65 = _historical_window(work_df, 65)
+    previous_65 = _historical_window(work_df, ROWS_13W)
     previous_20 = _historical_window(work_df, 20)
     previous_5 = _historical_window(work_df, 5)
     # FIX: was work_df.tail(252) — now excludes the latest bar for consistency.
-    range_252 = _historical_window(work_df, 252)
+    range_252 = _historical_window(work_df, ROWS_52W)
 
     swing_high = previous_65["high_price_adj"].max() if not previous_65.empty else np.nan
     swing_low = previous_65["low_price_adj"].min() if not previous_65.empty else np.nan
@@ -567,7 +573,7 @@ def _build_simple_level_rows(
         "rank": 7,
         "basis": "Fibonacci 50% or 61.8%",
         "level": f"50% {_format_price(fib_50)} | 61.8% {_format_price(fib_618)}",
-        "note": "Uses the prior 252 trading rows, excluding the latest bar.",
+        "note": f"Uses the prior {ROWS_52W} trading rows (52 weeks), excluding the latest bar.",
     })
 
     pivot = (latest_high + latest_low + latest_price) / 3
@@ -1051,7 +1057,7 @@ def run_support_resistance_analysis(
 
     # Pivot-average S/R (Classic + Camarilla + Woodie + Fibonacci) + 52-week Fib,
     # using the latest session's H/L/C and the 52-week high/low from the data.
-    _wk = work_df.tail(min(252, len(work_df)))
+    _wk = work_df.tail(min(ROWS_52W, len(work_df)))
     pivot_average = compute_pivot_average(
         latest_high, latest_low, latest_price,
         wk52_high=float(_wk["high_price_adj"].max()),
@@ -1078,13 +1084,13 @@ def run_support_resistance_analysis(
         _add_level(levels, latest_low - (2 * (latest_high - pivot)), "Pivot Point 3rd Support Point", kind="support")
 
     if "highs_lows" in enabled_families:
-        _add_window_extremes(levels, work_df, 252, "52-Week")
-        _add_window_extremes(levels, work_df, 65, "13-Week")
+        _add_window_extremes(levels, work_df, ROWS_52W, "52-Week")
+        _add_window_extremes(levels, work_df, ROWS_13W, "13-Week")
         _add_window_extremes(levels, work_df, 20, "1-Month")
 
     if "fibonacci" in enabled_families:
-        _add_retracements(levels, work_df, 252, "52 Week")
-        _add_retracements(levels, work_df, 65, "13 Week")
+        _add_retracements(levels, work_df, ROWS_52W, "52 Week")
+        _add_retracements(levels, work_df, ROWS_13W, "13 Week")
         _add_retracements(levels, work_df, 20, "4 Week")
 
     if "standard_deviation" in enabled_families:
@@ -1197,10 +1203,10 @@ def run_support_resistance_analysis(
     warnings = []
     if not enabled_families:
         warnings.append("No level families selected; enable at least one checkbox to generate support/resistance rows.")
-    if ("highs_lows" in enabled_families or "fibonacci" in enabled_families) and len(work_df) < 252:
-        warnings.append("52-week levels use all available rows because the selected range has fewer than 252 trading rows.")
-    if ("highs_lows" in enabled_families or "fibonacci" in enabled_families) and len(work_df) < 65:
-        warnings.append("13-week levels use all available rows because the selected range has fewer than 65 trading rows.")
+    if ("highs_lows" in enabled_families or "fibonacci" in enabled_families) and len(work_df) < ROWS_52W:
+        warnings.append(f"52-week levels use all available rows because the selected range has fewer than {ROWS_52W} trading rows (about one NEPSE year).")
+    if ("highs_lows" in enabled_families or "fibonacci" in enabled_families) and len(work_df) < ROWS_13W:
+        warnings.append(f"13-week levels use all available rows because the selected range has fewer than {ROWS_13W} trading rows.")
 
     metrics: dict[str, Any] = {
         "symbol": symbol,

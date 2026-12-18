@@ -1,6 +1,8 @@
 {% extends "core_analysis/base.html" %}
 {% load static %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% static 'core_analysis/css/rrg-desk.css' %}?v={{ dashboard_asset_version }}">{% endblock %}
+
 {% block content %}
 <ul class="nav nav-tabs mb-4 {% if active_tab == 'backtest' or active_tab == 'ema_backtest' or active_tab == 'cci_backtest' or active_tab == 'rsi_backtest' or active_tab == 'sop_backtest' or active_tab == 'sop_combined' %}nav-section-strategy{% elif active_tab == 'msv_backtest' or active_tab == 'imm_backtest' or active_tab == 'stage_backtest' or active_tab == 'support_resistance' %}nav-section-advanced{% elif active_tab == 'rrg_backtest' or active_tab == 'rrg_indices' %}nav-section-rrg{% else %}nav-section-inventory{% endif %}" id="workspaceTabs" role="tablist">
 
@@ -147,9 +149,26 @@
       separate forms, GET params, results containers, charts and toolbars — so
       running one never disturbs the other.
     {% endcomment %}
+    {% comment %}
+      Two desks, one visible at a time behind a mode switch (rrg-desk.js):
+      sector rotation (indices) is the default view; a request naming a symbol
+      opens on the single-stock desk.
+    {% endcomment %}
     <div class="tab-pane fade {% if active_tab == 'rrg_backtest' or active_tab == 'rrg_indices' %}show active{% endif %}" id="rrg-pane" role="tabpanel">
-      {% include "core_analysis/includes/_rrg_tab.html" %}
-      {% include "core_analysis/includes/_rrg_indices_tab.html" %}
+      <div class="rrgx" id="rrgDesk" data-mode="{% if rrg_selected_symbol %}stock{% else %}sector{% endif %}">
+        <div class="rrgx-top">
+          <div>
+            <h2 class="rrgx-title">Relative Rotation</h2>
+            <p class="rrgx-sub">Who is outperforming the {{ rrg_indices_benchmark_symbol|default:"NEPSE INDEX" }} and which way they are turning.</p>
+          </div>
+          <div class="rrgx-mode" role="tablist" aria-label="RRG mode">
+            <button type="button" role="tab" data-rrg-mode="sector">Sector rotation</button>
+            <button type="button" role="tab" data-rrg-mode="stock">Single stock</button>
+          </div>
+        </div>
+        {% include "core_analysis/includes/_rrg_indices_tab.html" %}
+        {% include "core_analysis/includes/_rrg_tab.html" %}
+      </div>
     </div>
     {% if user.is_staff %}{% include "core_analysis/includes/_rrg_seasonal_tab.html" %}{% endif %}
   </div>{# /tab-content #}
@@ -176,4 +195,5 @@
 <script src="{% static 'core_analysis/js/dashboard.js' %}?v={{ dashboard_asset_version }}"></script>
 <script src="{% static 'core_analysis/js/workbench-ajax.js' %}?v={{ dashboard_asset_version }}"></script>
 <script src="{% static 'core_analysis/js/fundamentals-panel.js' %}?v={{ dashboard_asset_version }}"></script>
+<script src="{% static 'core_analysis/js/rrg-desk.js' %}?v={{ dashboard_asset_version }}"></script>
 {% endblock %}

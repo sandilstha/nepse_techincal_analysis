@@ -1229,6 +1229,24 @@ class RrgAnalyticsTests(unittest.TestCase):
         self.assertTrue(trails)
         self.assertEqual(skipped[0]["symbol"], "HYDROPOWER INDEX")
         self.assertIn("Insufficient overlapping data", skipped[0]["reason"])
+        # Rotation board: every plotted point lands in exactly one quadrant group.
+        self.assertEqual(sum(len(g["points"]) for g in metrics["board"]), 1)
+        self.assertIn("read", points[0])
+
+    def test_rrg_heading_reads_direction_over_five_bars(self):
+        from core_analysis.services.RGG_Chart import rrg_heading
+
+        rows = pd.DataFrame({
+            "RS_Ratio": [100.0, 100.5, 101.0, 101.5, 102.0, 102.5],
+            "RS_Momentum": [101.0, 101.0, 100.8, 100.6, 100.4, 100.2],
+            "Quadrant": ["Leading"] * 6,
+        })
+        h = rrg_heading(rows)
+        self.assertAlmostEqual(h["heading_dx"], 2.5)
+        self.assertAlmostEqual(h["heading_dy"], -0.8)
+        self.assertEqual(h["read"], "Losing momentum")   # still right of 100, momentum falling
+        self.assertTrue(-90 < h["heading_deg"] < 0)
+        self.assertEqual(rrg_heading(rows.head(1))["heading_deg"], None)
 
 
 class WorkbenchSecurityTests(SimpleTestCase):
@@ -4864,3 +4882,77 @@ class NrbKfiParserTests(TestCase):
         self.assertEqual({k: float(x) for k, x in v.items()}, {
             "core_capital": 28902, "car": 13.64, "cd_ratio": 62.14,
             "spread": 3.38, "npl": 4.61, "net_npl": 1.20})
+
+
+class DerivedPriceAdjustmentTests(unittest.TestCase):
+    """services/price_adjust: bonus/rights factor from NEPSE's previous_close."""
+
+    def test_bonus_ex_date_rescales_earlier_bars(self):
+        from core_analysis.services.price_adjust import adjust
+
+        raw = pd.DataFrame({
+            "business_date": pd.date_range("2026-08-01", periods=4, freq="D"),
+            "open_price": [110.0, 112.0, 100.0, 101.0],
+            "high_price": [111.0, 113.0, 102.0, 103.0],
+            "low_price": [109.0, 111.0, 99.0, 100.0],
+            "close_price": [110.0, 110.0, 101.0, 102.0],
+            # ex-date on day 3: NEPSE's previous_close is 110 / 1.10 = 100
+            "previous_close": [109.0, 110.0, 100.0, 101.0],
+            "total_traded_quantity": [10, 10, 10, 10],
+        })
+        out = adjust(raw)
+        self.assertAlmostEqual(out["close_price_adj"].iloc[1], 100.0)   # 110 * 1/1.1
+        self.assertAlmostEqual(out["close_price_adj"].iloc[0], 100.0)
+        self.assertAlmostEqual(out["close_price_adj"].iloc[2], 101.0)   # after the event: traded price
+        self.assertEqual(out["price_source"].iloc[3], "Traded price")
+
+    def test_small_mismatch_is_a_revision_not_an_event(self):
+        from core_analysis.services.price_adjust import adjustment_factors
+
+        raw = pd.DataFrame({
+            "close_price": [100.0, 101.0, 102.0],
+            "previous_close": [99.0, 99.5, 101.0],   # -1.5%: a close revision
+        })
+        self.assertTrue((adjustment_factors(raw) == 1.0).all())
+
+
+class AdjustedPriceTableTests(TestCase):
+    """build_adjusted_prices: stored table, events, labels and incremental refresh."""
+
+    def _row(self, i, day, close, prev):
+        from datetime import datetime, timezone as tz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=9000 + i, business_date=day, security_id="1", symbol="TSTB", security_name="Test Bank",
+            open_price=close, high_price=close, low_price=close, close_price=close,
+            previous_close=prev, average_traded_price=close, total_traded_quantity=100,
+            total_traded_value=close * 100, total_trades=5, market_capitalization=0,
+            fifty_two_week_high=close, fifty_two_week_low=close,
+            last_updated_time=datetime(2026, 8, 1, tzinfo=tz.utc))
+
+    def test_build_stores_adjusted_rows_and_labels_bonus(self):
+        from datetime import date
+        from core_analysis.models import AdjustedPrice, PriceAdjustmentEvent, ProposedDividend
+        from core_analysis.services import price_adjust
+
+        self._row(1, date(2026, 8, 3), 110, 108)
+        self._row(2, date(2026, 8, 4), 110, 110)
+        self._row(3, date(2026, 8, 5), 101, 100)      # 10% bonus ex-date: 110 / 1.1
+        ProposedDividend.objects.create(source_id=1, symbol="TSTB", fiscal_year="2082/2083",
+                                        bonus_percent=10, cash_percent=5, bookclose_date=date(2026, 8, 4))
+
+        stats = price_adjust.build()
+        self.assertEqual(stats["rows_written"], 3)
+        rows = {r.business_date: float(r.close_price_adj) for r in AdjustedPrice.objects.all()}
+        self.assertAlmostEqual(rows[date(2026, 8, 4)], 100.0)
+        self.assertAlmostEqual(rows[date(2026, 8, 5)], 101.0)
+        ev = PriceAdjustmentEvent.objects.get()
+        self.assertEqual(ev.reason, "Bonus 10%")          # cash is NOT adjusted by NEPSE
+        self.assertFalse(ev.flagged)
+
+        # Incremental: a new session with no event only appends; nothing is rebuilt.
+        self._row(4, date(2026, 8, 6), 103, 101)
+        stats = price_adjust.build()
+        self.assertEqual(stats["rewritten"], 0)
+        self.assertEqual(AdjustedPrice.objects.count(), 4)
+        self.assertAlmostEqual(float(AdjustedPrice.objects.get(business_date=date(2026, 8, 4)).close_price_adj), 100.0)

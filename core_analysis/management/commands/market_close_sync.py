@@ -79,7 +79,8 @@ class Command(BaseCommand):
         # Off by default: a separate, slower upstream feed. Worth enabling —
         # StockPriceAdjustment feeds most desks and goes stale silently.
         p.add_argument("--with-adjustments", action="store_true",
-                       help="Also sync split/bonus-adjusted prices (sync_and_calculate).")
+                       help="No-op, kept for the scheduled task: adjusted prices are now "
+                            "always built locally after the price sync (build_adjusted_prices).")
         # NEPSE REVISES closes after the session. Measured 2026-08-19: 43 of 347
         # closes for the prior session (12.4%) differed from what we stored, and
         # in all 43 cases the revised value matched today's `previous_close`
@@ -185,10 +186,13 @@ class Command(BaseCommand):
             window = max(0, int(o.get("revision_window") or 0))
             if window:
                 results.append(self._resync_revisions(day, window))
-            if o["with_adjustments"]:
-                results.append(self._run("adjusted", "sync_and_calculate",
-                                         source="adjustments", from_date=day))
-                self._warn_if_adjustments_stale(day)
+            # Bonus/rights-adjusted prices are computed HERE from the session
+            # just synced (build_adjusted_prices -> price_adjusted table). The
+            # upstream adjustments feed (sync_and_calculate) froze on
+            # 2026-07-10 when its host went offline; it is no longer called, and
+            # --with-adjustments is kept only so the scheduled task still parses.
+            results.append(self._run("adjusted", "build_adjusted_prices"))
+            self._warn_if_adjustments_stale(day)
         elif do_index:
             # Prices already complete; only the day's indices are missing.
             results.append(self._run("indices", "sync_nepse_data",
@@ -298,13 +302,13 @@ class Command(BaseCommand):
         latter went unnoticed from Jul to Oct 2026. Compare the newest stored
         adjusted row with the session being synced instead.
         """
-        from core_analysis.models import StockPriceAdjustment as A
+        from core_analysis.models import AdjustedPrice as A
 
         latest = A.objects.aggregate(m=Max("business_date"))["m"]
         if latest is None or (day - latest).days > ADJ_STALE_DAYS:
             self.stdout.write(self.style.WARNING(
                 f"  adjusted prices STALE: newest row is {latest or 'none'} "
-                f"for session {day} — the upstream adjustments feed is not updating."))
+                f"for session {day} — build_adjusted_prices is not keeping up."))
 
     def _resync_revisions(self, day, window):
         """Re-pull the prior ``window`` sessions so exchange revisions land.

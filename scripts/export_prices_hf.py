@@ -47,17 +47,32 @@ PRICES = [  # (output column, arrow type)
     ("week52_low", pa.float64()),
 ]
 
+# Our own adjusted table (build_adjusted_prices), current to the latest session.
+# The upstream nepse_todayprice_adj froze on 2026-07-10. vwap_adj = the day's
+# average traded price x the same factor.
 ADJ_SQL = """
-SELECT business_date, symbol, open_price, high_price, low_price, close_price,
-       open_price_adj, high_price_adj, low_price_adj, close_price_adj,
-       adjustment_factor, average_traded_price_adj
-FROM nepse_todayprice_adj ORDER BY symbol, business_date
+SELECT a.business_date, a.symbol, a.open_price, a.high_price, a.low_price, a.close_price,
+       a.open_price_adj, a.high_price_adj, a.low_price_adj, a.close_price_adj,
+       a.factor, p.average_traded_price * a.factor
+FROM price_adjusted a
+LEFT JOIN nepse_daily_stock_prices p ON p.symbol = a.symbol AND p.business_date = a.business_date
+ORDER BY a.symbol, a.business_date
 """
 ADJ = [
     ("date", pa.date32()), ("symbol", pa.string()), ("open", pa.float64()),
     ("high", pa.float64()), ("low", pa.float64()), ("close", pa.float64()),
     ("open_adj", pa.float64()), ("high_adj", pa.float64()), ("low_adj", pa.float64()),
     ("close_adj", pa.float64()), ("adjustment_factor", pa.float64()), ("vwap_adj", pa.float64()),
+]
+
+EVENTS_SQL = """
+SELECT ex_date, symbol, factor, prior_close, adjusted_prior_close, reason, bonus_percent
+FROM price_adjustment_event ORDER BY symbol, ex_date
+"""
+EVENTS = [
+    ("ex_date", pa.date32()), ("symbol", pa.string()), ("factor", pa.float64()),
+    ("prior_close", pa.float64()), ("adjusted_prior_close", pa.float64()),
+    ("reason", pa.string()), ("bonus_percent", pa.float64()),
 ]
 
 SHARES_SQL = """
@@ -88,6 +103,8 @@ configs:
   data_files: "adjusted/adjusted.parquet"
 - config_name: listed_shares
   data_files: "listed_shares/listed_shares.parquet"
+- config_name: adjustment_events
+  data_files: "adjustment_events/adjustment_events.parquet"
 ---
 
 # NEPSE Daily Stock Prices
@@ -95,8 +112,13 @@ configs:
 End-of-day prices for every security traded on the Nepal Stock Exchange.
 
 - **default**: {p_start} to {p_end}, {p_rows:,} rows, {p_syms} symbols (`data/prices.parquet`)
-- **adjusted**: split/bonus-adjusted OHLC, {a_start} to {a_end}, {a_rows:,} rows
-  (`adjusted/adjusted.parquet`). `close_adj = close x adjustment_factor`.
+- **adjusted**: bonus/rights-adjusted OHLC, {a_start} to {a_end}, {a_rows:,} rows
+  (`adjusted/adjusted.parquet`). `close_adj = close x adjustment_factor`; the latest session
+  is the anchor (factor 1). Computed from NEPSE's own data: on an ex-date NEPSE's
+  `previous_close` is the adjusted prior close, so `previous_close / prior close` is the factor
+  for every earlier day. Cash dividends are not adjusted (NEPSE does not adjust for them).
+- **adjustment_events**: every ex-date found ({e_rows} events) with its factor and, where the
+  dividend history explains it, the reason (e.g. "Bonus 10%"; otherwise "Rights / other").
 - **listed_shares**: NEPSE's listed share count per stock ({s_rows} stocks, refreshed weekly;
   `listed_shares = public_shares + promoter_shares`). Market cap = listed_shares x price, which
   is what the NEPSE index weights by. Promoter-share securities (e.g. NIMBPO) are listed
@@ -173,12 +195,15 @@ def main():
     write(adj, out / "adjusted" / "adjusted.parquet")
     shares = fetch(SHARES_SQL, SHARES)
     write(shares, out / "listed_shares" / "listed_shares.parquet")
+    events = fetch(EVENTS_SQL, EVENTS)
+    write(events, out / "adjustment_events" / "adjustment_events.parquet")
     (ps, pe), (as_, ae) = span(prices), span(adj)
     (out / "README.md").write_text(CARD.format(
         p_start=ps, p_end=pe, p_rows=prices.num_rows, p_syms=len(set(prices["symbol"].to_pylist())),
-        a_start=as_, a_end=ae, a_rows=adj.num_rows, s_rows=shares.num_rows, repo=REPO_ID), encoding="utf-8")
+        a_start=as_, a_end=ae, a_rows=adj.num_rows, s_rows=shares.num_rows, e_rows=events.num_rows,
+        repo=REPO_ID), encoding="utf-8")
     print(f"prices: {prices.num_rows:,} rows {ps} .. {pe} | adjusted: {adj.num_rows:,} rows {as_} .. {ae}"
-          f" | listed shares: {shares.num_rows}")
+          f" | listed shares: {shares.num_rows} | adjustment events: {events.num_rows}")
 
     if args.no_upload:
         return
@@ -188,7 +213,8 @@ def main():
     print(f"uploading to datasets/{REPO_ID} as {api.whoami()['name']} ...")
     api.upload_folder(repo_id=REPO_ID, repo_type="dataset", folder_path=str(out),
                       allow_patterns=["README.md", "data/prices.parquet", "adjusted/adjusted.parquet",
-                                      "listed_shares/listed_shares.parquet"],
+                                      "listed_shares/listed_shares.parquet",
+                                      "adjustment_events/adjustment_events.parquet"],
                       commit_message=f"Prices {ps} .. {pe} ({prices.num_rows:,} rows)")
     print("done: https://huggingface.co/datasets/" + REPO_ID)
 

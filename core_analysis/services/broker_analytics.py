@@ -1378,58 +1378,34 @@ def broker_persistence(brokers, range_key="1w", sector="All", exclude_mf=False,
 
 
 def _window_close_changes(symbols, dates):
-    """% price change over the window for each symbol (first vs last close in it).
+    """% price change over the window for each symbol, bonus/rights-neutral.
 
-    Prefers the bonus/rights-ADJUSTED series (StockPriceAdjustment.close_price_adj)
-    and falls back to raw NepseDailyStockPrice closes for symbols the adjusted
-    table does not cover in the window. The raw close books a bonus ex-date as a
-    price crash — which put scrips whose adjusted price actually ROSE into the
-    A/D Radar's "Quiet Accumulation" list and into the divergence signal as
-    'accum_weak'. Returns {symbol: pct_change}; symbols without two priced
-    sessions are simply omitted.
+    The raw close books a bonus ex-date as a price crash — which put scrips
+    whose price actually ROSE into the A/D Radar's "Quiet Accumulation" list
+    and into the divergence signal as 'accum_weak'. NEPSE's own
+    ``previous_close`` is already the ADJUSTED prior close, so each session's
+    ``close / previous_close`` is a corporate-action-free daily return; chaining
+    them from the second session of the window to the last gives the window's
+    change. (The upstream adjusted table this used to read froze on 2026-07-10,
+    which silently truncated every later window.) Returns {symbol: pct_change};
+    symbols without two priced sessions are simply omitted.
     """
     if not symbols or not dates:
         return {}
     series = {}
-    adjusted = set()
     try:
-        from core_analysis.models import NepseDailyStockPrice, StockPriceAdjustment
+        from core_analysis.models import NepseDailyStockPrice
 
         d0 = datetime.strptime(min(dates), "%Y-%m-%d").date()
         d1 = datetime.strptime(max(dates), "%Y-%m-%d").date()
-        # Adjusted series first. Iterate INSIDE the try — querysets are lazy, so
-        # the DB only executes here; an error during iteration must also degrade
-        # (divergence simply drops out) instead of failing the whole payload.
-        adj_qs = (
-            StockPriceAdjustment.objects.filter(
-                company__symbol__in=list(symbols),
-                business_date__gte=d0, business_date__lte=d1,
-                close_price_adj__isnull=False,
+        qs = (
+            NepseDailyStockPrice.objects.filter(
+                symbol__in=list(symbols), business_date__gte=d0, business_date__lte=d1
             )
-            .values_list("company__symbol", "business_date", "close_price_adj")
+            .values_list("symbol", "business_date", "close_price", "previous_close")
         )
-        for sym, bd, cp in adj_qs:
-            if cp:
-                series.setdefault(sym, []).append((bd, float(cp)))
-        # A single adjusted row cannot make a change; treat it as no coverage so
-        # the raw fallback still produces a figure for that symbol. Partial
-        # adjusted entries are DROPPED, not appended to — mixing one adjusted
-        # close with raw closes would put two different price scales in the same
-        # series whenever a corp action sits in the window, which is exactly the
-        # distortion this function exists to avoid.
-        adjusted = {s for s, arr in series.items() if len(arr) >= 2}
-        raw_needed = [s for s in symbols if s not in adjusted]
-        for s in raw_needed:
-            series.pop(s, None)
-        if raw_needed:
-            qs = (
-                NepseDailyStockPrice.objects.filter(
-                    symbol__in=raw_needed, business_date__gte=d0, business_date__lte=d1
-                )
-                .values_list("symbol", "business_date", "close_price")
-            )
-            for sym, bd, cp in qs:
-                series.setdefault(sym, []).append((bd, float(cp)))
+        for sym, bd, cp, pc in qs:
+            series.setdefault(sym, []).append((bd, float(cp or 0), float(pc or 0)))
     except Exception:  # pragma: no cover - DB optional for this overlay
         return {}
     out = {}
@@ -1437,9 +1413,11 @@ def _window_close_changes(symbols, dates):
         if len(arr) < 2:
             continue
         arr.sort()
-        first, last = arr[0][1], arr[-1][1]
-        if first:
-            out[sym] = 100.0 * (last - first) / first
+        growth = 1.0
+        for _, close, prev in arr[1:]:
+            if close > 0 and prev > 0:
+                growth *= close / prev
+        out[sym] = 100.0 * (growth - 1.0)
     return out
 
 

@@ -1313,6 +1313,8 @@
       const entityMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
       return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => entityMap[ch]);
     };
+    // "MICROFINANCE" -> "Microfinance", "NON LIFE" -> "Non Life" — same as Django's |title on the board.
+    const rrgTitle = (value) => String(value || '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
     const readJsonScript = (id) => {
       const el = document.getElementById(id);
       if (!el) return [];
@@ -1391,7 +1393,7 @@
       const points = isAnimatingTrail ? allPoints.slice(0, animationFrame) : allPoints.slice(-tailLength);
 
       const width = 900;
-      const height = 390;
+      const height = 560;
       const pad = 46;
       const { min, max } = rrgDomain(rrgState, isAnimatingTrail ? allPoints : points);
       const scaleX = (value) => pad + ((value - min) / (max - min)) * (width - pad * 2);
@@ -1435,6 +1437,17 @@
       const labelX = labelRight ? latestX + 10 : latestX - 10;
       const labelY = Math.max(pad + 12, latestY - 12);
       const aria = `RRG for the selected symbol: latest RS-Ratio ${Number(latest.RS_Ratio).toFixed(2)}, RS-Momentum ${Number(latest.RS_Momentum).toFixed(2)}, ${escapeSvg(latest.Quadrant)} quadrant`;
+      // Light grid + axis numbers, one per whole unit (or wider steps on a big range).
+      const tickStep = Math.max(1, Math.ceil((max - min) / 8));
+      let tickNodes = '';
+      for (let v = Math.ceil(min / tickStep) * tickStep; v <= max + 1e-9; v += tickStep) {
+        const tx = scaleX(v);
+        const ty = scaleY(v);
+        tickNodes += `<line x1="${tx.toFixed(2)}" y1="${pad}" x2="${tx.toFixed(2)}" y2="${height - pad}" stroke="var(--rrg-grid)" stroke-width="0.6"></line>`
+          + `<line x1="${pad}" y1="${ty.toFixed(2)}" x2="${width - pad}" y2="${ty.toFixed(2)}" stroke="var(--rrg-grid)" stroke-width="0.6"></line>`
+          + `<text x="${tx.toFixed(2)}" y="${height - pad + 15}" fill="var(--rrg-ink-2)" font-size="11" text-anchor="middle">${v}</text>`
+          + `<text x="${pad - 6}" y="${(ty + 4).toFixed(2)}" fill="var(--rrg-ink-2)" font-size="11" text-anchor="end">${v}</text>`;
+      }
 
       container.innerHTML = `
         <svg class="rrg-chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${aria}">
@@ -1443,6 +1456,7 @@
           <rect x="${cx.toFixed(2)}" y="${pad}" width="${(width - pad - cx).toFixed(2)}" height="${(cy - pad).toFixed(2)}" fill="var(--rrg-leading)" opacity="0.1"></rect>
           <rect x="${pad}" y="${cy.toFixed(2)}" width="${(cx - pad).toFixed(2)}" height="${(height - pad - cy).toFixed(2)}" fill="var(--rrg-lagging)" opacity="0.1"></rect>
           <rect x="${cx.toFixed(2)}" y="${cy.toFixed(2)}" width="${(width - pad - cx).toFixed(2)}" height="${(height - pad - cy).toFixed(2)}" fill="var(--rrg-weakening)" opacity="0.1"></rect>
+          ${tickNodes}
           <line x1="${pad}" y1="${cy.toFixed(2)}" x2="${width - pad}" y2="${cy.toFixed(2)}" stroke="var(--rrg-axis)" stroke-width="1.5"></line>
           <line x1="${cx.toFixed(2)}" y1="${pad}" x2="${cx.toFixed(2)}" y2="${height - pad}" stroke="var(--rrg-axis)" stroke-width="1.5"></line>
           <rect x="${pad}" y="${pad}" width="${width - pad * 2}" height="${height - pad * 2}" fill="none" stroke="var(--rrg-grid)"></rect>
@@ -1464,7 +1478,7 @@
     // One binder for both desks. `ids` maps the logical control to its DOM id;
     // `state` is that desk's view state; `draw` re-renders; `maxTail` is how
     // many bars the animation walks through.
-    const bindRrgToolbar = ({ chartCard, ids, state, draw, maxTail, syncTail, maxClass }) => {
+    const bindRrgToolbar = ({ chartCard, ids, state, draw, maxTail, syncTail, maxClass, defaultTail = 1 }) => {
       const el = (key) => document.getElementById(ids[key]);
       const animateBtn = el('animate');
       const fitBtn = el('fit');
@@ -1487,7 +1501,7 @@
 
       // Default to the latest dot only. The full trail is dozens of crossing
       // lines, which reads as a tangle; the slider and Animate reveal the path.
-      syncTail(1);
+      syncTail(defaultTail);
 
       const setPressed = (btn, on) => {
         btn.classList.toggle('active', on);
@@ -1572,6 +1586,7 @@
       state: rrgState,
       draw: drawRrgChart,
       maxTail: getRrgMaxTail,
+      defaultTail: 10,   // one symbol: a short path reads better than a lone dot
       syncTail: syncRrgTailControls,
     });
 
@@ -1601,6 +1616,13 @@
       maxTail: getRrgIndicesMaxTail,
       syncTail: syncRrgIndicesTailControls,
     });
+    // Rotation board / chart clicks (rrg-desk.js): toggle one index into focus.
+    // Returns the symbol now focused (or null) so the board can mark its row.
+    window.rrgIndicesFocus = (symbol) => {
+      rrgIndicesState.focus = symbol && rrgIndicesState.focus !== symbol ? symbol : null;
+      drawRrgIndicesChart();
+      return rrgIndicesState.focus;
+    };
 
     const drawRrgIndicesChart = () => {
       const container = document.getElementById('rrgIndicesChart');
@@ -1618,12 +1640,15 @@
       // the last date. Otherwise show the last `tailLength` bars with the head at
       // the latest date.
       const isAnimating = Number.isInteger(rrgIndicesState.frame);
+      // A focused index (clicked on the rotation board) shows its whole fetched
+      // trail while the rest dim, so one sector's path can be read on its own.
+      const focus = allTrailsBySymbol.has(rrgIndicesState.focus) ? rrgIndicesState.focus : null;
       const headBySymbol = new Map();
       const trailsBySymbol = new Map();
       allTrailsBySymbol.forEach((rows, symbol) => {
         const windowRows = isAnimating
           ? rows.slice(0, Math.max(1, Math.min(rrgIndicesState.frame, rows.length)))
-          : rows.slice(-tailLength);
+          : rows.slice(-(symbol === focus ? rows.length : tailLength));
         if (windowRows.length) headBySymbol.set(symbol, windowRows[windowRows.length - 1]);
         trailsBySymbol.set(symbol, windowRows);
       });
@@ -1697,7 +1722,7 @@
         const areaPath = `${linePath} L ${lastX.toFixed(2)} ${sparkBottom} L ${plotLeft} ${sparkBottom} Z`;
         const latest = benchmark[benchmark.length - 1];
         sparkNodes = `
-          <text x="${plotLeft}" y="19" fill="var(--rrg-ink)" font-size="19" font-weight="700">NEPSE RRG Indices</text>
+          <text x="${plotLeft}" y="19" fill="var(--rrg-ink)" font-size="19" font-weight="700">${escapeSvg(container.dataset.benchmark || "Benchmark")}</text>
           <text x="${plotLeft + 198}" y="19" fill="var(--rrg-ink-2)" font-size="13">${escapeSvg((isAnimating && animDate) ? animDate : (latest.business_date || ''))}</text>
           <rect x="${plotLeft}" y="${sparkTop}" width="${plotWidth}" height="${sparkBottom - sparkTop}" fill="var(--rrg-ink)" opacity="0.05"></rect>
           <path d="${areaPath}" fill="var(--rrg-ink)" opacity="0.08"></path>
@@ -1718,35 +1743,59 @@
           const opacity = 0.18 + (index / Math.max(1, rows.length - 1)) * 0.35;
           return `<circle cx="${scaleX(Number(row.RS_Ratio)).toFixed(2)}" cy="${scaleY(Number(row.RS_Momentum)).toFixed(2)}" r="3" fill="${rrgColorFor(row.Quadrant)}" opacity="${opacity.toFixed(2)}"></circle>`;
         }).join('');
-        const arrowAttr = arrowMode ? ` marker-end="url(#rrgIndicesArrow-${escapeSvg(head.Quadrant)})"` : '';
-        return `<path d="${path}" fill="none" stroke="${rrgColorFor(head.Quadrant)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"${arrowAttr}></path>${trailDots}`;
+        const arrowAttr = (arrowMode || symbol === focus) ? ` marker-end="url(#rrgIndicesArrow-${escapeSvg(head.Quadrant)})"` : '';
+        const dim = focus && symbol !== focus;
+        const width = symbol === focus ? 3 : 2;
+        // Focused trail: date of its first point, so the path has a start.
+        const startTag = symbol === focus
+          ? `<text x="${scaleX(Number(rows[0].RS_Ratio)).toFixed(2)}" y="${(scaleY(Number(rows[0].RS_Momentum)) - 8).toFixed(2)}" fill="var(--rrg-ink-2)" font-size="11" text-anchor="middle">${escapeSvg(String(rows[0].business_date || "").slice(0, 10))}</text>`
+          : '';
+        return `<g opacity="${dim ? 0.15 : 1}"><path d="${path}" fill="none" stroke="${rrgColorFor(head.Quadrant)}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" opacity="${symbol === focus ? 0.85 : 0.5}"${arrowAttr}></path>${trailDots}${startTag}</g>`;
       }).join('');
 
-      // Labels: anchored to the side of the dot away from the centre line, then
-      // nudged apart per side so clustered indices near 100 don't overprint.
+      // Labels: try eight spots around each dot and take the first that clears
+      // every dot, every label already placed and the plot edge; failing that,
+      // the spot with the least overlap. Stronger points are placed first.
+      const dots = headPoints.map((point) => ({
+        point,
+        x: scaleX(Number(point.RS_Ratio)),
+        y: scaleY(Number(point.RS_Momentum)),
+        text: rrgTitle(point.label),
+      }));
       const LABEL_H = 15;
-      const labels = headPoints.map((point) => {
-        const x = scaleX(Number(point.RS_Ratio));
-        const y = scaleY(Number(point.RS_Momentum));
-        const rightSide = Number(point.RS_Ratio) >= 100;
-        return { point, x, y, rightSide, labelY: y + 5 };
-      });
-      ['left', 'right'].forEach((side) => {
-        const group = labels.filter((l) => (side === 'right') === l.rightSide).sort((a, b) => a.labelY - b.labelY);
-        for (let i = 1; i < group.length; i += 1) {
-          if (group[i].labelY - group[i - 1].labelY < LABEL_H) group[i].labelY = group[i - 1].labelY + LABEL_H;
-        }
-        // If the stack ran off the bottom, shift the whole group back up.
-        const overflow = group.length ? group[group.length - 1].labelY - (plotBottom - 4) : 0;
-        if (overflow > 0) group.forEach((l) => { l.labelY -= overflow; });
-      });
-      const pointNodes = labels.map(({ point, x, y, rightSide, labelY }) => {
+      const boxes = dots.map((d) => ({ x1: d.x - 8, y1: d.y - 8, x2: d.x + 8, y2: d.y + 8 }));
+      const overlap = (a, b) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1))
+        * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+      const spots = [
+        [11, 5, 'start'], [-11, 5, 'end'], [0, -12, 'middle'], [0, 22, 'middle'],
+        [9, -9, 'start'], [9, 19, 'start'], [-9, -9, 'end'], [-9, 19, 'end'],
+      ];
+      dots.slice().sort((a, b) => Math.hypot(b.x - centerX, b.y - centerY) - Math.hypot(a.x - centerX, a.y - centerY))
+        .forEach((d) => {
+          const w = d.text.length * 7.4 + 4;
+          let best = null;
+          spots.forEach(([dx, dy, anchor]) => {
+            const tx = d.x + dx;
+            const ty = d.y + dy;
+            const x1 = anchor === 'start' ? tx : anchor === 'end' ? tx - w : tx - w / 2;
+            const box = { x1, y1: ty - LABEL_H + 3, x2: x1 + w, y2: ty + 3 };
+            let cost = boxes.reduce((s, b) => s + overlap(box, b), 0);
+            if (box.x1 < plotLeft || box.x2 > plotRight || box.y1 < plotTop || box.y2 > plotBottom) cost += 5000;
+            if (!best || cost < best.cost) best = { cost, tx, ty, anchor, box };
+          });
+          boxes.push(best.box);
+          Object.assign(d, best);
+        });
+      const pointNodes = dots.map(({ point, x, y, text, tx, ty, anchor }) => {
         const color = rrgColorFor(point.Quadrant);
+        const dim = focus && point.symbol !== focus;
         return `
-          <circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="7" fill="${color}" stroke="var(--rrg-paper)" stroke-width="2">
-            <title>${escapeSvg(point.symbol)}: ${Number(point.RS_Ratio).toFixed(2)}, ${Number(point.RS_Momentum).toFixed(2)} (${escapeSvg(point.Quadrant)})</title>
-          </circle>
-          <text x="${(x + (rightSide ? 10 : -10)).toFixed(2)}" y="${labelY.toFixed(2)}" fill="var(--rrg-ink)" font-size="13" font-weight="700" text-anchor="${rightSide ? 'start' : 'end'}">${escapeSvg(point.label)}</text>
+          <g class="rrgx-pt" data-symbol="${escapeSvg(point.symbol)}" opacity="${dim ? 0.3 : 1}" style="cursor:pointer">
+            <circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${point.symbol === focus ? 9 : 7}" fill="${color}" stroke="var(--rrg-paper)" stroke-width="2">
+              <title>${escapeSvg(text)}: RS-Ratio ${Number(point.RS_Ratio).toFixed(2)}, RS-Momentum ${Number(point.RS_Momentum).toFixed(2)} (${escapeSvg(point.Quadrant)}${point.read ? `, ${escapeSvg(point.read)}` : ''})</title>
+            </circle>
+            <text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" fill="var(--rrg-ink)" font-size="13" font-weight="700" text-anchor="${anchor}" paint-order="stroke" stroke="var(--rrg-paper)" stroke-width="3">${escapeSvg(text)}</text>
+          </g>
         `;
       }).join('');
 
@@ -1768,7 +1817,6 @@
           <text x="${plotRight - 22}" y="${plotBottom - 22}" fill="var(--rrg-weakening)" font-size="21" font-weight="800" text-anchor="end">Weakening</text>
           <text x="${(plotLeft + plotRight) / 2}" y="${height - 16}" fill="var(--rrg-ink)" font-size="16" font-weight="700" text-anchor="middle">RS-Ratio</text>
           <text x="24" y="${(plotTop + plotBottom) / 2}" fill="var(--rrg-ink)" font-size="16" font-weight="700" text-anchor="middle" transform="rotate(-90 24 ${(plotTop + plotBottom) / 2})">RS-Momentum</text>
-          <text x="${(plotLeft + plotRight) / 2}" y="${plotBottom - 16}" fill="var(--rrg-ink-2)" font-size="22" font-weight="800" opacity="0.35" text-anchor="middle">NEPSE / RRG</text>
           ${trailNodes}
           ${pointNodes}
         </svg>`;

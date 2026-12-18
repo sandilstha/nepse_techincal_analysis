@@ -1888,3 +1888,55 @@ class NrbKfiFile(models.Model):
     class Meta:
         db_table = "nrb_kfi_file"
         ordering = ["-period"]
+
+
+class AdjustedPrice(models.Model):
+    """Bonus/rights-adjusted daily prices, computed HERE (services/price_adjust).
+
+    Replaces the upstream ``nepse_todayprice_adj`` feed, which froze on
+    2026-07-10 when its host went offline. Built from NEPSE's own daily rows:
+    on an ex-date NEPSE's ``previous_close`` is the adjusted prior close, so
+    ``previous_close / prior close`` is the factor for every earlier bar. The
+    latest session is the anchor (adjusted == traded price); ``factor`` is the
+    cumulative multiplier applied to this row's raw prices.
+    """
+    symbol = models.CharField(max_length=20, db_index=True)
+    business_date = models.DateField(db_index=True)
+    open_price = models.DecimalField(max_digits=12, decimal_places=2)
+    high_price = models.DecimalField(max_digits=12, decimal_places=2)
+    low_price = models.DecimalField(max_digits=12, decimal_places=2)
+    close_price = models.DecimalField(max_digits=12, decimal_places=2)
+    open_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    high_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    low_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    close_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    factor = models.DecimalField(max_digits=16, decimal_places=10)
+    volume = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = "price_adjusted"
+        unique_together = ("symbol", "business_date")
+        ordering = ["symbol", "business_date"]
+
+
+class PriceAdjustmentEvent(models.Model):
+    """One corporate-action price adjustment (ex-date) found in NEPSE's data,
+    labelled from the dividend history where a bonus record matches."""
+    symbol = models.CharField(max_length=20, db_index=True)
+    ex_date = models.DateField(db_index=True)
+    factor = models.DecimalField(max_digits=12, decimal_places=8,
+                                 help_text="previous_close(ex) / close(day before)")
+    prior_close = models.DecimalField(max_digits=12, decimal_places=2)
+    adjusted_prior_close = models.DecimalField(max_digits=12, decimal_places=2)
+    reason = models.CharField(max_length=60, blank=True, default="",
+                              help_text='"Bonus 10%" or "Rights / other"')
+    bonus_percent = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+    # True when a dividend record exists near the ex-date but its bonus % does
+    # not explain the factor — worth a look.
+    flagged = models.BooleanField(default=False)
+    found_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "price_adjustment_event"
+        unique_together = ("symbol", "ex_date")
+        ordering = ["-ex_date", "symbol"]
