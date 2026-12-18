@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'"
         href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/nrb-monthly.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
@@ -49,6 +50,7 @@
     <button class="dsx-tab" data-tab="morningstar" role="tab">Morning Star</button>
     <button class="dsx-tab" data-tab="grading" role="tab">Sector Grading</button>
     <button class="dsx-tab" data-tab="hydro" role="tab">Hydropower</button>
+    <button class="dsx-tab" data-tab="nrb" role="tab">Banks (NRB)</button>
     <button class="dsx-tab" data-tab="checklist" role="tab">Daily Checklist</button>
     {% if bonds %}<button class="dsx-tab" data-tab="bonds" role="tab">Bonds &amp; Debentures</button>{% endif %}
     <button class="dsx-tab" data-tab="auction" role="tab">Latest YTM</button>
@@ -183,6 +185,9 @@
       <div class="dsx-ad-note" id="sg-note"></div>
     </div>
   </section>
+
+  <!-- ── Banks (NRB): every bank's monthly figures from NRB's own statistics ── -->
+  <section class="dsx-panel" id="panel-nrb"><div id="nrb-rank-host"></div></section>
 
   <!-- ── Hydropower (DoED royalty register: plants, monthly energy sales, map) ── -->
   <section class="dsx-panel" id="panel-hydro">
@@ -578,6 +583,7 @@
 <script defer src="{% static 'core_analysis/js/sector-grading.js' %}?v={{ asset_version }}"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/nrb-monthly.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/daily-checklist.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/debenture-auction.js' %}?v={{ asset_version }}"></script>
 <script>

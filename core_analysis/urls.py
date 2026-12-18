@@ -35,6 +35,7 @@ from .views import (
 )
 from .seasonal_views import seasonal_export
 from .grading_views import sector_grading_api
+from .nrb_views import nrb_bank_api, nrb_ranking_api
 from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
                           hydro_research_edit_api, hydro_series_api)
 from .auction_views import debenture_auction_api
@@ -137,6 +138,8 @@ urlpatterns = [
     # More specific than the catch-all below, so both must come first.
     path('stock/sop/', stock360_sop_view, name='stock360_sop'),
     path('bonds/', bond_desk_view, name='bond_desk'),
+    path('nrb/api/bank/', nrb_bank_api, name='nrb_bank_api'),
+    path('nrb/api/ranking/', nrb_ranking_api, name='nrb_ranking_api'),
     path('hydro/', hydro_desk_view, name='hydro_desk'),
     path('hydro/api/', hydro_api, name='hydro_api'),
     path('hydro/api/series/', hydro_series_api, name='hydro_series_api'),

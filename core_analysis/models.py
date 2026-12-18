@@ -1790,3 +1790,65 @@ class ListedShares(models.Model):
 
     def __str__(self):
         return f"{self.symbol} {self.listed_shares:,}"
+
+
+class NrbInstitution(models.Model):
+    """A bank / financial institution as NRB names it in its monthly statistics.
+
+    NRB's bank-wise sheets use their own short codes ("Kumari", "Global",
+    "Citizen"); this maps each to its NEPSE symbol, matched by full name from the
+    file's own name list (sheet C16). ``symbol`` is blank for institutions that
+    are not listed (e.g. RBB).
+    """
+    nrb_code = models.CharField(max_length=40, primary_key=True)
+    full_name = models.CharField(max_length=255, blank=True, default="")
+    group = models.CharField(max_length=40, blank=True, default="",
+                             help_text="Commercial Bank / Development Bank / Finance Company / ...")
+    symbol = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_institution"
+        ordering = ["nrb_code"]
+
+    def __str__(self):
+        return f"{self.nrb_code} -> {self.symbol or '-'}"
+
+
+class NrbBfiMonthly(models.Model):
+    """One line item of one institution for one month, from NRB's
+    "Banking and Financial Statistics, Monthly" workbook.
+
+    sheet: BS = statement of assets & liabilities (C8), PL = profit & loss (C9,
+    fiscal-year-to-date), LOAN = loans by sector / product / collateral (C10).
+    ``item`` is the line's path ("Liabilities / DEPOSITS / Savings"), stable across
+    months even when NRB renumbers lines. Values are Rs million, as published.
+    """
+    period = models.CharField(max_length=7, db_index=True, help_text="BS year-month, e.g. 2083-07")
+    sheet = models.CharField(max_length=4)
+    nrb_code = models.CharField(max_length=40, db_index=True)
+    item = models.CharField(max_length=255)
+    position = models.IntegerField(default=0)
+    value = models.DecimalField(max_digits=20, decimal_places=4, null=True)
+
+    class Meta:
+        db_table = "nrb_bfi_monthly"
+        unique_together = (("period", "sheet", "nrb_code", "item"),)
+        indexes = [models.Index(fields=["nrb_code", "sheet", "period"])]
+
+    def __str__(self):
+        return f"{self.period} {self.nrb_code} {self.sheet} {self.item}"
+
+
+class NrbMonthlyFile(models.Model):
+    """Each monthly workbook loaded, so a sync only downloads new months."""
+    period = models.CharField(max_length=7, primary_key=True)
+    label = models.CharField(max_length=80, blank=True, default="", help_text="e.g. 2083-07(Mid Nov, 2026)")
+    url = models.URLField(max_length=500)
+    rows = models.IntegerField(default=0)
+    institutions = models.IntegerField(default=0)
+    loaded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_monthly_file"
+        ordering = ["-period"]

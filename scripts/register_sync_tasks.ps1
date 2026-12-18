@@ -86,6 +86,19 @@ Register-ScheduledTask -TaskName 'NEPSE Hydro Research Sync' -TaskPath $path -Ac
     -Description 'Hydropower analyst Google Sheet + NEA daily energy panel. Log: logs\hydro_research_sync.log' | Out-Null
 Write-Host "registered daily 09:00  NEPSE Hydro Research Sync"
 
+# NRB monthly bank statistics (Stock 360 "NRB Monthly" card, Fundamentals -> Banks (NRB)): every day
+# 09:05. NRB publishes about once a month; a run with nothing new is one list-page request.
+$nrb     = Join-Path $root 'scripts\nrb_monthly_sync.bat'
+$action  = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$nrb`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At '09:05'
+$set     = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+               -ExecutionTimeLimit (New-TimeSpan -Minutes 15) `
+               -MultipleInstances IgnoreNew -DontStopOnIdleEnd
+Register-ScheduledTask -TaskName 'NEPSE NRB Monthly Sync' -TaskPath $path -Action $action `
+    -Trigger $trigger -Settings $set -Force `
+    -Description 'NRB Banking and Financial Statistics, Monthly (bank-wise sheets). Log: logs\nrb_monthly_sync.log' | Out-Null
+Write-Host "registered daily 09:05  NEPSE NRB Monthly Sync"
+
 # Live floorsheet: every minute 10:45 (pre-open)-15:40, Monday-Friday. Each run is one quick poll of
 # NEPSE-API; after the 15:00 close it copies the broker numbers NEPSE publishes then (Broker Grip etc.
 # show today from ~15:05). Outside that window the command exits at once.

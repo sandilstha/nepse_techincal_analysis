@@ -1,7 +1,7 @@
-"""Upload the latest NEPSE data to every Hugging Face dataset in one go (six datasets).
+"""Upload the latest NEPSE data to every Hugging Face dataset in one go (seven datasets).
 
 Usage (from the project root, with the venv):
-    venv\\Scripts\\python scripts\\hf_upload_all.py                    # all six datasets
+    venv\\Scripts\\python scripts\\hf_upload_all.py                    # all seven datasets
     venv\\Scripts\\python scripts\\hf_upload_all.py --only indices prices
 
 Each dataset has its own exporter (scripts/export_*_hf.py) that rebuilds the parquet
@@ -34,6 +34,7 @@ DATASETS = {
     "financials": ("export_financials_hf.py", "sandil716/Financial_Financialstatement"),
     "mutualfund": ("export_mutualfund_hf.py", "sandil716/MutualFund"),
     "hydro": ("export_hydro_hf.py", "sandil716/Hydro_Research"),
+    "nrb": ("export_nrb_hf.py", "sandil716/NRB_Bank_Monthly"),
 }
 TIMEOUT = 1800   # seconds per dataset; the floorsheet is the slow one
 

@@ -564,6 +564,14 @@ def bond_desk_view(request):
     })
 
 
+def _is_nrb_bank(symbol):
+    try:
+        from .models import NrbInstitution
+        return NrbInstitution.objects.filter(symbol=symbol).exists()
+    except Exception:          # table missing on an old database: no card, not an error
+        return False
+
+
 @require_GET
 def stock360_view(request, symbol=None):
     """Render Stock 360 for one symbol (falls back to the latest-traded name)."""
@@ -581,6 +589,8 @@ def stock360_view(request, symbol=None):
         "freshness": _freshness((payload.get("quote") or {}).get("as_of")),
         # None for ordinary equities; the NAV panel renders only for funds.
         "fund_nav": _fund_nav(sym, (payload.get("quote") or {}).get("close")),
+        # Banks and finance companies in NRB's monthly bank-wise statistics.
+        "nrb_bank": _is_nrb_bank(sym),
         "asset_version": _asset_version(),
     }
     return render(request, "core_analysis/stock360.html", context)

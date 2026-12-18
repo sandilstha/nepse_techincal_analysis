@@ -4754,3 +4754,78 @@ class MutualFundPublicStatementTests(TestCase):
             ("BS", "INVESTMENTS"): 100.5, ("BS", "Fund Supervisor Fee"): 1.0,
             ("BS", "NAV per Unit"): 10.03, ("IS", "Fund Supervisor Fee"): 2.0,
             ("IS", "Net Income"): -5.0})
+
+
+class NrbMonthlyParserTests(TestCase):
+    """NRB bank-wise sheets: nesting, label cleanup, month-on-month P&L."""
+
+    def test_clean_keeps_numbers_that_are_not_numbering(self):
+        from core_analysis.services.nrb_monthly import _clean
+        self.assertEqual(_clean("                    1.1.2.2  3 to 6 months Fixed Account"),
+                         "3 to 6 months Fixed Account")
+        self.assertEqual(_clean(_clean("1.1.2.2  3 to 6 months")), "3 to 6 months")
+        self.assertEqual(_clean("a. Paid-up Capital"), "Paid-up Capital")
+        self.assertEqual(_clean("e  Non Residents"), "Non Residents")
+
+    def test_balance_sheet_paths(self):
+        from core_analysis.services.nrb_monthly import parse_bankwise
+        rows = [
+            (None, None, "Amt in Mn of Rs"),
+            (None, "S.N.", "BFI Name", "AAA", "BBB"),
+            (None, None, "Liabilities"),
+            (None, 5, "Other Liabilities", 40, 4),
+            (None, None, "      1. Sundry Creditors", 1, 0),
+            (None, None, "      2. Loan Loss Provision", 12, 2),
+            (None, None, "Assets"),
+            (None, 1, "LIQUID FUNDS", 100, 9),
+            (None, None, "b. Bank Balance", 90, 8),
+            (None, None, "    1. In Nepal Rastra Bank", 80, 7),
+            (None, None, "        Domestic Currency", 80, 7),
+            (None, None, "c. Money at Call", 10, 1),
+            (None, 4, "LOANS & ADVANCES", 500, 50),
+            (None, None, "4.1 LOANS & ADVANCES", 500, 50),
+            (None, None, "     a. Private  Sector", 450, 45),
+            (None, "TOTAL ASSETS", None, 640, 64),
+        ]
+        got = {p: v for _, p, v in parse_bankwise(rows, "BS")["AAA"]}
+        self.assertEqual(got["Liabilities / Other Liabilities / Loan Loss Provision"], 12)
+        self.assertEqual(got["Assets / LIQUID FUNDS / Bank Balance / In Nepal Rastra Bank / Domestic Currency"], 80)
+        self.assertEqual(got["Assets / LIQUID FUNDS / Money at Call"], 10)
+        self.assertEqual(got["Assets / LOANS & ADVANCES / LOANS & ADVANCES / Private Sector"], 450)
+        self.assertEqual(got["Assets / TOTAL ASSETS"], 640)
+
+    def test_pl_dotted_numbering_nests(self):
+        from core_analysis.services.nrb_monthly import parse_bankwise
+        rows = [
+            (None, "BFI Name", "AAA"),
+            (None, "Expenses"),
+            (None, "7.   Provision for Risk ", 30),
+            (None, "     7.1  Loan loss Provision", 30),
+            (None, "     7.1.1  General Loan loss Provision", 20),
+            (None, "            7.1.1.1 Pass Loan Loss Provision", 5),
+            (None, "     7.1.2  Special Loan Loss Provision", 10),
+            (None, "12.  Net Profit", 99),
+        ]
+        got = {p: v for _, p, v in parse_bankwise(rows, "PL")["AAA"]}
+        self.assertIn("Expenses / Provision for Risk / Loan loss Provision / "
+                      "General Loan loss Provision / Pass Loan Loss Provision", got)
+        self.assertEqual(got["Expenses / Provision for Risk / Loan loss Provision / "
+                             "Special Loan Loss Provision"], 10)
+        self.assertEqual(got["Expenses / Net Profit"], 99)
+
+    def test_monthly_flows_from_ytd(self):
+        from core_analysis.services.nrb_monthly import monthly_flows
+        s = monthly_flows({"2083-04": {"net_profit_ytd": 70.0},
+                           "2083-05": {"net_profit_ytd": 120.0},
+                           "2083-03": {"net_profit_ytd": 900.0}})
+        self.assertEqual(s["2083-04"]["net_profit_month"], 70.0)   # Shrawan = first month of FY
+        self.assertEqual(s["2083-05"]["net_profit_month"], 50.0)
+
+    def test_listing_regex(self):
+        from core_analysis.services.nrb_monthly import _ENTRY
+        html = ('<a href="https://www.nrb.org.np/bfr/2083-07mid-nov-2026/" target="_blank">'
+                '2083-07(Mid Nov, 2026)</a> <a href="https://www.nrb.org.np/contents/uploads/'
+                '2026/12/Kartik_2083_Publish.xlsx" class="font-weight-bold">xlsx</a>')
+        self.assertEqual(_ENTRY.findall(html), [(
+            "2083-07", "Mid Nov, 2026",
+            "https://www.nrb.org.np/contents/uploads/2026/12/Kartik_2083_Publish.xlsx")])
