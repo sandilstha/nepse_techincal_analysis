@@ -8,6 +8,8 @@ Writes to --out (default: hf_data/hf_nrb/ in the project):
     data/lines.parquet         nrb_bfi_monthly: every line of every institution, every month, as published
     data/bank_monthly.parquet  one row per institution-month: key figures + derived ratios + month's own P&L
     data/institutions.parquet  nrb_institution: NRB short code -> full name, group, NEPSE symbol
+    data/kfi_quarterly.parquet nrb_kfi: quarterly Key Financial Indicators of commercial banks
+                               (spread, base rate, NPL, CAR, CCAR, CD ratio, ...), one row per bank-quarter
     README.md                  dataset card
 Rebuilt in full each run; the Hub skips files whose bytes are unchanged.
 Source tables are filled by `manage.py sync_nrb_monthly` (services/nrb_monthly.py).
@@ -100,6 +102,30 @@ def lines(symbols):
                          ("value_npr_mn", F)]))
 
 
+KFI_METRICS = ["spread", "base_rate", "npl", "net_npl", "car", "ccar", "cd_ratio", "net_liquidity", "slr",
+               "core_capital", "total_capital", "total_deposit", "lcy_deposit", "total_loan", "lcy_loan",
+               "agriculture_pct", "energy_pct", "tourism_pct", "msme_pct", "it_pct", "export_pct",
+               "prescribed_total_pct", "individual_deposit"]
+
+
+def kfi_quarterly(symbols):
+    with connection.cursor() as cur:
+        cur.execute("SELECT period, bank_name, nrb_code, metric, value FROM nrb_kfi")
+        raw = cur.fetchall()
+    by = {}
+    for period, name, code, metric, value in raw:
+        r = by.setdefault((period, name), {"period": period, "bank_name": name, "nrb_code": code or None})
+        r[metric] = None if value is None else float(value)
+    rows = [by[k] for k in sorted(by)]
+    for r in rows:
+        r["quarter"] = month_label(r["period"])
+        r["fiscal_year"] = fiscal_year(r["period"])
+        r["symbol"] = symbols.get(r["nrb_code"]) if r["nrb_code"] else None
+    spec = [("period", S), ("quarter", S), ("fiscal_year", S), ("bank_name", S), ("nrb_code", S),
+            ("symbol", S)] + [(m, F) for m in KFI_METRICS]
+    return pa.table({n: [r.get(n) for r in rows] for n, _ in spec}, schema=pa.schema(spec))
+
+
 KEYS = list(nrb.METRICS) + ["nii_ytd", "loan_deposit_pct", "net_profit_month", "nii_month",
                             "provision_month", "interest_income_month"]
 
@@ -137,6 +163,8 @@ configs:
   data_files: "data/lines.parquet"
 - config_name: institutions
   data_files: "data/institutions.parquet"
+- config_name: kfi_quarterly
+  data_files: "data/kfi_quarterly.parquet"
 ---
 
 # NRB Bank Monthly Statistics (Nepal)
@@ -170,6 +198,17 @@ pulled out (`deposits`, `loans`, `total_assets`, `capital_fund`, `loan_loss_prov
 - `*_month` = the month's own figure: this month's year-to-date less last month's
   (Shrawan's year-to-date is already the month)
 
+**kfi_quarterly**: NRB's quarterly *Key Financial Indicators of Commercial Banks*
+(https://www.nrb.org.np/category/key-financial-indicators/?department=bsd), one row per
+bank-quarter: `spread`, `base_rate`, `npl`, `net_npl`, `car`, `ccar`, `cd_ratio` (NRB's
+regulatory ratio), liquidity, capital (NPR million) and priority-sector lending shares, all in
+percent unless noted. `period` is the quarter-end month (Ashwin `-06` = Q1, Poush `-09`,
+Chaitra `-12`, Ashadh `-03` = Q4). {kfi_quarters} quarters, {kfi_first} to {kfi_last}; spread and
+base rate are published from Chaitra 2077. Banks that later merged into another keep their old
+name with a blank `nrb_code`. Commercial banks only; NRB publishes no such table for
+development banks or finance companies in this series. A few quarters NRB posted without a
+file are missing.
+
 **Notes.** Figures are unaudited monthly returns; banks book most provisions at quarter-end, so
 monthly profit swings in Ashwin, Poush, Chaitra and Ashadh. `symbol` is the NEPSE ticker where
 the institution is listed (blank for e.g. Rastriya Banijya Bank). Parsed lines were checked
@@ -197,6 +236,7 @@ DESCR = {
     "bank_monthly": "One row per institution-month: key figures, ratios, month's own P&L",
     "lines": "Every published line: balance sheet, P&L (year to date), loans",
     "institutions": "NRB short code, full name, group, NEPSE symbol",
+    "kfi_quarterly": "Quarterly KFI per commercial bank: spread, NPL, CAR, CD ratio, base rate",
 }
 
 
@@ -212,7 +252,8 @@ def main():
     with_data = [(c, n, g, s) for c, n, g, s, f in zip(
         inst["nrb_code"].to_pylist(), inst["full_name"].to_pylist(), inst["group"].to_pylist(),
         inst["symbol"].to_pylist(), inst["first_period"].to_pylist()) if f]
-    tables = {"bank_monthly": bank_monthly(with_data), "lines": lines(symbols), "institutions": inst}
+    tables = {"bank_monthly": bank_monthly(with_data), "lines": lines(symbols), "institutions": inst,
+              "kfi_quarterly": kfi_quarterly(symbols)}
 
     rows = []
     for name, t in tables.items():
@@ -225,10 +266,12 @@ def main():
     if not periods:
         print("nrb: no data loaded yet; run manage.py sync_nrb_monthly first")
         return
+    kq = sorted(set(tables["kfi_quarterly"]["period"].to_pylist()))
     (out / "README.md").write_text(CARD.format(
         table="\n".join(rows), repo=REPO_ID, n_months=len(periods), first=periods[0], last=periods[-1],
         first_label=month_label(periods[0]), last_label=month_label(periods[-1]),
-        n_inst=len(with_data)), encoding="utf-8")
+        n_inst=len(with_data), kfi_quarters=len(kq), kfi_first=kq[0] if kq else "-",
+        kfi_last=kq[-1] if kq else "-"), encoding="utf-8")
     print(f"nrb: {len(with_data)} institutions, {len(periods)} months {periods[0]} .. {periods[-1]}")
 
     if args.no_upload:

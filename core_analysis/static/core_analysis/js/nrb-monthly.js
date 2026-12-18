@@ -69,8 +69,27 @@
       kpi("Loan-loss provision held", cr(L.loan_loss_provision) + " cr",
           Y ? pct(growth(L.loan_loss_provision, Y.loan_loss_provision), true) + " YoY" : "") +
       kpi("Provision charged · FYTD", cr(L.provision_ytd, 1) + " cr",
-          Y ? "last year " + cr(Y.provision_ytd, 1) + " cr" : "") +
-      "</div>";
+          Y ? "last year " + cr(Y.provision_ytd, 1) + " cr" : "");
+    // Quarterly Key Financial Indicators (commercial banks only): spread, NPL, CAR.
+    var K = (d.kfi || []), KL = K[K.length - 1], KY = null;
+    if (KL) {
+      var want = (+KL.period.slice(0, 4) - 1) + KL.period.slice(4);
+      K.forEach(function (q) { if (q.period === want) KY = q; });
+      var chg = function (k) {
+        if (!KY || KY[k] == null || KL[k] == null) return "";
+        var dlt = KL[k] - KY[k];
+        return (dlt >= 0 ? "+" : "") + dlt.toFixed(2) + " pts YoY";
+      };
+      html +=
+        kpi("NPL (bad loans)", '<span class="' + (KL.npl >= 5 ? "nrb-down" : KL.npl < 3 ? "nrb-up" : "") + '">' +
+            (KL.npl != null ? KL.npl.toFixed(2) + "%" : "—") + "</span>", chg("npl") + " · " + esc(quarterName(KL.period))) +
+        kpi("Capital adequacy (CAR)", KL.car != null ? KL.car.toFixed(2) + "%" : "—",
+            "CCAR " + (KL.ccar != null ? KL.ccar.toFixed(2) + "%" : "—") + " · NRB minimum 11%") +
+        kpi("Spread", KL.spread != null ? KL.spread.toFixed(2) + "%" : "—",
+            (KL.base_rate != null ? "base rate " + KL.base_rate.toFixed(2) + "% · " : "") + chg("spread")) +
+        kpi("CD ratio (NRB)", KL.cd_ratio != null ? KL.cd_ratio.toFixed(2) + "%" : "—", "regulatory limit 90%");
+    }
+    html += "</div>";
 
     // monthly profit bars, last 24 months
     var last = rows.slice(-24).filter(function (r) { return r.net_profit_month != null; });
@@ -106,12 +125,25 @@
                "</td><td>" + cr(r.net_profit_ytd, 1) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
 
+    if (K.length) {
+      var f2 = function (v) { return v == null ? "—" : v.toFixed(2); };
+      mixHtml += '<div class="nrb-sub">Quarterly indicators (%)</div><div class="nrb-wrap" style="max-height:300px">' +
+        '<table class="nrb-table"><thead><tr><th>Quarter</th><th>Spread</th><th>Base rate</th><th>NPL</th>' +
+        "<th>Net NPL</th><th>CAR</th><th>CCAR</th><th>CD ratio</th></tr></thead><tbody>" +
+        K.slice().reverse().slice(0, 16).map(function (q) {
+          return "<tr><td>" + esc(quarterName(q.period)) + "</td><td>" + f2(q.spread) + "</td><td>" + f2(q.base_rate) +
+                 '</td><td class="' + (q.npl >= 5 ? "nrb-down" : "") + '">' + f2(q.npl) + "</td><td>" + f2(q.net_npl) +
+                 "</td><td>" + f2(q.car) + "</td><td>" + f2(q.ccar) + "</td><td>" + f2(q.cd_ratio) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    }
     html += '<div class="nrb-two"><div>' + mixHtml + "</div><div>" + tbl + "</div></div>";
     html += '<div class="nrb-note"><b>Source:</b> NRB "Banking and Financial Statistics, Monthly", ' +
       esc(d.latest_label) + " (NRB name: " + esc(d.nrb_code) + "). Unaudited monthly figures; NRB publishes each " +
       "month about four weeks after it ends. Profit and income are fiscal-year-to-date in NRB's file; the month's " +
       "own figure is this month's total less last month's. Banks book most provisions at quarter-end, so " +
-      "monthly profit jumps around Ashwin, Poush, Chaitra and Ashadh.</div>";
+      "monthly profit jumps around Ashwin, Poush, Chaitra and Ashadh." +
+      (K.length ? " Spread, NPL, CAR and CD ratio come from NRB's quarterly <b>Key Financial Indicators</b> " +
+        "of commercial banks (" + K.length + " quarters loaded)." : "") + "</div>";
     el.innerHTML = html;
   }
 
@@ -129,8 +161,17 @@
     { k: "provision_ytd", t: "Provision FYTD", f: function (v) { return cr(v, 1); } },
     { k: "net_profit_ytd", t: "Net profit FYTD", f: function (v) { return cr(v, 1); } },
     { k: "profit_growth", t: "Profit YoY", f: function (v) { return pct(v, true); } },
+    { k: "spread", t: "Spread %", kfi: true, f: function (v) { return v == null ? "—" : v.toFixed(2); } },
+    { k: "npl", t: "NPL %", kfi: true, f: function (v) {
+        return v == null ? "—" : '<span class="' + (v >= 5 ? "nrb-down" : v < 3 ? "nrb-up" : "") + '">' + v.toFixed(2) + "</span>"; } },
+    { k: "car", t: "CAR %", kfi: true, f: function (v) {
+        return v == null ? "—" : '<span class="' + (v < 11.5 ? "nrb-down" : "") + '">' + v.toFixed(2) + "</span>"; } },
     { k: "loan_loss_provision", t: "LLP held", f: function (v) { return cr(v); } }
   ];
+  function quarterName(p) {                  // quarter-end month: "Ashwin 2083 (Q1)"
+    var q = { "06": "Q1", "09": "Q2", "12": "Q3", "03": "Q4" }[String(p).slice(5, 7)];
+    return monthName(p) + (q ? " (" + q + ")" : "");
+  }
 
   function ranking(el) {
     if (!el || el.dataset.ready) return;
@@ -164,12 +205,13 @@
         return (x - y) * state.dir;
       });
       var t = el.querySelector("#nrb-rank");
-      t.innerHTML = "<thead><tr>" + COLS.map(function (c) {
+      var cols = COLS.filter(function (c) { return !c.kfi || state.hasKfi; });
+      t.innerHTML = "<thead><tr>" + cols.map(function (c) {
         var on = c.k === state.sort;
         return '<th data-k="' + c.k + '" class="' + (c.l ? "l " : "") + (on ? "sorted" : "") +
                '" data-dir="' + (on ? (state.dir > 0 ? "▴" : "▾") : "") + '">' + esc(c.t) + "</th>";
       }).join("") + "</tr></thead><tbody>" + (rows.length ? rows.map(function (r) {
-        return "<tr>" + COLS.map(function (c) {
+        return "<tr>" + cols.map(function (c) {
           if (c.k === "symbol") {
             var name = esc(r.name || r.code);
             return '<td class="l" title="' + name + '">' + (r.symbol
@@ -178,7 +220,7 @@
           }
           return "<td>" + c.f(r[c.k]) + "</td>";
         }).join("") + "</tr>";
-      }).join("") : '<tr><td colspan="' + COLS.length + '" class="nrb-empty">No banks match.</td></tr>') + "</tbody>";
+      }).join("") : '<tr><td colspan="' + cols.length + '" class="nrb-empty">No banks match.</td></tr>') + "</tbody>";
       [].forEach.call(t.querySelectorAll("th"), function (th) {
         th.addEventListener("click", function () {
           var k = th.getAttribute("data-k");
@@ -193,7 +235,7 @@
       el.querySelector("#nrb-head").textContent = "Loading…";
       getJSON(RANK_API, { group: state.group, period: state.period }).then(function (d) {
         if (!d.ok) { el.querySelector("#nrb-head").textContent = d.error || "No data."; return; }
-        state.rows = d.rows; state.period = d.period;
+        state.rows = d.rows; state.period = d.period; state.hasKfi = !!d.kfi_period;
         g.innerHTML = d.groups.map(function (x) {
           return '<option' + (x === d.group ? " selected" : "") + ">" + esc(x) + "</option>"; }).join("");
         p.innerHTML = d.periods.map(function (x) {
@@ -202,7 +244,10 @@
         el.querySelector("#nrb-head").innerHTML = "<b>" + d.rows.length + " " + esc(d.group.toLowerCase()) +
           (d.rows.length === 1 ? "" : "s") + " · " + esc(monthName(d.period)) + "</b> · deposits " + cr(tot("deposits")) +
           " cr · loans " + cr(tot("loans")) + " cr · net profit FYTD " + cr(tot("net_profit_ytd"), 1) + " cr" +
-          (tot("net_profit_prev_ytd") ? " (" + pct(growth(tot("net_profit_ytd"), tot("net_profit_prev_ytd")), true) + " YoY)" : "");
+          (tot("net_profit_prev_ytd") ? " (" + pct(growth(tot("net_profit_ytd"), tot("net_profit_prev_ytd")), true) + " YoY)" : "") +
+          (d.kfi_period ? '<br>Spread, NPL and CAR: NRB quarterly Key Financial Indicators, <b>' +
+            esc(quarterName(d.kfi_period)) + "</b> (the newest quarter at or before this month). " +
+            'NPL in <span class="nrb-down">red</span> at 5% or more, CAR in red below 11.5% (NRB minimum 11%).' : "");
         draw();
       }).catch(function () { el.querySelector("#nrb-head").textContent = "Could not load NRB data."; });
     }

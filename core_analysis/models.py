@@ -1852,3 +1852,39 @@ class NrbMonthlyFile(models.Model):
     class Meta:
         db_table = "nrb_monthly_file"
         ordering = ["-period"]
+
+
+class NrbKfi(models.Model):
+    """NRB quarterly "Key Financial Indicators" of commercial banks, one metric per row.
+
+    Source: https://www.nrb.org.np/category/key-financial-indicators/?department=bsd
+    (one PDF per quarter). Metrics: capital (core_capital, car, ccar), liquidity
+    (cd_ratio, net_liquidity, slr), base_rate, spread, npl, net_npl, priority-sector
+    shares. Percentages as published; amounts in Rs million. ``period`` is the BS
+    year-month of the quarter end (Ashwin = -06, Poush = -09, Chaitra = -12, Ashadh = -03),
+    so it lines up with NrbBfiMonthly. ``nrb_code`` is blank for banks that have since
+    merged away and no longer appear in the monthly statistics.
+    """
+    period = models.CharField(max_length=7, db_index=True)
+    bank_name = models.CharField(max_length=160)
+    nrb_code = models.CharField(max_length=40, blank=True, default="", db_index=True)
+    metric = models.CharField(max_length=40)
+    value = models.DecimalField(max_digits=20, decimal_places=4, null=True)
+
+    class Meta:
+        db_table = "nrb_kfi"
+        unique_together = (("period", "bank_name", "metric"),)
+
+
+class NrbKfiFile(models.Model):
+    """Each quarterly KFI file loaded."""
+    period = models.CharField(max_length=7, primary_key=True)
+    label = models.CharField(max_length=120, blank=True, default="")
+    url = models.URLField(max_length=500)
+    banks = models.IntegerField(default=0)
+    metrics = models.CharField(max_length=400, blank=True, default="")
+    loaded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_kfi_file"
+        ordering = ["-period"]

@@ -4829,3 +4829,38 @@ class NrbMonthlyParserTests(TestCase):
         self.assertEqual(_ENTRY.findall(html), [(
             "2083-07", "Mid Nov, 2026",
             "https://www.nrb.org.np/contents/uploads/2026/12/Kartik_2083_Publish.xlsx")])
+
+
+class NrbKfiParserTests(TestCase):
+    """NRB quarterly Key Financial Indicators PDF table parsing."""
+
+    def test_period_of_quarter_labels(self):
+        from core_analysis.services.nrb_kfi import period_of
+        self.assertEqual(period_of("2083-84 (Mid October 2026)"), "2083-06")
+        self.assertEqual(period_of("2082-83 (Mid-January 2026)"), "2082-09")
+        self.assertEqual(period_of("2082-83 (Mid April 2026)"), "2082-12")
+        self.assertEqual(period_of("2082-83 (Mid July 2026)"), "2083-03")
+        self.assertEqual(period_of("2072-73 (Mid August 2015- Mid July 2016)"), "2073-03")
+
+    def test_numbers_with_layout_spaces(self):
+        from core_analysis.services.nrb_kfi import _num
+        self.assertEqual(float(_num("3 .38")), 3.38)
+        self.assertEqual(float(_num("2 8,902")), 28902)
+        self.assertIsNone(_num("-"))
+
+    def test_table_columns_found_by_header_text(self):
+        from core_analysis.services.nrb_kfi import _parse_table
+        table = [
+            ["", "", "Solvency", "", "Liquidity", "Spread * (In %)", "NPL (In %)", "Net NPL (In %)"],
+            ["No.", "Code of Bank", "Core Capital", "CAR (In %)", "CD Ratio* (In %)", "", "", ""],
+            ["1", "Nepal Bank Limited", "2 8,902", "13.64", "62.14", "3 .38", "4.61", "1.20"],
+            ["", "Sub Total", "93,919", "12.45", "57.29", "3.37", "4.37", "1.08"],
+            ["Grand Total", "", "628,615", "12.17", "69.89", "3.24", "5.71", "1.25"],
+        ]
+        rows = _parse_table(table)
+        self.assertEqual(len(rows), 1)                     # subtotals dropped
+        name, v = rows[0]
+        self.assertEqual(name, "Nepal Bank Limited")
+        self.assertEqual({k: float(x) for k, x in v.items()}, {
+            "core_capital": 28902, "car": 13.64, "cd_ratio": 62.14,
+            "spread": 3.38, "npl": 4.61, "net_npl": 1.20})

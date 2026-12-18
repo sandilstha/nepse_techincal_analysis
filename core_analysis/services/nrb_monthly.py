@@ -524,11 +524,14 @@ def bank_view(symbol):
     yoy = f"{int(latest[:4]) - 1}{latest[4:]}"
     labels = dict(NrbMonthlyFile.objects.values_list("period", "label"))
     rows = [dict(period=p, label=labels.get(p, p), **series[p]) for p in periods]
+    from core_analysis.services import nrb_kfi
     return {
         "ok": True, "symbol": symbol, "nrb_code": inst.nrb_code, "name": inst.full_name,
         "group": inst.group, "latest": latest, "latest_label": labels.get(latest, latest),
         "yoy_period": yoy if yoy in series else None,
         "rows": rows,
+        # quarterly KFI (spread, NPL, CAR...): commercial banks only
+        "kfi": nrb_kfi.history(inst.nrb_code),
         "units": "Rs million",
     }
 
@@ -544,6 +547,10 @@ def ranking(period=None, group="Commercial Bank"):
     insts = NrbInstitution.objects.all()
     if group:
         insts = insts.filter(group=group)
+    from core_analysis.services import nrb_kfi
+    # Newest quarterly KFI at or before this month (spread, NPL, CAR). Quarterly, so a
+    # month between quarter-ends shows the previous quarter's figures.
+    kfi = nrb_kfi.latest_for(insts.values_list("nrb_code", flat=True), period)
     out = []
     for inst in insts:
         s = metrics(inst.nrb_code, [period, yoy])
@@ -561,11 +568,16 @@ def ranking(period=None, group="Commercial Bank"):
             "deposit_growth": g("deposits"), "loan_growth": g("loans"),
             "profit_growth": g("net_profit_ytd"), "nii_growth": g("nii_ytd"),
             "net_profit_prev_ytd": then.get("net_profit_ytd"),
+            **{k: (kfi.get(inst.nrb_code) or {}).get(k)
+               for k in ("spread", "npl", "car", "ccar", "base_rate", "cd_ratio")},
+            "kfi_period": (kfi.get(inst.nrb_code) or {}).get("period"),
         })
     out.sort(key=lambda r: -(r.get("total_assets") or 0))
     labels = dict(NrbMonthlyFile.objects.values_list("period", "label"))
     groups = sorted({g for g in NrbInstitution.objects.values_list("group", flat=True) if g})
+    kfi_periods = sorted({r["kfi_period"] for r in out if r.get("kfi_period")})
     return {"ok": True, "period": period, "label": labels.get(period, period),
+            "kfi_period": kfi_periods[-1] if kfi_periods else None,
             "yoy_period": yoy, "group": group, "groups": groups, "rows": out,
             "periods": list(NrbMonthlyFile.objects.values_list("period", flat=True)),
             "units": "Rs million"}
