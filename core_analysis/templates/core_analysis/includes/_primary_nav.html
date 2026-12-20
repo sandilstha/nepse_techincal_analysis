@@ -61,11 +61,7 @@ means the menu works wherever the nav is included, with no per-page wiring.
     <span class="mi-nav-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/></svg>
     </span>Market Insights</a>
-  <a href="{% url 'crud_dashboard' %}?active_tab=backtest"
-     class="mi-nav-link {% if active_section == 'strategy' %}active{% endif %}">
-    <span class="mi-nav-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 7-8"/><path d="M16 4h5v5"/></svg>
-    </span>Strategy Simulator</a>
+  {# The Strategy Simulator is a group inside Technical Analysis (see crud_dashboard.html). #}
   <a href="{% url 'crud_dashboard' %}?active_tab=stage_backtest"
      class="mi-nav-link {% if active_section == 'technical' %}active{% endif %}">
     <span class="mi-nav-icon" aria-hidden="true">

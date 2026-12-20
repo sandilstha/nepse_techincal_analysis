@@ -66,6 +66,50 @@
   content: none;
 }
 
+/* Technical Analysis: group switch (Market Analysis | Strategy Simulator) above
+   the sub-tabs. Hidden in the RRG and Workbench sections. */
+#workspaceTabs .ta-group-item {
+  display: none;
+  order: 1;
+  flex: 0 0 auto;
+}
+
+#workspaceTabs.nav-section-strategy .ta-group-item,
+#workspaceTabs.nav-section-advanced .ta-group-item {
+  display: flex;
+}
+
+#workspaceTabs.nav-section-strategy .nav-row-break,
+#workspaceTabs.nav-section-advanced .nav-row-break {
+  display: block;
+}
+
+#workspaceTabs .ta-group-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  margin: 12px 0 4px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-2);
+  font: 700 0.875rem/1 'Manrope', sans-serif;
+}
+
+#workspaceTabs .ta-group-tab:hover,
+#workspaceTabs .ta-group-tab:focus-visible {
+  border-color: var(--line-bright);
+  color: var(--ink-1);
+}
+
+#workspaceTabs .ta-group-tab.active {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 /* Stage Analysis: primary controls, eight model parameters, and filter footer. */
 #stageForm {
   display: flex;

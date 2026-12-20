@@ -1250,6 +1250,18 @@ class RrgAnalyticsTests(unittest.TestCase):
 
 
 class WorkbenchSecurityTests(SimpleTestCase):
+    def test_strategy_simulator_lives_inside_technical_analysis(self):
+        for tab, section in (("stage_backtest", "advanced"), ("backtest", "strategy"),
+                             ("sop_combined", "strategy")):
+            html = self.client.get("/workbench/", {"active_tab": tab}).content.decode()
+            nav = html.split('<nav class="mi-primary-nav"', 1)[1].split("</nav>", 1)[0]
+            self.assertNotIn("Strategy Simulator", nav)
+            active = nav.split('class="mi-nav-link active"', 1)[1].split("</a>", 1)[0]
+            self.assertIn("Technical Analysis", active)
+            self.assertIn(f"nav-section-{section}", html)
+            self.assertIn('data-primary-section="strategy"', html)
+            self.assertIn('data-primary-section="advanced"', html)
+
     def test_workbench_routes_redirect_anonymous_users_to_admin_login(self):
         client = Client()
         checks = [
