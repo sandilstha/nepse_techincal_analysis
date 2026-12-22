@@ -57,6 +57,9 @@ def _clean(request):
     br = (g.get("broker") or "").strip()
     if br.isdigit() and len(br) <= 6:
         p["broker"] = br
+    rate = (g.get("rate") or "").strip()
+    if re.fullmatch(r"s-[a-z_]{1,30}|r-\d{1,6}", rate):
+        p["rate"] = rate
     n = (g.get("n") or "").strip()
     if n.isdigit():
         p["n"] = n
@@ -72,6 +75,11 @@ def _clean(request):
     if (g.get("all") or "").strip().lower() in ("1", "true", "yes"):
         p["all"] = "1"
     return p
+
+
+def _nrb_choices():
+    from core_analysis.services import nrb_rates
+    return nrb_rates.choices()
 
 
 def nepse_data_view(request, slug=None):
@@ -105,6 +113,7 @@ def nepse_data_view(request, slug=None):
         "symbol_optional": slug != "stock-trading",
         "dates": nr.price_dates(180),
         "index_names": nr.index_names() if "index" in spec.get("controls", []) else [],
+        "nrb_choices": _nrb_choices() if "nrb_rate" in controls else [],
         "latest": {
             "price": nr.latest_price_date(),
             "index": nr.latest_index_date(),
@@ -135,6 +144,8 @@ def _export_name(slug, params, ext):
     parts = [slug]
     if params.get("symbol"):
         parts.append(params["symbol"])
+    if params.get("rate"):
+        parts.append(params["rate"])
     if params.get("start") or params.get("end"):
         parts.append((params.get("start", "") + "_to_" + params.get("end", "")).strip("_"))
     elif params.get("date"):

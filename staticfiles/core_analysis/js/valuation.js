@@ -78,8 +78,14 @@
   /* The relative (sector-median P/E) half of the verdict comes from the
    * fundamentals feed. On Stock 360 this promise was shared with the ratio
    * cards; here the page owns it. */
-  var FUNDA_READY = getJSON("/fundamentals/api/?symbol=" + encodeURIComponent(SYM))
+  var FUNDA_URL = "/fundamentals/api/?symbol=" + encodeURIComponent(SYM);
+  var FUNDA_REPLY = fetch(FUNDA_URL, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+  var FUNDA_READY = FUNDA_REPLY
+    .then(function (x) { return x.ok ? x.body : null; })
     .catch(function () { return null; });
+  // fundamentals.js runs next and needs the same reply: it takes this one instead of asking again.
+  window.FA_FIRST = { url: FUNDA_URL, reply: FUNDA_REPLY };
 
   var risks = [], opps = [];
   function flushRO() {}

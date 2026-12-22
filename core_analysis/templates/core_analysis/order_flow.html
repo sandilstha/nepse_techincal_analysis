@@ -1,0 +1,71 @@
+{% extends "core_analysis/base.html" %}
+{% load static %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'core_analysis/css/order-flow.css' %}?v={{ of_version }}">{% endblock %}
+
+{% block content %}
+<div class="of" id="orderFlow" data-api="{% url 'order_flow_api' %}" data-stock-api="{% url 'order_flow_stock_api' %}"
+     data-stock-page="{% url 'stock360' %}">
+  <div class="of-bar">
+    <label class="of-search">
+      <span class="sr-only">Find a stock</span>
+      <input type="search" id="ofFind" list="ofSyms" placeholder="Search stocks" autocomplete="off">
+      <datalist id="ofSyms"></datalist>
+    </label>
+    <select id="ofSector" class="of-select" aria-label="Sector"><option value="">All sectors</option></select>
+    <button type="button" class="of-info" id="ofInfoBtn" aria-expanded="false" aria-controls="ofInfo" title="How this board works">i</button>
+    <span class="of-status" id="ofStatus">Loading…</span>
+    <div class="of-seg" id="ofTf" role="group" aria-label="Timeframe">
+      {% for t in timeframes %}<button type="button" data-tf="{{ t }}"{% if t == 15 %} class="on"{% endif %}>{{ t }}m</button>{% endfor %}
+    </div>
+    <dl class="of-stats" id="ofStats"></dl>
+  </div>
+
+  <div class="of-info-box" id="ofInfo" hidden>
+    <p><b>Built from the floorsheet.</b> Every figure comes from the day's trades: live during the session, the official floorsheet after it. Change is against the previous close.</p>
+    <p><b>Build-ups.</b> NEPSE has no futures, so there is no open interest; volume stands in for it.
+      <em>Long build-up</em> = price up on at least the volume a stock normally trades by this time of day.
+      <em>Short build-up</em> = price down on that volume. Moves on less volume show as <em>low-volume rise / fall</em>.
+      Only stocks with Rs 10 lakh traded are ranked.</p>
+    <p><b>Score 0–100</b> = move against the stock's own average daily move (30) + volume against normal (25) + where the price sits in the day's range (20) + bars closing the same way on the chosen timeframe (15) + right side of VWAP (10).
+      <b>The five dots</b>: right side of VWAP · top/bottom 30% of the day's range · volume 1.5× normal · past the 20-day high/low · a break of structure that way.</p>
+    <p><b>Setup</b> (chosen timeframe, previous session and today): <em>BOS</em> close beyond the last swing with the trend · <em>CHoCH</em> first close beyond the last swing against it · <em>OB</em> order block, the last opposite candle before that break · <em>SWEEP</em> a bar that pokes past a swing and closes back · <em>RETEST</em> price back in the order block and holding.
+      Levels are the previous session's floor pivots. Zone = order block (else VWAP to price), stop just beyond it, target the next pivots. This is a reading of the tape, not advice.</p>
+  </div>
+
+  <div class="of-grid">
+    <section class="of-panel of-session" aria-label="Session paths">
+      <div class="of-sess-head">
+        <span class="of-count of-up-t"><b id="ofUp">–</b> up</span>
+        <span class="of-sess-title" id="ofSessTitle">Every stock's change through the session</span>
+        <span class="of-count of-down-t"><b id="ofDown">–</b> down</span>
+      </div>
+      <div class="of-race-wrap">
+        <canvas id="ofRace" aria-label="Change from previous close through the session, one line per stock"></canvas>
+        <div class="of-tip" id="ofRaceTip" hidden></div>
+      </div>
+      <div class="of-sectors" id="ofSectors" aria-label="Average change by sector"></div>
+    </section>
+
+    <section class="of-panel of-lists" aria-label="Build-up rankings">
+      <div class="of-list" id="ofLongs" data-side="long">
+        <h2 class="of-h of-up-t">Long build-up</h2>
+        <div class="of-tiles"></div>
+      </div>
+      <div class="of-list" id="ofShorts" data-side="short">
+        <h2 class="of-h of-down-t">Short build-up</h2>
+        <div class="of-tiles"></div>
+      </div>
+    </section>
+
+    <section class="of-panel of-focus" aria-label="Setups">
+      <div id="ofPinned"></div>
+      <div class="of-cards" id="ofLongCards"></div>
+      <div class="of-cards" id="ofShortCards"></div>
+    </section>
+  </div>
+  <p class="of-foot" id="ofFoot"></p>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'core_analysis/js/order-flow.js' %}?v={{ of_version }}"></script>{% endblock %}

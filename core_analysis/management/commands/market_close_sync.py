@@ -164,6 +164,7 @@ class Command(BaseCommand):
         if not do_price and not do_floor and not do_index:
             self.stdout.write(self.style.SUCCESS(
                 f"[{stamp}] {day}: already up to date — nothing to sync."))
+            self._run("saved results", "build_saved_results")
             # A Workbench sync may have brought the day in before any scheduled
             # pass, so the push must happen here too. Repeats are cheap: the
             # upload is skipped when the month's parquet is byte-identical.
@@ -218,6 +219,9 @@ class Command(BaseCommand):
         #
         # Best-effort by design: a warming failure must never mark the sync bad.
         self._warm_caches()
+        # Slow desk results go to SQL, where every server reads them. Not part of
+        # `results`: a failure here leaves the desks slower, not the sync bad.
+        self._run("saved results", "build_saved_results")
         # Forward-test record: snapshot today's A/D scores AFTER the day's data
         # landed. Every historical split has been consumed by feature selection,
         # so the only clean test left is scores logged BEFORE their outcomes
@@ -366,22 +370,18 @@ class Command(BaseCommand):
         forward test is only clean if the record provably predates the outcome,
         so an existing file is left untouched even on --force re-runs.
 
-        Reads the scan over HTTP from the running server (same reason as
-        _warm_caches: LocMem cache is per-process, and the server has just been
-        warmed, so this is a cache hit there). Best-effort — a failure logs a
-        warning and never marks the sync bad.
+        Reads the scan build_saved_results has just put in SQL. It used to ask the
+        web server over HTTP, which silently failed from 2026-09-30 once another
+        app answered on that port. Best-effort — a failure logs a warning and
+        never marks the sync bad.
         """
         import json
-        import urllib.request
         from pathlib import Path
 
-        base = os.environ.get("WARM_BASE_URL", "http://127.0.0.1:8501").rstrip("/")
+        from core_analysis.services.accumulation import accumulation_scan
+
         try:
-            req = urllib.request.Request(
-                base + "/floorsheet/api/accumulation/?range=1m",
-                headers={"User-Agent": "market_close_sync/forward-log"})
-            with urllib.request.urlopen(req, timeout=300) as r:
-                scan = json.loads(r.read())
+            scan = accumulation_scan(range_key="1m")
         except Exception as exc:
             self.stdout.write(self.style.WARNING(f"    forward-log: scan fetch failed ({exc})"))
             return

@@ -539,6 +539,13 @@
       th.appendChild(el("span", "fm-yr", c.fy));
       th.appendChild(el("span", "fm-q", "Q" + c.quarter));
       if (i === 0) th.appendChild(el("span", "fm-latest-chip", "Latest"));
+      var backed = (c.kalash_lines || 0) + (c.kalash_same || 0);
+      if (backed) {
+        var src = el("span", "fm-src", "Kalash " + backed + "/" + c.lines);
+        src.title = (c.kalash_lines || 0) + " lines taken from Kalash Stock, " +
+          (c.kalash_same || 0) + " the same on Kalash Stock; the rest from funda.aurasrp";
+        th.appendChild(src);
+      }
       htr.appendChild(th);
     });
     thead.appendChild(htr);
@@ -553,6 +560,7 @@
       m.columns.forEach(function (c, i) {
         var cls = (bandByKey[c.key] ? "fm-band" : "") + (i === 0 ? " fm-new" : "");
         var td = tdEl(fmtCell(row.values[c.key], row.fmt), cls.trim() || null);
+        markSource(td, row, c.key);
         // Per-cell QoQ under the value — plain data rows only (section/total rows
         // get dedicated growth sub-rows below; QoQ of a % metric is confusing).
         if (!row.header && !isTotal && row.fmt !== "pct") {
@@ -571,6 +579,41 @@
       }
     });
     els.fmTable.appendChild(tbody);
+    sourceNote(m);
+  }
+
+  // Kalash Stock figures are used ahead of funda.aurasrp (sync_kalash): mark them.
+  function markSource(td, row, key) {
+    var refused = row.refused && row.refused[key];
+    if (row.kalash && row.kalash.indexOf(key) !== -1) {
+      td.classList.add("fm-k");
+      td.title = "From Kalash Stock";
+    } else if (refused) {
+      td.classList.add("fm-kx");
+      td.title = "Kalash Stock shows " + fmtCell(refused.value, row.fmt) +
+        " - kept this figure: " + refused.reason;
+    } else if (row.same && row.same.indexOf(key) !== -1) {
+      td.title = "Same on Kalash Stock";
+    }
+  }
+
+  function sourceNote(m) {
+    var wrap = els.fmTable.parentNode;
+    var note = wrap.parentNode.querySelector(".fm-srcnote");
+    var any = m.columns.some(function (c) { return c.kalash_lines || c.kalash_same; }) ||
+      m.rows.some(function (r) { return r.refused; });
+    if (!any) { if (note) note.remove(); return; }
+    if (!note) {
+      note = el("div", "fm-srcnote");
+      wrap.parentNode.insertBefore(note, wrap);   // above the table: always in view
+    }
+    note.innerHTML = "";
+    note.appendChild(el("span", "fm-key fm-key-k"));
+    note.appendChild(document.createTextNode("From Kalash Stock"));
+    note.appendChild(el("span", "fm-key fm-key-x"));
+    note.appendChild(document.createTextNode("Kalash differs, this figure kept (hover for why)"));
+    note.appendChild(el("span", "fm-srcrest",
+      "Other figures: funda.aurasrp. \u201cKalash n/N\u201d = lines Kalash backs in that quarter."));
   }
 
   // Column geometry follows the period count, so 5 quarters don't sit marooned
@@ -1224,8 +1267,11 @@
     var url = cfg.apiUrl + "?symbol=" + encodeURIComponent(sym);
     if (fy) url += "&fy=" + encodeURIComponent(fy);
     if (quarter != null) url += "&quarter=" + encodeURIComponent(quarter);
-    fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+    var first = window.FA_FIRST;          // already requested by the page's own script
+    window.FA_FIRST = null;
+    (first && first.url === url ? first.reply :
+      fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); }))
       .then(function (res) {
         if (!res.ok || !res.body.ok) {
           showStatus(res.body.error || "Unable to load fundamentals.");

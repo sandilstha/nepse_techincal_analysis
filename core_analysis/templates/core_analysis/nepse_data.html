@@ -47,6 +47,17 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
         <select id="nd-symbol" class="dsx-select"></select>
       </label>
     {% endif %}
+    {% if 'nrb_rate' in controls %}
+      <label class="dsx-field">Rate
+        <select id="nd-rate" class="dsx-select">
+          <option value="">Newest reading of every rate</option>
+          {% for key, label, rates in nrb_choices %}<optgroup label="{{ label }}">
+            {% if rates|length > 1 %}<option value="s-{{ key }}">{{ label }}: all, history</option>{% endif %}
+            {% for id, name in rates %}<option value="r-{{ id }}">{{ name }}</option>{% endfor %}
+          </optgroup>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
     {% if 'index' in controls %}
       <label class="dsx-field">Index
         <select id="nd-index" class="dsx-select">
@@ -112,6 +123,13 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
 
   <div class="nd-note" id="nd-note" hidden></div>
 
+  {% if slug == 'nrb-rates' %}
+  <div class="dsx-card nrb-chart-card" id="nrb-chart-card" hidden>
+    <div class="dsx-card-head neutral" id="nrb-chart-title"></div>
+    <div id="nrb-chart"></div>
+  </div>
+  {% endif %}
+
   <div class="dsx-card">
     {# "neutral": the bare .dsx-card-head is white-on-transparent, readable only #}
     {# over the coloured buy/sell/hold gradients. #}
@@ -125,6 +143,12 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
       <button type="button" class="nd-page-btn" data-go="last">Last »</button>
     </div>
   </div>
+
+  {% if slug == 'nrb-rates' %}
+  <p class="nrb-source">Source: <a href="https://www.nrb.org.np/cmfm_rates/short_term_rates" target="_blank" rel="noopener">Nepal Rastra Bank</a>,
+    values as published, checked every morning. <span id="nrb-checked"></span>
+    Dates NRB lists with a rate of 0 (no auction or nothing reported) are left out. When NRB gives two different rates for one date, both are shown.</p>
+  {% endif %}
 
 </div>
 
@@ -148,5 +172,9 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
     symbolOptional: {{ symbol_optional|yesno:"true,false" }}
   };
 </script>
+{% if slug == 'nrb-rates' %}
+<script src="{% static 'core_analysis/vendor/apexcharts.min.js' %}"></script>
+<script src="{% static 'core_analysis/js/nrb-rates.js' %}?v={{ asset_version }}"></script>
+{% endif %}
 <script src="{% static 'core_analysis/js/nepse-data.js' %}?v={{ asset_version }}"></script>
 {% endblock %}

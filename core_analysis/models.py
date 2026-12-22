@@ -1940,3 +1940,102 @@ class PriceAdjustmentEvent(models.Model):
         db_table = "price_adjustment_event"
         unique_together = ("symbol", "ex_date")
         ordering = ["-ex_date", "symbol"]
+
+
+class ComputedResult(models.Model):
+    """A finished calculation kept for fast reading (services/saved_results)."""
+    key = models.CharField(max_length=150, unique=True, help_text='e.g. "screen|1Y", "forecast|NABIL", "accumulation|1m"')
+    stamp = models.CharField(max_length=32, help_text="Hash of code version + source data; a different hash means out of date")
+    data_date = models.DateField(null=True, blank=True, help_text="Newest session in the result")
+    payload = models.TextField(help_text="The result as JSON")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "computed_result"
+        ordering = ["key"]
+
+
+class NrbRate(models.Model):
+    """One interest rate NRB publishes (services/nrb_rates), e.g. "91 Days" in Treasury bills."""
+    rate_id = models.IntegerField(primary_key=True, help_text="NRB's own id for the rate")
+    rate_type = models.CharField(max_length=30, help_text="SHORT_TERM_RATE / POLICY_RATE / LENDING_RATE")
+    section = models.CharField(max_length=30, db_index=True)
+    name = models.CharField(max_length=120)
+    position = models.IntegerField(default=0)
+    checked_at = models.DateTimeField(null=True, blank=True, help_text="Last successful check with NRB")
+
+    class Meta:
+        db_table = "nrb_rate"
+        ordering = ["position"]
+
+    def __str__(self):
+        return f"{self.section}: {self.name}"
+
+
+class NrbRateValue(models.Model):
+    """One published reading, in percent. 0 = NRB listed the date with no rate (no auction / not reported).
+
+    ``seq`` separates different values NRB lists for the same date, in NRB's order (the last one is
+    the current one). Exact repeats are stored once.
+    """
+    rate = models.ForeignKey(NrbRate, on_delete=models.CASCADE, related_name="values")
+    date = models.DateField(db_index=True)
+    seq = models.PositiveSmallIntegerField(default=0)
+    value = models.DecimalField(max_digits=9, decimal_places=4)
+    loaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "nrb_rate_value"
+        unique_together = (("rate", "date", "seq"),)
+        ordering = ["rate", "date", "seq"]
+
+
+class KalashStatement(models.Model):
+    """One statement for one quarter exactly as Kalash Stock publishes it.
+
+    Filled by ``sync_kalash`` (services/kalash_fundamentals.py). ``items`` is the
+    JSON list of lines in Kalash's own order: [{"name", "level", "bold", "value"}],
+    values in Rs. '000 like fundamentals_financialstatdbs. fs_type is BS, IS or
+    KF (key financials, kept for reference only). The BS and IS lines are copied
+    into fundamentals_financialstatdbs ahead of the funda.aurasrp figures; every
+    change is logged in KalashChange.
+    """
+    ticker = models.CharField(max_length=20, db_index=True)
+    fs_type = models.CharField(max_length=4)
+    fiscal_year_ad = models.CharField(max_length=10)      # '2026/27'
+    quarter = models.PositiveSmallIntegerField()
+    items = models.TextField()
+    fetched_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "kalash_statement"
+        unique_together = (("ticker", "fs_type", "fiscal_year_ad", "quarter"),)
+        ordering = ["ticker", "fs_type", "fiscal_year_ad", "quarter"]
+
+    def __str__(self):
+        return f"{self.ticker} {self.fs_type} {self.fiscal_year_ad} Q{self.quarter}"
+
+
+class KalashChange(models.Model):
+    """Each figure Kalash changed (or was refused for) in fundamentals_financialstatdbs.
+
+    ``old_amount`` is the figure before Kalash's first change (NULL when Kalash
+    added a line we did not have), so ``sync_kalash --undo`` can put it back.
+    status: applied / rejected (reason says which check failed; ours was kept).
+    """
+    ticker = models.CharField(max_length=20, db_index=True)
+    fs_type = models.CharField(max_length=4)
+    fiscal_year_ad = models.CharField(max_length=10)
+    quarter = models.PositiveSmallIntegerField()
+    item_code = models.CharField(max_length=80)
+    kalash_item = models.CharField(max_length=255, blank=True, default="")
+    old_amount = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True)
+    new_amount = models.DecimalField(max_digits=20, decimal_places=4)
+    status = models.CharField(max_length=10, default="applied")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    changed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "kalash_change"
+        unique_together = (("ticker", "fs_type", "fiscal_year_ad", "quarter", "item_code"),)
+        ordering = ["ticker", "fiscal_year_ad", "quarter", "fs_type", "item_code"]

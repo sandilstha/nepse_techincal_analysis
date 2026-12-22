@@ -40,6 +40,8 @@
     switch (type) {
       case "int": return v == null ? "—" : nf(v, 0);
       case "num": return nf(v, 2);
+      case "num4": return nf(v, 4);
+      case "chg4": return v == null ? "—" : (Number(v) > 0 ? "+" : "") + nf(v, 4);   // uncoloured: a higher rate is not "good"
       case "rs": return rs(v);
       case "pct": return v == null || v === "" ? "—" : nf(v, 2) + "%";
       case "signed":
@@ -74,7 +76,7 @@
       for (var i = 0; i < ND.columns.length; i++) {
         if (ND.columns[i].key === state.sort) col = ND.columns[i];
       }
-      var numeric = col && ["num", "int", "rs", "pct", "signed"].indexOf(col.type) > -1;
+      var numeric = col && ["num", "num4", "chg4", "int", "rs", "pct", "signed"].indexOf(col.type) > -1;
       // Copy before sorting: sorting `state.rows` in place would make the
       // unsorted order unrecoverable and fight the filter above.
       rows = rows.slice().sort(function (a, b) {
@@ -136,6 +138,7 @@
 
     var m = state.meta || {};
     var bits = [];
+    if (m.scope) bits.push(m.scope);
     if (m.date) bits.push(m.date);
     if (m.symbol) bits.push(m.symbol);
     if (m.from && m.to) bits.push(m.from === m.to ? m.from : m.from + " → " + m.to);
@@ -204,7 +207,7 @@
   // the CSV / Excel download, so a download is exactly the report on screen.
   function collectFilters() {
     var p = new URLSearchParams();
-    ["date", "symbol", "start", "end", "n", "broker"].forEach(function (k) {
+    ["date", "symbol", "start", "end", "n", "broker", "rate"].forEach(function (k) {
       var node = el("nd-" + k);
       if (node && node.value) p.set(k, node.value);
     });
@@ -237,6 +240,7 @@
         state.meta = d.meta || {};
         if (!(d.meta && d.meta.server_paged)) state.page = 1;
         render();
+        document.dispatchEvent(new CustomEvent("nd:loaded", { detail: state.meta }));
       })
       .catch(function () {
         state.rows = []; state.meta = {};
@@ -401,6 +405,7 @@
 
   // ── boot ───────────────────────────────────────────────────────────────
   function seedDates() {
+    if (ND.slug === "nrb-rates") return;      // empty dates = the whole history
     var d = el("nd-date");
     if (d && !d.value) {
       d.value = ND.slug === "floor-sheet" ? (ND.latest.floorsheet || ND.latest.price)
@@ -425,9 +430,14 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    // The report tabs scroll sideways; make sure the open one is visible.
+    var tab = document.querySelector(".nd-tab.active");
+    if (tab) document.fonts.ready.then(function () {
+      tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 40;
+    });
     seedDates();
 
-    ["nd-date", "nd-start", "nd-end", "nd-n", "nd-index", "nd-all", "nd-broker"].forEach(function (id) {
+    ["nd-date", "nd-start", "nd-end", "nd-n", "nd-index", "nd-all", "nd-broker", "nd-rate"].forEach(function (id) {
       var n = el(id);
       if (n) n.addEventListener("change", load);
     });

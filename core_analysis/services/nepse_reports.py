@@ -923,6 +923,11 @@ def _margin_trade(p):
     return {"rows": rows, "meta": {"count": len(rows)}}
 
 
+def _nrb_rates(p):
+    from core_analysis.services import nrb_rates
+    return nrb_rates.report(p)
+
+
 # ── registry ───────────────────────────────────────────────────────────────
 # slug -> title, blurb, filter controls, columns, builder.
 # "controls" names the filter widgets the page renders; the generic template
@@ -1104,13 +1109,29 @@ REPORTS = {
             {"key": "source", "label": "Source", "type": "str"},
         ],
     },
+    "nrb-rates": {
+        "title": "NRB Data",
+        "blurb": "Nepal Rastra Bank interest rates since 2007: treasury bills, interbank, repo, "
+                 "policy rates, and banks' deposit and lending rates.",
+        "controls": ["nrb_rate", "daterange"],
+        "builder": _nrb_rates,
+        "columns": [
+            {"key": "date", "label": "Date", "type": "date"},
+            {"key": "section", "label": "Group", "type": "str"},
+            {"key": "rate", "label": "Rate", "type": "str"},
+            {"key": "value", "label": "Rate %", "type": "num4"},
+            {"key": "change", "label": "Change (points)", "type": "chg4"},
+            {"key": "prev", "label": "Previous %", "type": "num4"},
+            {"key": "prev_date", "label": "Previous Date", "type": "date"},
+        ],
+    },
 }
 
 # Menu order mirrors the exchange's own navigation, so anyone used to
 # nepalstock.com finds the same items in the same sequence.
 REPORT_ORDER = [
     "floor-sheet", "indices", "stock-trading", "market-cap", "n-day-average",
-    "todays-price", "sector-summary", "market-summary", "margin-trade",
+    "todays-price", "sector-summary", "market-summary", "margin-trade", "nrb-rates",
 ]
 
 

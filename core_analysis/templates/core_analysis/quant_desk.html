@@ -1,0 +1,90 @@
+{% extends "core_analysis/base.html" %}
+{% load static %}
+
+{% block extra_css %}<link rel="stylesheet" href="{% static 'core_analysis/css/quant-desk.css' %}?v={{ quant_version }}">{% endblock %}
+
+{% block content %}
+<div class="qd" id="quantDesk"
+     data-screen="{% url 'quant_screen_api' %}" data-profile="{% url 'quant_profile_api' %}"
+     data-corr="{% url 'quant_corr_api' %}" data-symbols="{% url 'symbol_autocomplete' %}"
+     data-stock="{% url 'stock360' %}" data-forecast="{% url 'quant_forecast_api' %}" data-excel="{% url 'quant_forecast_excel' %}">
+  <div class="qd-bar">
+    <div class="qd-tabs" role="tablist" aria-label="Statistics views">
+      <button type="button" role="tab" data-view="screen">Screener</button>
+      <button type="button" role="tab" data-view="profile">Stock / index detail</button>
+      <button type="button" role="tab" data-view="corr">Correlation</button>
+      <button type="button" role="tab" data-view="forecast">Forecast</button>
+      <button type="button" role="tab" data-view="guide">SOP</button>
+    </div>
+    <div class="qd-seg" id="qdPeriod" role="group" aria-label="Period">
+      <button type="button" data-p="1Y">1 year</button><button type="button" data-p="2Y">2 years</button>
+      <button type="button" data-p="3Y">3 years</button><button type="button" data-p="ALL">All</button>
+    </div>
+  </div>
+
+  <section class="qd-view" id="qd-screen" hidden>
+    <div class="qd-filters">
+      <input type="search" id="qdFind" class="qd-in" placeholder="Find symbol or name" aria-label="Find symbol or name">
+      <select id="qdSector" class="qd-in" aria-label="Group"></select>
+      <div class="qd-seg" id="qdCols" role="group" aria-label="Columns">
+        <button type="button" data-c="price">Returns</button><button type="button" data-c="risk">Risk</button>
+        <button type="button" data-c="market">Vs NEPSE</button><button type="button" data-c="beta">Beta</button>
+        <button type="button" data-c="stats">Statistics</button>
+      </div>
+      <div class="qd-seg" id="qdFreq" role="group" aria-label="Return interval" hidden>
+        <button type="button" data-f="D">Daily</button><button type="button" data-f="W">Weekly</button>
+        <button type="button" data-f="M">Monthly (EN)</button><button type="button" data-f="B">Monthly (BS)</button>
+      </div>
+      <label class="qd-check"><input type="checkbox" id="qdFull"> Full history only</label>
+      <button type="button" class="qd-btn" id="qdCsv">Download CSV</button>
+      <span class="qd-note" id="qdCount" aria-live="polite"></span>
+    </div>
+    <p class="qd-note qd-colnote" id="qdColNote" hidden></p>
+    <div class="qd-scroll"><table class="qd-table" id="qdTable"><thead></thead><tbody></tbody></table></div>
+    <p class="qd-note" id="qdScreenNote"></p>
+  </section>
+
+  <section class="qd-view" id="qd-profile" hidden>
+    <form class="qd-filters" id="qdPick" autocomplete="off">
+      <div class="qd-ac"><input type="search" id="qdSym" class="qd-in" placeholder="Type a stock or index" aria-label="Stock or index"><div class="qd-ac-list" id="qdSymList" hidden></div></div>
+      <button type="submit" class="qd-btn">Show</button>
+    </form>
+    <div id="qdProfile"></div>
+  </section>
+
+  <section class="qd-view" id="qd-corr" hidden>
+    <form class="qd-filters" id="qdCorrForm" autocomplete="off">
+      <div class="qd-ac"><input type="search" id="qdCorrSym" class="qd-in" placeholder="Add a stock or index" aria-label="Add a stock or index"><div class="qd-ac-list" id="qdCorrList" hidden></div></div>
+      <button type="submit" class="qd-btn">Add</button>
+      <button type="button" class="qd-btn" id="qdCorrSectors">Sector indices</button>
+      <button type="button" class="qd-btn" id="qdCorrClear">Clear</button>
+    </form>
+    <div class="qd-chips" id="qdChips"></div>
+    <div id="qdCorr"></div>
+  </section>
+
+  <section class="qd-view" id="qd-forecast" hidden>
+    <form class="qd-filters qf-form" id="qfForm" autocomplete="off">
+      <label>Stock or index<span class="qd-ac"><input type="search" id="qfSym" class="qd-in"><span class="qd-ac-list" id="qfSymList" hidden></span></span></label>
+      <label>Starting price<input type="number" id="qfStart" class="qd-in" min="0" step="any" placeholder="Last close"></label>
+      <label>Target price<input type="number" id="qfTarget" class="qd-in" min="0" step="any" placeholder="Optional"></label>
+      <label>Lower price<input type="number" id="qfFloor" class="qd-in" min="0" step="any" placeholder="Optional"></label>
+      <label>Extra horizon, sessions<input type="number" id="qfDays" class="qd-in" min="5" max="252" step="1" placeholder="5 to 252"></label>
+      <label>Assumed growth<select id="qfDrift" class="qd-in"><option value="zero">None (tested best)</option><option value="shrunk">Cautious</option><option value="hist">Same as the past</option></select></label>
+      <label>Paths per model<select id="qfPaths" class="qd-in"><option value="10000">10,000</option><option value="20000">20,000</option></select></label>
+      <label class="qd-check"><input type="checkbox" id="qfCap" checked> Apply daily limit</label>
+      <button type="submit" class="qd-btn">Run</button>
+      <a class="qd-btn" id="qfExcel" href="#" hidden>Download Excel</a>
+    </form>
+    <div id="qfOut"></div>
+  </section>
+
+  <section class="qd-view" id="qd-guide" hidden>{% include "core_analysis/includes/_quant_sop.html" %}</section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'core_analysis/vendor/apexcharts.min.js' %}"></script>
+<script src="{% static 'core_analysis/js/quant-forecast.js' %}?v={{ quant_version }}"></script>
+<script src="{% static 'core_analysis/js/quant-desk.js' %}?v={{ quant_version }}"></script>
+{% endblock %}

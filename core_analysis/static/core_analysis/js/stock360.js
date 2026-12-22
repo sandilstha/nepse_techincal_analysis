@@ -219,8 +219,14 @@
    * One fetch, two consumers: the ratio cards here and the RELATIVE half of the
    * valuation block below. Sharing the promise keeps them from disagreeing and
    * saves a round trip. */
-  var FUNDA_READY = getJSON("/fundamentals/api/?symbol=" + encodeURIComponent(SYM))
+  var FUNDA_URL = "/fundamentals/api/?symbol=" + encodeURIComponent(SYM);
+  var FUNDA_REPLY = fetch(FUNDA_URL, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); });
+  var FUNDA_READY = FUNDA_REPLY
+    .then(function (x) { return x.ok ? x.body : null; })
     .catch(function () { return null; });
+  // fundamentals.js runs next and needs the same reply: it takes this one instead of asking again.
+  window.FA_FIRST = { url: FUNDA_URL, reply: FUNDA_REPLY };
 
   FUNDA_READY.then(function (d) {
     if (!d || !d.ok) throw 0;

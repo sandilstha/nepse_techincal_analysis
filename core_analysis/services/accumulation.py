@@ -556,6 +556,20 @@ def _symbol_flow(buy_cells, sell_cells):
     }
 
 
+SAVED_RANGES = ("1w", "1m", "3m")      # windows build_saved_results keeps in SQL after each sync
+
+
+def saved_slot(range_key):
+    """(key, stamp) of the market scan saved in SQL; the stamp moves with trades, prices and scoring."""
+    from django.db.models import Count, Max
+    from core_analysis.models import NepseFloorsheet
+    from core_analysis.services import quant_stats, saved_results
+    newest = NepseFloorsheet.objects.order_by("-business_date").values_list("business_date", flat=True).first()
+    trades = NepseFloorsheet.objects.filter(business_date=newest).aggregate(n=Count("id"), i=Max("id")) if newest else {}
+    return f"accumulation|{range_key}", saved_results.stamp(
+        PAYLOAD_VERSION, ba.get_latest_trading_date(), newest, trades.get("n"), trades.get("i"), *quant_stats.data_state())
+
+
 def _scan_market(range_key="1m", start=None, end=None,
                  min_turnover=MIN_TURNOVER_PER_SESSION):
     """Score EVERY ordinary equity in the window — the full cross-section.
@@ -584,6 +598,12 @@ def _scan_market(range_key="1m", start=None, end=None,
     cached = cache.get(ck)
     if cached is not None:
         return cached
+    if range_key in SAVED_RANGES and min_turnover == MIN_TURNOVER_PER_SESSION:
+        from core_analysis.services import saved_results
+        saved = saved_results.load(*saved_slot(range_key))
+        if saved:
+            cache.set(ck, saved, CACHE_TTL)
+            return saved
 
     agg = ba._window_aggregate(range_key, start, end)
     if not agg:

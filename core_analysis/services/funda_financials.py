@@ -458,6 +458,10 @@ def sync_symbol(symbol):
     fs_written, fs_note = _upsert_financial_statements(
         sym, snap.sector, statements, (data or {}).get("spec") or {}
     )
+    # Kalash Stock's published figures come first where it has them (see
+    # services/kalash_fundamentals.py): put them back over what funda just wrote.
+    from core_analysis.services.kalash_fundamentals import apply_symbol
+    apply_symbol(sym)
     snap.fs_written = fs_written
     snap.latest_period = _latest_saved_period(sym)
     snap.save(update_fields=["fs_written", "latest_period"])

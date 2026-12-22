@@ -1952,7 +1952,7 @@ class MarketCloseSyncIndexTests(SimpleTestCase):
                        verify=False, no_hf_push=True)   # never upload to Hugging Face from a test
 
         called = [c.args[1] for c in run.call_args_list]
-        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap"])
+        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "build_saved_results"])
         self.assertEqual(run.call_args_list[0].kwargs["source"], "indices")
 
 
@@ -4968,3 +4968,402 @@ class AdjustedPriceTableTests(TestCase):
         self.assertEqual(stats["rewritten"], 0)
         self.assertEqual(AdjustedPrice.objects.count(), 4)
         self.assertAlmostEqual(float(AdjustedPrice.objects.get(business_date=date(2026, 8, 4)).close_price_adj), 100.0)
+
+
+class QuantStatsTests(unittest.TestCase):
+    """Statistics desk maths on made-up prices with known answers."""
+
+    def _prices(self, returns, start="2024-01-01"):
+        import numpy as np
+        import pandas as pd
+        ix = pd.bdate_range(start, periods=len(returns) + 1)
+        return pd.Series(100 * np.cumprod(np.r_[1.0, 1.0 + np.asarray(returns)]), index=ix)
+
+    def test_double_index_has_beta_two_and_benchmark_has_none(self):
+        import numpy as np
+        from core_analysis.services import quant_stats as q
+        daily = np.zeros(550)
+        daily[4::5] = np.random.default_rng(1).normal(0, 0.01, 110)      # one move a week
+        bench, stock = self._prices(daily), self._prices(2 * daily)
+        out = q.risk_stats(stock, bench, None, 230)
+        self.assertAlmostEqual(out["beta"], 2.0, places=2)
+        self.assertAlmostEqual(out["corr"], 1.0, places=2)
+        self.assertEqual((out["up_cap"], out["down_cap"]), (200, 200))
+        own = q.risk_stats(bench, bench, None, 230)
+        self.assertNotIn("beta", own)
+        self.assertIn("sharpe", own)
+
+    def test_drawdown_return_and_short_history(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        s = pd.Series([100.0, 120, 90, 108],
+                      index=pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06"]))
+        out = q.risk_stats(s, None, 12, 230)
+        self.assertEqual((out["ret"], out["mdd"], out["mdd_date"], out["dd_now"]), (8.0, -25.0, "2026-01-05", -10.0))
+        self.assertTrue(out["short"])
+        self.assertIsNone(out["cagr"])          # four days must not be annualised
+        self.assertNotIn("vol", out)
+        self.assertIsNone(q.trailing_returns(s)["1M"])
+        self.assertEqual(q.trailing_returns(s)["1D"], 20.0)
+        self.assertIsNone(q.trailing_returns(s, pd.Timestamp("2026-01-07"))["1D"])   # no trade in the newest session
+
+    def test_listing_day_placeholder_price_is_dropped(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        s = pd.Series([30.0, 330, 340], index=pd.bdate_range("2026-03-26", periods=3))
+        self.assertEqual(list(q.clean(s)), [330, 340])
+
+    def test_weekly_pair_spans_the_same_gap_on_both_sides(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        ix = pd.to_datetime(["2026-01-02", "2026-01-09", "2026-01-16", "2026-01-23"])
+        bench = pd.Series([100.0, 110, 121, 121], index=ix)
+        stock = pd.Series([50.0, 60, 60], index=ix[[0, 2, 3]])      # no trade in week 2
+        p = q.weekly_pair(stock, bench)
+        self.assertAlmostEqual(p["s"].iloc[0], 0.20)
+        self.assertAlmostEqual(p["b"].iloc[0], 0.21)
+
+    def test_beta_matches_the_worked_example_in_the_sop(self):
+        from unittest.mock import patch
+        from core_analysis.services import quant_stats as q
+        bench, stock = (self._prices(x) for x in ([.02, -.01, .03, -.02, .01], [.03, -.01, .04, -.03, .02]))
+        with patch.dict(q.INTERVALS, {"D": 5}):
+            out = q.interval_stats(stock, bench, "D")
+        self.assertEqual((out["beta"], out["cov"], out["var_b"], out["pairs"]), (1.4, 0.0006, 0.00043, 5))
+        self.assertEqual(out["mean"], 1.0)
+
+    def test_double_index_has_beta_two_at_every_interval(self):
+        import numpy as np
+        from core_analysis.services import quant_stats as q
+        daily = np.zeros(900)
+        daily[10::21] = np.random.default_rng(2).normal(0, 0.01, len(daily[10::21]))
+        for freq in "DWMB":
+            out = q.interval_stats(self._prices(2 * daily), self._prices(daily), freq)
+            self.assertAlmostEqual(out["beta"], 2.0, delta=0.03, msg=freq)
+            self.assertNotIn("beta", q.interval_stats(self._prices(daily), self._prices(daily), freq))
+
+    def test_months_follow_both_calendars_and_skip_the_one_in_progress(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        from core_analysis.services.bs_calendar import to_bs
+        self.assertEqual(to_bs("2026-04-14"), (2083, 1, 1))
+        self.assertEqual(to_bs("2026-10-18"), (2083, 7, 1))      # Hamro Patro: 1 Kartik 2083
+        self.assertIsNone(to_bs("2009-01-01"))
+        days = pd.to_datetime(["2026-09-30", "2026-10-16", "2026-10-19", "2026-10-30", "2026-11-13", "2026-11-18"])
+        s = pd.Series([1.0, 2, 3, 4, 5, 6], index=days)
+        self.assertEqual(list(q.interval_closes(s, "M", days[-1])[1]), [1, 4])      # November not finished
+        self.assertEqual(list(q.interval_closes(s, "B", days[-1])[1]), [2, 5])      # Ashwin, Kartik
+        # Friday 30 October is the last session of October, so that month counts as finished.
+        self.assertEqual(list(q.interval_closes(s[:4], "M", days[3])[1]), [1, 4])
+
+
+class PriceForecastTests(unittest.TestCase):
+    """Forecast tab engine on simulated prices whose true behaviour is known."""
+
+    def _path(self, model, params, days=4000, seed=3):
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        r = pf.simulate(model, params, days, 1, np.random.default_rng(seed), 0.0, 6.0)[0]
+        return r - r.mean(), np.r_[6.0, 6.0 + np.cumsum(r)]
+
+    def test_fits_recover_known_parameters(self):
+        from core_analysis.services import price_forecast as pf
+        g = pf.fit_garch(*self._path("garch", {"w": 8e-6, "a": 0.1, "b": 0.85, "nu": 7, "v0": 1.6e-4, "long_run": 1.6e-4}))
+        self.assertAlmostEqual(g["a"] + g["b"], 0.95, delta=0.04)
+        m = pf.fit_merton(*self._path("merton", {"s": 0.012, "lam": 0.08, "mj": 0.01, "sj": 0.04}))
+        self.assertAlmostEqual(m["s"], 0.012, delta=0.001)
+        self.assertAlmostEqual(m["lam"], 0.08, delta=0.03)
+        o = pf.fit_ou(*self._path("ou", {"a": 0.12, "b": 0.98, "s": 0.02}))
+        self.assertAlmostEqual(o["b"], 0.98, delta=0.01)
+
+    def test_gbm_matches_the_textbook_answer_and_repeats(self):
+        import math
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        px = 100 * np.exp(np.r_[0, np.cumsum(np.random.default_rng(1).normal(0, 0.02, 600))])
+        run = lambda: pf.run_models(px, start=100, days=(63,), n=20000, models=("gbm",), target=110, floor=90)[0]["gbm"]
+        a, b = run(), run()
+        row, s = a["horizons"][63], a["params"]["s"] * math.sqrt(63)
+        self.assertEqual(row, b["horizons"][63])
+        self.assertAlmostEqual(row["pct"][0], 100 * math.exp(-1.6449 * s), delta=0.8)
+        self.assertAlmostEqual(row["pct"][6], 100 * math.exp(1.6449 * s), delta=1.2)
+        self.assertAlmostEqual(row["mean"], 100 * math.exp(s * s / 2), delta=0.5)
+        self.assertAlmostEqual(row["up"], 0.5, delta=0.015)
+        self.assertGreater(row["target"]["touch"], row["target"]["end"])
+        self.assertGreaterEqual(row["floor"]["touch"], row["floor"]["end"])
+
+    def test_daily_limit_and_days_without_trades(self):
+        import numpy as np
+        import pandas as pd
+        from core_analysis.services import price_forecast as pf
+        r, hit = pf.apply_limit(np.array([[0.5, -0.5, 0.01, 0.0]]), 0.15)
+        self.assertEqual(hit, 0.5)
+        self.assertAlmostEqual(float(np.expm1(r).max()), 0.15)
+        self.assertAlmostEqual(float(np.expm1(r).min()), -0.15)
+        days = pd.bdate_range("2026-01-01", periods=5)
+        s = pf.align(pd.Series([100.0, 110.0], index=days[[0, 3]]), days)
+        self.assertEqual(list(s), [100, 100, 100, 110])                 # carried forward, not past the last trade
+        self.assertEqual(pf.log_returns([100, 200, 202])[0], 0.0)        # a break beyond the limit is not a return
+
+    def test_backtest_never_sees_the_future(self):
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        px = 100 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, 0.02, 470)))
+        days = list(range(470))
+        first = min(r[0] for r in pf.backtest(px, days, n=200, horizons=(21,)))
+        changed = px.copy()
+        changed[first + 1:] *= 1.1                                      # rewrite everything after the first test date
+        a, b = ([r[4].tolist() for r in pf.backtest(p, days, n=200, horizons=(21,)) if r[0] == first] for p in (px, changed))
+        self.assertEqual(len(a), 7)
+        self.assertEqual(a, b)
+
+
+class QuantDeskPageTests(TestCase):
+    def setUp(self):
+        from datetime import date, datetime, timedelta, timezone as tz
+        from django.core.cache import cache
+        from core_analysis.models import AdjustedPrice, CompanyProfile, NepseMarketIndex
+        cache.clear()
+        CompanyProfile.objects.create(symbol="QTST", security_name="Quant Test Bank", sector_name="Commercial Banks")
+        CompanyProfile.objects.create(symbol="QTSTP", security_name="Quant Test Bank Promoter Share",
+                                      sector_name="Commercial Banks")
+        index_rows, price_rows = [], []
+        for i in range(450):
+            day = date(2025, 1, 1) + timedelta(days=i)
+            if day.weekday() > 4:
+                continue
+            px = 100 + (i % 11) + i * 0.05
+            index_rows.append(NepseMarketIndex(
+                api_id=i + 1, business_date=day, sector_name="NEPSE INDEX", open_index=px, high_index=px,
+                low_index=px, close_index=px, absolute_change=0, percentage_change=0, turnover_values=0,
+                turnover_volume=0, total_transaction=0, number_52_weeks_high=px, number_52_weeks_low=px,
+                created_at=datetime(2025, 1, 1, tzinfo=tz.utc)))
+            for sym in ("QTST", "QTSTP"):
+                price_rows.append(AdjustedPrice(
+                    symbol=sym, business_date=day, open_price=px, high_price=px, low_price=px, close_price=px,
+                    open_price_adj=px, high_price_adj=px, low_price_adj=px, close_price_adj=px, factor=1, volume=10))
+        NepseMarketIndex.objects.bulk_create(index_rows)
+        AdjustedPrice.objects.bulk_create(price_rows)
+
+    def test_page_and_apis_are_public(self):
+        html = self.client.get("/statistics/").content.decode()
+        self.assertIn('id="quantDesk"', html)
+        active = html.split('class="mi-nav-link active"', 1)[1].split("</a>", 1)[0]
+        self.assertIn("Statistics", active)
+        self.assertIn('id="sop-3"', html)
+
+        d = self.client.get("/statistics/api/screen/", {"period": "nonsense"}).json()
+        self.assertEqual(d["period"], "1Y")
+        self.assertEqual({r["symbol"] for r in d["rows"]}, {"NEPSE INDEX", "QTST"})     # promoter share left out
+
+        p = self.client.get("/statistics/api/profile/", {"symbol": "qtst"}).json()
+        self.assertTrue(p["ok"])
+        self.assertEqual(len(p["series"]["dates"]), len(p["series"]["bench"]))
+        self.assertEqual(sum(b["n"] for b in p["hist"]), p["n"])
+        self.assertEqual(self.client.get("/statistics/api/profile/", {"symbol": "NOPE"}).status_code, 404)
+
+        f = self.client.get("/statistics/api/forecast/", {"symbol": "qtst", "target": "130", "floor": "nan", "days": "40", "paths": "9"}).json()
+        self.assertEqual((f["n"], f["floor"], f["horizons"]), (10000, None, [21, 40, 63, 126, 252]))
+        self.assertEqual(len(f["models"]), 7)
+        pct = f["models"]["heston"]["h"]["63"]["pct"]
+        self.assertEqual(pct, sorted(pct))
+        x = self.client.get("/statistics/api/forecast.xlsx", {"symbol": "QTST"})
+        self.assertEqual((x.status_code, x.content[:2]), (200, b"PK"))
+        self.assertEqual(self.client.get("/statistics/api/forecast.xlsx", {"symbol": "NOPE"}).status_code, 404)
+
+        c = self.client.get("/statistics/api/correlation/", {"symbols": "QTST,NEPSE INDEX,NOPE"}).json()
+        self.assertEqual(c["missing"], ["NOPE"])
+        self.assertAlmostEqual(c["matrix"][0][1], 1.0, places=2)
+
+    def test_results_are_read_from_sql_until_the_prices_change(self):
+        from unittest.mock import patch
+        from django.core.cache import cache
+        from core_analysis.models import AdjustedPrice, ComputedResult
+        from core_analysis.services import forecast_desk, quant_stats
+        screen, forecast = quant_stats.screen("1Y"), forecast_desk.for_symbol("qtst")
+        forecast_desk.for_symbol("QTST", target=130.0)                     # a chosen option is not saved
+        self.assertEqual(set(ComputedResult.objects.values_list("key", flat=True)), {"screen|1Y", "forecast|QTST"})
+
+        cache.clear()                                                      # as after a server restart
+        with patch.object(quant_stats, "load_stocks", side_effect=AssertionError("calculated again")), \
+                patch.object(forecast_desk, "build", side_effect=AssertionError("calculated again")):
+            self.assertEqual(quant_stats.screen("1Y"), screen)
+            self.assertEqual(forecast_desk.for_symbol("QTST"), forecast)
+
+        row = AdjustedPrice.objects.filter(symbol="QTST").latest("business_date")      # a corrected close, same date
+        row.delete()
+        row.pk, row.close_price_adj = None, row.close_price_adj + 5
+        row.save(force_insert=True)
+        fresh = next(r for r in quant_stats.screen("1Y")["rows"] if r["symbol"] == "QTST")
+        self.assertEqual(fresh["close"], float(row.close_price_adj))
+        self.assertEqual(ComputedResult.objects.filter(key="screen|1Y").count(), 1)
+
+    def test_build_command_fills_the_screener_and_drops_old_forecasts(self):
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from core_analysis.models import ComputedResult
+        from core_analysis.services import accumulation
+        ComputedResult.objects.create(key="forecast|OLD", stamp="x", payload="{}")
+        out = StringIO()
+        with patch.object(accumulation, "SAVED_RANGES", ()):            # the raw floor sheet table is not in the test database
+            call_command("build_saved_results", stdout=out)
+        self.assertEqual(set(ComputedResult.objects.values_list("key", flat=True)),
+                         {"screen|1Y", "screen|2Y", "screen|3Y", "screen|ALL"})
+        self.assertIn("1 old forecast(s) removed", out.getvalue())
+
+
+class NrbRatesTests(TestCase):
+    """NRB Data (NEPSE Data): parsing, storing and the report."""
+
+    def test_parsing_and_classifying(self):
+        from core_analysis.services import nrb_rates as n
+        page = ('<input type="hidden" name="rate_type" value="SHORT_TERM_RATE"/><select name="rate_id">'
+                '<option value="59">91 Days</option><option value="160">40 days</option></select>')
+        self.assertEqual(n.parse_options(page), ("SHORT_TERM_RATE", [(59, "91 Days"), (160, "40 days")]))
+        self.assertEqual(n.classify(59, "91 Days")[:2], ("tbill", "91 Days"))
+        self.assertEqual(n.classify(160, "40 days")[:2], ("auction", "40 Days"))       # a tenor we have not seen
+        self.assertEqual(n.classify(999, "New kind of rate")[:2], ("other", "New kind of rate"))
+        got = n.parse_values({"label": ["April 13, 2023"] * 3 + ["January 1, 1970"], "values": [6.4953, 6.0988, 6.4953, 0]})
+        self.assertEqual(got, {date(2023, 4, 13): [6.0988, 6.4953]})                   # repeats once, current one last
+
+    def test_store_and_report(self):
+        from django.core.cache import cache
+        from core_analysis.models import NrbRate, NrbRateValue
+        from core_analysis.services import nrb_rates as n
+        cache.clear()
+        bill = NrbRate.objects.create(rate_id=59, rate_type="SHORT_TERM_RATE", section="tbill", name="91 Days")
+        d = [date(2026, 9, i) for i in (1, 8, 15, 22)]
+        self.assertEqual(n.store(bill, {d[0]: [2.0], d[1]: [0.0], d[2]: [1.4, 1.3461], d[3]: [1.0093]}), 4)
+        self.assertEqual(n.store(bill, {d[2]: [1.4, 1.3461], d[3]: [1.0093]}), 0)      # nothing new
+        self.assertEqual(n.store(bill, {d[3]: [1.01]}), 1)                             # corrected by NRB
+        self.assertEqual(NrbRateValue.objects.count(), 5)                              # older dates are kept
+
+        api = reverse("nepse_data_api", args=["nrb-rates"])
+        newest = self.client.get(api).json()
+        self.assertEqual([(r["date"], r["value"], r["prev"], r["change"]) for r in newest["rows"]],
+                         [("2026-09-22", 1.01, 1.3461, -0.3361)])
+        history = self.client.get(api, {"rate": "r-59"}).json()
+        self.assertEqual([r["value"] for r in history["rows"]], [1.01, 1.3461, 1.4, 2.0])     # 0 left out
+        self.assertEqual(history["meta"]["chart"]["lines"][0]["data"],
+                         [["2026-09-01", 2.0], ["2026-09-15", 1.3461], ["2026-09-22", 1.01]])
+        self.assertEqual(len(self.client.get(api, {"rate": "s-tbill", "start": "2026-09-16"}).json()["rows"]), 1)
+        self.assertEqual(self.client.get(api, {"rate": "r-1"}).json()["rows"], [])
+        policy = NrbRate.objects.create(rate_id=99, rate_type="POLICY_RATE", section="corridor", name="Policy rate")
+        n.store(policy, {date(2025, 7, 17): [4.5], date(2025, 12, 2): [4.25]})
+        line = self.client.get(api, {"rate": "r-99", "start": "2025-09-01", "end": "2026-01-01"}).json()["meta"]["chart"]["lines"][0]
+        self.assertEqual(line["data"], [["2025-09-01", 4.5], ["2025-12-02", 4.25], ["2026-01-01", 4.25]])  # stays in force
+        with patch("core_analysis.services.nepse_reports.latest_floorsheet_date", return_value=None):   # table not in the test DB
+            html = self.client.get(reverse("nepse_data_report", args=["nrb-rates"])).content.decode()
+        self.assertIn('<option value="r-59">91 Days</option>', html)
+        csv = self.client.get(reverse("nepse_data_export", args=["nrb-rates"]), {"rate": "r-59"})
+        self.assertEqual(len(b"".join(csv.streaming_content).decode("utf-8-sig").splitlines()), 5)
+
+
+class KalashFundamentalsTests(TestCase):
+    """Kalash Stock statements: stored as published, mapped by value, refused when unsound."""
+
+    @staticmethod
+    def _period(fy, q, **values):
+        return {"fiscalYearAD": fy, "quarterNo": f"Q{q}", "items": [
+            {"itemName": n.replace("_", " "), "itemType": "mapped", "itemLevel": 1, "isBold": False,
+             "itemValue": v} for n, v in values.items()]}
+
+    def test_double_encoded_reply_is_stored_once_per_quarter(self):
+        import json as _json
+        from core_analysis.models import KalashStatement
+        from core_analysis.services import kalash_fundamentals as kf
+
+        reply = _json.dumps({"result": _json.dumps([self._period("2026/2027", 1, Total_Assets=100.0)])})
+        self.assertEqual(kf.store("AAA", "BS", kf.decode(reply)), 1)
+        self.assertEqual(kf.store("AAA", "BS", kf.decode(reply)), 0)      # unchanged: no rewrite
+        row = KalashStatement.objects.get()
+        self.assertEqual((row.fiscal_year_ad, row.quarter), ("2026/27", 1))
+        self.assertEqual(_json.loads(row.items)[0]["name"], "Total Assets")
+
+    def test_lines_are_tied_to_our_codes_by_matching_figures(self):
+        from core_analysis.services import kalash_fundamentals as kf
+
+        stmts, ours = [], {}
+        for n, q in enumerate((1, 2, 3, 4)):
+            items = [{"name": "Cash & Cash Equivalent", "level": 1, "value": 10.0 + n},
+                     {"name": "Odd Line", "level": 1, "value": 99.0 + n}]
+            stmts.append(("AAA", "BS", "2025/26", q, items))
+            ours[("AAA", "2025/26", q, "BS")] = {"x_cash": 10.0 + n, "x_other": 7.0}
+        with patch.object(kf, "_statements", return_value=stmts), \
+                patch.object(kf, "_ours", return_value=ours), \
+                patch.object(kf, "_sectors", return_value={"AAA": "Banks"}):
+            mapping = kf.learn_mapping(save=False)
+        self.assertEqual(mapping, {"Banks": {"BS": {"1|Cash & Cash Equivalent": "x_cash"}}})
+
+    def test_unsound_statements_and_figures_are_refused(self):
+        from core_analysis.services import kalash_fundamentals as kf
+
+        line = lambda name, v: {"name": name, "level": 1, "value": v}
+        q3 = [line("Interest Income", 300.0), line("Fee Income", 60.0), line("Other", 30.0)]
+        # A Q4 that copies Q3, and a Q4 below its year-to-date Q3.
+        self.assertEqual(kf.statement_problem("IS", q3, q3), "same figures as the quarter before")
+        lower = [line("Interest Income", 100.0), line("Fee Income", 20.0), line("Other", 10.0)]
+        self.assertIn("year-to-date", kf.statement_problem("IS", lower, q3))
+        self.assertEqual(kf.statement_problem("IS", lower, q3, same_year=False), "")
+        unbalanced = [line("Total Assets", 100.0), line("Total Liabilities & Equity", 120.0)]
+        self.assertEqual(kf.statement_problem("BS", unbalanced), "balance sheet does not balance")
+        # Single figures: 0 or 10x away from ours keeps ours; a gap in ours is filled.
+        self.assertEqual(kf._figure_problem(0.0, 50.0), "Kalash shows 0")
+        self.assertTrue(kf._figure_problem(5000.0, 50.0))
+        self.assertEqual(kf._figure_problem(55.0, 50.0), "")
+        self.assertEqual(kf._figure_problem(55.0, 0.0), "")
+        # Same net profit on both sides: a differing line is a grouping difference.
+        items = [line("Other Income", 5.0), line("Net Profit", 40.0)]
+        lines = {"1|Other Income": "x_is_450_other", "1|Net Profit": "x_is_490_net_profit"}
+        self.assertTrue(kf._anchor_agrees("IS", items, lines, {"x_is_490_net_profit": 40.0}))
+        self.assertFalse(kf._anchor_agrees("IS", items, lines, {"x_is_490_net_profit": 31.0}))
+
+    def test_far_figure_wins_when_ours_is_the_odd_one_out(self):
+        from core_analysis.services import kalash_fundamentals as kf
+        # NICA 2025/26 Q4: ours 23.9m between 386bn quarters, Kalash 388bn.
+        self.assertTrue(kf._fits_neighbours(388e6, 23.9e3, [386e6, 389e6]))
+        self.assertFalse(kf._fits_neighbours(23.9e3, 388e6, [386e6, 389e6]))
+        self.assertFalse(kf._fits_neighbours(388e6, 23.9e3, [None, 0]))
+
+
+class OrderFlowTests(SimpleTestCase):
+    """Order Flow board: bars, smart-money structure, trade plan and the API."""
+
+    def test_trades_become_bars_from_eleven_with_pre_open_in_the_first(self):
+        from core_analysis.services import order_flow as of
+        rows = [(10 * 60 + 46, 10, 100.0), (11 * 60 + 5, 5, 102.0), (11 * 60 + 20, 7, 99.0), (11 * 60 + 29, 1, 101.0)]
+        self.assertEqual(of.bars(rows, 15), [[0, 100.0, 102.0, 100.0, 102.0, 15], [1, 99.0, 101.0, 99.0, 101.0, 8]])
+
+    def test_break_above_a_swing_high_is_bos_with_the_last_down_candle_as_order_block(self):
+        from core_analysis.services import order_flow as of
+        # [i, open, high, low, close, vol]: rise to a swing high (12), pull back, break it.
+        closes = [10, 11, 12, 11, 10.5, 10.2, 11, 12.5, 13]
+        bs, prev = [], 10
+        for i, c in enumerate(closes):
+            bs.append([i, prev, max(prev, c) + 0.1, min(prev, c) - 0.1, c, 100])
+            prev = c
+        st = of.structure(bs)
+        kinds = [(e["kind"], e["dir"]) for e in st["events"]]
+        self.assertIn(("BOS", 1), kinds)
+        self.assertEqual(st["ob"]["dir"], 1)
+        self.assertLess(bs[st["ob"]["i"]][4], bs[st["ob"]["i"]][1])      # a down candle
+
+    def test_trade_plan_stops_below_the_zone_and_targets_the_next_pivots(self):
+        from core_analysis.services import order_flow as of
+        piv = of._pivots(110.0, 100.0, 105.0)     # P 105, R1 110, R2 115, R3 120
+        plan = of.trade_plan(1, 106.0, (104.0, 105.0), piv)
+        self.assertAlmostEqual(plan["stop"], 103.79, places=2)
+        self.assertEqual(plan["targets"], [110.0, 115.0])
+        self.assertEqual(plan["rr"], round((115 - 106) / (106 - 103.792), 1))
+        self.assertEqual(of.trade_plan(1, 130.0, (128.0, 129.0), piv)["targets"], [])   # past R3
+
+    def test_api_returns_the_board_and_a_stock(self):
+        from core_analysis.services import order_flow as of
+        with patch.object(of, "board", return_value={"ok": True, "tf": 30}) as b:
+            r = self.client.get(reverse("order_flow_api"), {"tf": "30"})
+        self.assertEqual(r.json(), {"ok": True, "tf": 30})
+        self.assertEqual(b.call_args.kwargs["tf"], 30)
+        with patch.object(of, "detail", return_value=None):
+            r = self.client.get(reverse("order_flow_stock_api"), {"symbol": "NOPE", "date": "2026-12-21"})
+        self.assertEqual(r.status_code, 404)
