@@ -66,6 +66,36 @@ def _period_key(entry):
     return (year, q)
 
 
+def _latest_ks_entry(statements, sym=""):
+    """The KeyStats entry to treat as newest, guarded against a mislabelled quarter.
+
+    KeyStats are computed from the balance sheet and income statement, so they can
+    never be for a later quarter than both. The source once shipped NRM's 2026/27 Q1
+    KeyStats as "2026/27 Q4" (every figure equal to its Q1 income statement), which
+    put a phantom Q4 in the store. When the newest KeyStats is ahead of both
+    statements, use the KeyStats entry for the statements' own quarter, or, if there
+    is none, the mislabelled entry relabelled to that quarter.
+    """
+    keystats = statements.get("keyStats") or []
+    if not keystats:
+        return None
+    latest = max(keystats, key=_period_key)
+    bs, is_ = statements.get("balanceSheet") or [], statements.get("incomeStatement") or []
+    if not bs or not is_:
+        return latest
+    newest_stmt = max(max(bs, key=_period_key), max(is_, key=_period_key), key=_period_key)
+    if _period_key(latest) <= _period_key(newest_stmt):
+        return latest
+    target = _period_key(newest_stmt)
+    same = [e for e in keystats if _period_key(e) == target]
+    logger.warning("funda %s: KeyStats %s %s is ahead of its statements (%s Q%s); using %s",
+                   sym, latest.get("Year"), latest.get("Quarter"), target[0], target[1],
+                   "the matching KeyStats" if same else "it relabelled to that quarter")
+    if same:
+        return same[0]
+    return dict(latest, Year=newest_stmt.get("Year"), Quarter=newest_stmt.get("Quarter"))
+
+
 def _fetch(symbol):
     url = f"{_BASE}/api/financials/{symbol}"
     resp = requests.get(url, headers={"User-Agent": _UA}, timeout=_TIMEOUT)
@@ -123,12 +153,13 @@ def latest_keystats(symbol):
         logger.warning("funda financials fetch failed for %s", sym, exc_info=True)
         return None
 
-    keystats = ((data or {}).get("statements") or {}).get("keyStats") or []
+    statements = (data or {}).get("statements") or {}
+    keystats = statements.get("keyStats") or []
     if not keystats:
         cache.set(cache_key, {}, _CACHE_TTL)  # remember the miss, don't refetch
         return None
 
-    latest = max(keystats, key=_period_key)
+    latest = _latest_ks_entry(statements, sym)
     ks = {}
     for src, dst in _KS_MAP.items():
         val = _num(latest.get(src))
@@ -322,7 +353,8 @@ def _upsert_financial_statements(sym, sector, statements, spec):
             entries = statements.get(entry_key) or []
             if not columns or not entries:
                 continue
-            latest = max(entries, key=_period_key)
+            latest = (_latest_ks_entry(statements, sym) if fs_type == "KS"
+                      else max(entries, key=_period_key))
             written, note = _upsert_one_statement(sym, sector, fs_type, columns, latest)
             total += written
             notes.append(note)
@@ -414,7 +446,7 @@ def sync_symbol(symbol):
     if not keystats:
         return {"ok": False, "error": f"No published statements found for {sym}."}
 
-    latest = max(keystats, key=_period_key)
+    latest = _latest_ks_entry(statements, sym)
     ks = {}
     for src, dst in _KS_MAP.items():
         val = _num(latest.get(src))

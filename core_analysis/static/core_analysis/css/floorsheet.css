@@ -1113,6 +1113,7 @@
 .ms-style-blend { background: rgba(139,147,167,0.16); color: var(--ink-2, #aab2c5); }
 .ms-gate { background: rgba(255,110,114,0.14); color: var(--down, #ff6e72); }
 .ms-flag { background: rgba(251,191,36,0.14); color: #e6b04a; }
+.ms-derived { background: rgba(148,163,184,0.12); color: var(--ink-2, #aab2c5); font-weight: 500; cursor: help; }
 .ms-quality { max-width: 320px; }
 .ms-lowconf { color: #e6b04a; }
 .ms-row { cursor: pointer; }

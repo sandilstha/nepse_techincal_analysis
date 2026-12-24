@@ -28,7 +28,7 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 CACHE_TTL = 600
-SCAN_VERSION = 11
+SCAN_VERSION = 12
 
 # A company with no close within this many calendar days of the newest stored
 # business date is treated as no longer trading and is left out of the scan.
@@ -1070,6 +1070,13 @@ def sector_scan(sector):
     return result
 
 
+def _period_key(p):
+    try:
+        return int(str(p[0]).split("/")[0]) * 4 + int(p[1])
+    except (TypeError, ValueError, IndexError):
+        return -1
+
+
 def _sector_scan_uncached(sector):
     if sector == "Mutual Fund":
         try:
@@ -1086,15 +1093,35 @@ def _sector_scan_uncached(sector):
     from core_analysis.fundamental_views import _prev_fy
     from core_analysis.models import CompanyProfile
 
+    from core_analysis.services import ks_derive
+
     chosen = ind.best_period(sector, "KS")
     if not chosen:
         return {"ok": False, "error": f"No filed data for {sector}."}
+    # Banks file BS + IS before their KS block. When a newer quarter is complete on
+    # BS + IS, score that quarter and derive the missing KS (services/ks_derive).
+    if sector in ks_derive.DERIVE_SECTORS:
+        bs_p, is_p = ind.best_period(sector, "BS"), ind.best_period(sector, "IS")
+        if bs_p and bs_p == is_p and _period_key(bs_p) > _period_key(chosen):
+            chosen = bs_p
     fy, quarter = chosen
     prev_fy = _prev_fy(fy)
 
     tickers = _load_tickers(sector, fy, quarter, prev_fy)
     if not tickers:
         return {"ok": False, "error": f"No companies with {fy} Q{quarter} filings in {sector}."}
+
+    derived = {}
+    if sector in ks_derive.DERIVE_SECTORS:
+        missing = [tk for tk, t in tickers.items() if not t.cur["KS"] and t.cur["BS"] and t.cur["IS"]]
+        try:
+            derived = ks_derive.derive(sector, missing, fy, quarter)
+        except Exception:
+            logger.exception("KS derivation failed for %s", sector)
+            derived = {}
+        for tk, (ks, note) in derived.items():
+            tickers[tk].cur["KS"] = ks
+            tickers[tk].extra["ks_note"] = note
 
     # Delisted and suspended issues still carry filed statements, so they reach
     # this point and would otherwise be scored and ranked against live peers.
@@ -1172,6 +1199,7 @@ def _sector_scan_uncached(sector):
             "low_confidence": (gp + vp) < (gt + vt) * 0.6,
             "gates": gates,
             "flags": flags,
+            "ks_derived": t.extra.get("ks_note"),
             "detail": {"growth": g_detail[tk], "value": v_detail[tk]},
         })
 
@@ -1192,6 +1220,7 @@ def _sector_scan_uncached(sector):
         "priced_live": priced_live,
         "priced_total": len(tickers),
         "inactive_excluded": n_inactive,
+        "ks_derived": sorted(tk for tk in derived if tk in tickers),
         "quadrant_split": {"growth": g_median, "value": v_median},
         "results": results,
     }

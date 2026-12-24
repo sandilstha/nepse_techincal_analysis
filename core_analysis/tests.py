@@ -5367,3 +5367,130 @@ class OrderFlowTests(SimpleTestCase):
         with patch.object(of, "detail", return_value=None):
             r = self.client.get(reverse("order_flow_stock_api"), {"symbol": "NOPE", "date": "2026-12-21"})
         self.assertEqual(r.status_code, 404)
+
+
+class ProposedDividendPageTests(TestCase):
+    """/dividends/: par per instrument, cash yield at the latest close, book-close status."""
+
+    def _price(self, n, sym, close, day):
+        from django.utils import timezone as djtz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=n, business_date=day, security_id=sym, symbol=sym, security_name=sym,
+            open_price=close, high_price=close, low_price=close, close_price=close, previous_close=close,
+            average_traded_price=close, total_traded_quantity=1, total_traded_value=close, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=close, fifty_two_week_low=close,
+            last_updated_time=djtz.now())
+
+    def _div(self, n, sym, bonus, cash, **kw):
+        from core_analysis.models import ProposedDividend
+        return ProposedDividend.objects.create(
+            source_id=n, symbol=sym, company_name=sym, fiscal_year="2082/2083",
+            bonus_percent=bonus, cash_percent=cash, total_percent=(bonus or 0) + (cash or 0),
+            announcement_date=date(2026, 12, 20), **kw)
+
+    def test_rows_use_par_and_latest_close(self):
+        from core_analysis.dividend_views import dividend_rows
+        from core_analysis.models import CompanyProfile
+        CompanyProfile.objects.create(symbol="FUND1", security_name="Fund", sector_name="Mutual Fund")
+        CompanyProfile.objects.create(symbol="BANKA", security_name="Bank", sector_name="Commercial Banks")
+        today = date(2026, 12, 23)
+        self._price(1, "BANKA", Decimal("400"), today)
+        self._price(2, "FUND1", Decimal("10"), today)
+        self._price(3, "HATHY", Decimal("500"), today)
+        self._div(1, "BANKA", Decimal("10"), Decimal("20"), bookclose_date=today + timedelta(days=3))
+        self._div(2, "FUND1", None, Decimal("10"), bookclose_date=today + timedelta(days=20))
+        self._div(3, "HATHY", None, Decimal("10"), bookclose_date=today - timedelta(days=1))
+        self._div(4, "GONE", None, Decimal("5"))
+        rows = {r["symbol"]: r for r in dividend_rows(today=today)[0]}
+
+        bank = rows["BANKA"]                       # Rs 100 par: 20% cash = Rs 20 on Rs 400
+        self.assertEqual((bank["cash_rs"], bank["cash_yield"]), (20.0, 5.0))
+        self.assertEqual(bank["ex_bonus"], round(400 / 1.1, 2))
+        self.assertEqual((bank["kind"], bank["status"], bank["days"]), ("both", "soon", 3))
+        fund = rows["FUND1"]                       # units are Rs 10: 10% = Re 1 on Rs 10
+        self.assertEqual((fund["par"], fund["cash_yield"], fund["status"]), (10.0, 10.0, "upcoming"))
+        self.assertEqual((rows["HATHY"]["par"], rows["HATHY"]["cash_yield"], rows["HATHY"]["status"]),
+                         (50.0, 1.0, "closed"))
+        gone = rows["GONE"]                        # no price, no book-close date
+        self.assertEqual((gone["price"], gone["cash_yield"], gone["status"]), (None, None, "awaiting"))
+
+    def test_page_renders(self):
+        self._div(1, "BANKA", Decimal("10"), Decimal("20"))
+        r = self.client.get(reverse("proposed_dividends"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'id="dvData"')
+        self.assertContains(r, "2082/2083")
+
+
+class KsDeriveTests(SimpleTestCase):
+    """Bank KS derived from BS + IS when the KS block is not filed yet."""
+
+    def test_period_arithmetic(self):
+        from core_analysis.services import ks_derive as k
+        from core_analysis.services.morningstar import _period_key
+        self.assertEqual(k._shift("2026/27", 1, 1), ("2025/26", 4))
+        self.assertEqual(k._shift("2026/27", 1, 4), ("2025/26", 1))
+        self.assertEqual(k._shift("2026/27", 3, 2), ("2026/27", 1))
+        self.assertEqual(k.kfi_period("2026/27", 1), "2083-06")
+        self.assertEqual(k.kfi_period("2025/26", 4), "2083-03")
+        self.assertGreater(_period_key(("2026/27", 1)), _period_key(("2025/26", 4)))
+
+    def test_derive_matches_filed_formulas(self):
+        """JBBL 2026/27 Q1, whose filed KS reads EPS 18.2139, BVPS 173.5923, shares 43957.86."""
+        from unittest import mock
+
+        from core_analysis.services import ks_derive as k
+        bs = {"db_bs_101_total_assets": 79987796.67, "db_bs_300_shareholders_equity": 7630745.39,
+              "db_bs_310_paid_up_capital": 4395785.886}
+        is_ = {"db_is_401_interest_income": 1272985.361, "db_is_403_net_interest_income": 631807.59,
+               "db_is_450_profit_loss_for_the_period": 200161.451,
+               "db_is_461_net_profit_loss_as_per_profit_or_loss": 200161.451}
+        st = {("JBBL", "2026/27", 1, "BS"): bs, ("JBBL", "2026/27", 1, "IS"): is_}
+        for fy, q in (("2025/26", 1), ("2025/26", 2), ("2025/26", 3), ("2025/26", 4)):
+            st[("JBBL", fy, q, "BS")] = dict(bs, db_bs_101_total_assets=75e6)
+        st[("JBBL", "2025/26", 4, "IS")] = {"db_is_450_profit_loss_for_the_period": 1.0e6}
+        st[("JBBL", "2025/26", 1, "IS")] = {"db_is_450_profit_loss_for_the_period": 0.2e6}
+        carried = {"JBBL": (("2025/26", 4), {"db_ks_522_npl_to_total_loan": 0.07,
+                                             "db_ks_521_capital_fund_to_rwa": 0.14,
+                                             "db_ks_509_eps_annualized": 99.0})}
+        with mock.patch.object(k, "_load", return_value=st), \
+                mock.patch.object(k, "_latest_ks", return_value=carried):
+            got = k.derive("Development Banks", ["JBBL"], "2026/27", 1)
+        ks, note = got["JBBL"]
+        pick = lambda frag: next(v for c, v in ks.items() if frag in c)
+        self.assertAlmostEqual(pick("eps_annualized"), 18.2139, places=3)
+        self.assertAlmostEqual(pick("book_value_per_share"), 173.5923, places=3)
+        self.assertAlmostEqual(pick("outstanding_shares"), 43957.86, places=1)
+        self.assertAlmostEqual(pick("return_on_equity"), (200161.451 + 1.0e6 - 0.2e6) / 7630745.39, places=6)
+        self.assertEqual(pick("npl_to_total"), 0.07)
+        # A carried EPS must never overwrite the derived one.
+        self.assertNotIn("db_ks_509_eps_annualized", ks)
+        self.assertIn("carried from the 2025/26 Q4 filing", note)
+
+    def test_other_sectors_untouched(self):
+        from core_analysis.services import ks_derive as k
+        self.assertEqual(k.derive("Hydro Power", ["X"], "2026/27", 1), {})
+
+
+class FundaKeyStatsQuarterGuardTests(SimpleTestCase):
+    """KeyStats dated after both statements are a mislabel (NRM 2026/27 'Q4', Dec 2026)."""
+
+    def _st(self, ks):
+        stmt = [{"Year": "2025/26", "Quarter": 4}, {"Year": "2026/27", "Quarter": 1}]
+        return {"keyStats": ks, "balanceSheet": stmt, "incomeStatement": stmt}
+
+    def test_uses_matching_quarter_when_present(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        ks = [{"Year": "2026/27", "Quarter": 1, "NetIncome": 1}, {"Year": "2026/27", "Quarter": 4, "NetIncome": 2}]
+        self.assertEqual(_latest_ks_entry(self._st(ks))["NetIncome"], 1)
+
+    def test_relabels_when_only_the_mislabelled_entry_exists(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        e = _latest_ks_entry(self._st([{"Year": "2026/27", "Quarter": 4, "NetIncome": 2}]))
+        self.assertEqual((e["Year"], e["Quarter"], e["NetIncome"]), ("2026/27", 1, 2))
+
+    def test_normal_payload_untouched(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        ks = [{"Year": "2025/26", "Quarter": 4}, {"Year": "2026/27", "Quarter": 1, "NetIncome": 3}]
+        self.assertEqual(_latest_ks_entry(self._st(ks))["NetIncome"], 3)

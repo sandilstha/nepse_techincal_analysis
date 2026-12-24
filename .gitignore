@@ -185,6 +185,8 @@ logs/
 # and make_setup_guide_pdf.py scripts, so the scripts are the source of truth.
 docs/CFA-*.pdf
 docs/*-Summary.pdf
+docs/cfa_l1/*.pdf
+docs/reports/*.pdf
 NEPSE_Platform_Setup_Guide.pdf
 
 # collectstatic output: WhiteNoise's ManifestStaticFilesStorage writes a new

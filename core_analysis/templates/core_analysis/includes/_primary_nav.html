@@ -111,6 +111,12 @@ means the menu works wherever the nav is included, with no per-page wiring.
     <span class="mi-nav-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4"/><path d="M3 21h18"/></svg>
     </span>Order Flow</a>
+  <a href="{% url 'proposed_dividends' %}"
+     class="mi-nav-link {% if active_section == 'dividends' %}active{% endif %}"
+     {% if active_section == 'dividends' %}aria-current="page"{% endif %}>
+    <span class="mi-nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M12 8v13M3 12h18"/><path d="M12 8c-1.5-3-5-4-5-1.5S10 8 12 8zM12 8c1.5-3 5-4 5-1.5S14 8 12 8z"/></svg>
+    </span>Dividends</a>
   {# Raw exchange reports, grouped like nepalstock.com's own "NEPSE Data" menu. #}
   <div class="mi-nav-drop {% if active_section == 'nepsedata' %}active{% endif %}">
     <button type="button" class="mi-nav-link mi-nav-drop-btn" aria-haspopup="true" aria-expanded="false">

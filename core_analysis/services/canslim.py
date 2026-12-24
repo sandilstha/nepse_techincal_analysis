@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+from functools import lru_cache
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,43 @@ _PROFIT_RE = re.compile(
 _EXCLUDE_RE = re.compile(r"variance|before\s+(bonus|tax)|forecast|estimate", re.I)
 
 QUARTERS = (1, 2, 3, 4)
+
+# During scan_market() the whole universe's statements, prices and index are
+# fetched in a few bulk queries and served from here (per thread), instead of
+# ~7 queries per stock. Outside a scan every function queries as before.
+_scan = threading.local()
+
+
+@lru_cache(maxsize=4096)
+def _name_ok(name: str, pattern: re.Pattern) -> bool:
+    return not _EXCLUDE_RE.search(name) and bool(pattern.search(name))
+
+
+def _earning_names() -> list[str]:
+    """Distinct statement item names that can feed EPS or net profit (a few dozen of
+    ~370). Filtering on them lets MySQL skip most of the ~1M statement rows."""
+    from django.core.cache import cache
+
+    from core_analysis.models import FinancialStatement
+
+    ck = "canslim_item_names_v1"
+    names = cache.get(ck)
+    if names is None:
+        names = sorted(n for n in FinancialStatement.objects.order_by().values_list("item_name", flat=True).distinct()
+                       if n and (_name_ok(n, _EPS_RE) or _name_ok(n, _PROFIT_RE)))
+        cache.set(ck, names, 3600)
+    return names
+
+
+def _statement_rows(ticker: str) -> list[dict]:
+    from core_analysis.models import FinancialStatement
+
+    pre = getattr(_scan, "fs", None)
+    if pre is not None:
+        return pre.get(ticker, [])
+    return list(FinancialStatement.objects
+                .filter(ticker=ticker, quarter__in=QUARTERS, item_name__in=_earning_names())
+                .values("fiscal_year_ad", "quarter", "item_name", "amount"))
 
 
 def _fy_sort_key(fy: str) -> tuple:
@@ -107,7 +146,7 @@ def _pick(rows: list[dict], pattern: re.Pattern,
     by_name: dict[str, dict[tuple[str, int], float]] = {}
     for r in rows:
         name = r.get("item_name") or ""
-        if _EXCLUDE_RE.search(name) or not pattern.search(name):
+        if not _name_ok(name, pattern):
             continue
         try:
             amt = float(r.get("amount"))
@@ -139,17 +178,14 @@ def earnings_series(ticker: str) -> dict[str, Any]:
           "years":   [fy, ...] oldest first,
         }
     """
-    from core_analysis.models import FinancialStatement
-
     ticker = (ticker or "").strip().upper()
     if not ticker:
         return {"ticker": "", "eps": {}, "profit_ytd": {}, "profit_quarter": {},
                 "annual": {}, "years": []}
-    rows = list(
-        FinancialStatement.objects
-        .filter(ticker=ticker, quarter__in=QUARTERS)
-        .values("fiscal_year_ad", "quarter", "item_name", "amount")
-    )
+    memo = getattr(_scan, "series", None)
+    if memo is not None and ticker in memo:
+        return memo[ticker]
+    rows = _statement_rows(ticker)
     eps = _pick(rows, _EPS_RE, informative_min=0.01)
     ytd = _pick(rows, _PROFIT_RE)
 
@@ -167,8 +203,11 @@ def earnings_series(ticker: str) -> dict[str, Any]:
 
     annual = {fy: v for (fy, q), v in ytd.items() if q == 4}
     years = sorted({fy for fy, _ in ytd} | {fy for fy, _ in eps}, key=_fy_sort_key)
-    return {"ticker": ticker, "eps": eps, "profit_ytd": ytd,
-            "profit_quarter": discrete, "annual": annual, "years": years}
+    out = {"ticker": ticker, "eps": eps, "profit_ytd": ytd,
+           "profit_quarter": discrete, "annual": annual, "years": years}
+    if memo is not None:
+        memo[ticker] = out
+    return out
 
 
 def _pct(new: float, old: float) -> float | None:
@@ -310,6 +349,9 @@ def _closes(symbol: str, days: int = 400):
 
     from core_analysis.models import NepseDailyStockPrice as P
 
+    pre = getattr(_scan, "closes", None)
+    if pre is not None and days == 400:
+        return pre.get(symbol.upper(), [])
     return list(P.objects.filter(symbol=symbol.upper(),
                                  business_date__gte=date.today() - _td(days=days))
                 .order_by("business_date")
@@ -368,9 +410,11 @@ def leader(symbol: str) -> dict[str, Any]:
     if stock_ret is None:
         return {"ok": False, "reason": "no valid base price"}
 
-    idx = list(I.objects.filter(sector_name__iexact="NEPSE Index",
-                                business_date__gte=date.today() - _td(days=400))
-               .order_by("business_date").values_list("close_index", flat=True))
+    idx = getattr(_scan, "idx400", None)
+    if idx is None:
+        idx = list(I.objects.filter(sector_name__iexact="NEPSE Index",
+                                    business_date__gte=date.today() - _td(days=400))
+                   .order_by("business_date").values_list("close_index", flat=True))
     if len(idx) < RS_LOOKBACK + 5:
         return {"ok": False, "reason": "insufficient index history"}
     i_now, i_then = float(idx[-1] or 0), float(idx[-RS_LOOKBACK] or 0)
@@ -454,6 +498,9 @@ def market_direction() -> dict[str, Any]:
 
     from core_analysis.models import NepseMarketIndex as I
 
+    pre = getattr(_scan, "market", None)
+    if pre is not None:
+        return pre
     idx = list(I.objects.filter(sector_name__iexact="NEPSE Index",
                                 business_date__gte=date.today() - _td(days=500))
                .order_by("business_date").values_list("business_date", "close_index"))
@@ -649,6 +696,31 @@ def _universe() -> list[str]:
     return sorted(live - _non_equity_symbols())
 
 
+def _preload(universe: list[str], gate: dict) -> None:
+    """Fill the per-thread scan context with a few bulk queries (see ``_scan``)."""
+    from collections import defaultdict
+    from datetime import date
+
+    from core_analysis.models import FinancialStatement, NepseDailyStockPrice as P, NepseMarketIndex as I
+
+    fs = defaultdict(list)
+    for t, fy, q, name, amt in (FinancialStatement.objects
+                                .filter(quarter__in=QUARTERS, item_name__in=_earning_names())
+                                .values_list("ticker", "fiscal_year_ad", "quarter", "item_name", "amount")):
+        fs[(t or "").strip().upper()].append(
+            {"fiscal_year_ad": fy, "quarter": q, "item_name": name, "amount": amt})
+    closes = defaultdict(list)
+    for row in (P.objects.filter(symbol__in=universe, business_date__gte=date.today() - _td(days=400))
+                .order_by("business_date")
+                .values_list("symbol", "business_date", "close_price", "total_traded_quantity",
+                             "fifty_two_week_high", "fifty_two_week_low")):
+        closes[row[0].upper()].append(row[1:])
+    _scan.fs, _scan.closes, _scan.market, _scan.series = fs, closes, gate, {}
+    _scan.idx400 = list(I.objects.filter(sector_name__iexact="NEPSE Index",
+                                         business_date__gte=date.today() - _td(days=400))
+                        .order_by("business_date").values_list("close_index", flat=True))
+
+
 def scan_market(sector: str = "All", limit: int = 0) -> dict[str, Any]:
     """Score every ordinary equity and rank them cross-sectionally.
 
@@ -668,12 +740,18 @@ def scan_market(sector: str = "All", limit: int = 0) -> dict[str, Any]:
         gate = market_direction()
         rows = []
         skipped = {"no_fundamentals": 0, "too_few_factors": 0}
-        for sym in _universe():
-            try:
-                r = score_stock(sym)
-            except Exception:            # pragma: no cover - never fail the scan
-                logger.exception("CAN SLIM scoring failed for %s", sym)
-                continue
+        universe = _universe()
+        try:
+            _preload(universe, gate)
+            scored = []
+            for sym in universe:
+                try:
+                    scored.append((sym, score_stock(sym)))
+                except Exception:        # pragma: no cover - never fail the scan
+                    logger.exception("CAN SLIM scoring failed for %s", sym)
+        finally:
+            _scan.__dict__.clear()
+        for sym, r in scored:
             if r.get("score") is None:
                 # Distinguish "we could not measure enough" from "nothing at
                 # all", so the universe note can say which.

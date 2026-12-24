@@ -1,27 +1,45 @@
-{% extends "core_analysis/base.html" %}
-{% load static %}
-
-{% block extra_css %}<link rel="stylesheet" href="{% static 'core_analysis/css/order-flow.css' %}?v={{ of_version }}">{% endblock %}
-
-{% block content %}
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order Flow · NEPSE build-ups today</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/order-flow.css' %}?v={{ of_version }}">
+</head>
+<body class="ofx">
 <div class="of" id="orderFlow" data-api="{% url 'order_flow_api' %}" data-stock-api="{% url 'order_flow_stock_api' %}"
      data-stock-page="{% url 'stock360' %}">
-  <div class="of-bar">
+  <header class="of-bar">
     <label class="of-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <span class="sr-only">Find a stock</span>
       <input type="search" id="ofFind" list="ofSyms" placeholder="Search stocks" autocomplete="off">
+      <kbd>Ctrl K</kbd>
       <datalist id="ofSyms"></datalist>
     </label>
     <select id="ofSector" class="of-select" aria-label="Sector"><option value="">All sectors</option></select>
     <button type="button" class="of-info" id="ofInfoBtn" aria-expanded="false" aria-controls="ofInfo" title="How this board works">i</button>
     <span class="of-status" id="ofStatus">Loading…</span>
     <div class="of-seg" id="ofTf" role="group" aria-label="Timeframe">
-      {% for t in timeframes %}<button type="button" data-tf="{{ t }}"{% if t == 15 %} class="on"{% endif %}>{{ t }}m</button>{% endfor %}
+      {% for t in timeframes %}<button type="button" data-tf="{{ t }}"{% if t == 15 %} class="on"{% endif %}>{{ t }}M</button>{% endfor %}
     </div>
     <dl class="of-stats" id="ofStats"></dl>
-  </div>
+    <nav class="of-nav" aria-label="Site">
+      <div class="of-nav-row">
+        <a href="{% url 'market_insights' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>Home</a>
+        <a href="{% url 'stock360' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Stock 360</a>
+        <a href="{% url 'quant_desk' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Statistics</a>
+        <a href="{% url 'floorsheet' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Floorsheet</a>
+      </div>
+      <div class="of-last" id="ofLast"></div>
+    </nav>
+  </header>
 
   <div class="of-info-box" id="ofInfo" hidden>
+    <button type="button" class="of-info-x" id="ofInfoX" aria-label="Close">×</button>
     <p><b>Built from the floorsheet.</b> Every figure comes from the day's trades: live during the session, the official floorsheet after it. Change is against the previous close.</p>
     <p><b>Build-ups.</b> NEPSE has no futures, so there is no open interest; volume stands in for it.
       <em>Long build-up</em> = price up on at least the volume a stock normally trades by this time of day.
@@ -29,43 +47,36 @@
       Only stocks with Rs 10 lakh traded are ranked.</p>
     <p><b>Score 0–100</b> = move against the stock's own average daily move (30) + volume against normal (25) + where the price sits in the day's range (20) + bars closing the same way on the chosen timeframe (15) + right side of VWAP (10).
       <b>The five dots</b>: right side of VWAP · top/bottom 30% of the day's range · volume 1.5× normal · past the 20-day high/low · a break of structure that way.</p>
-    <p><b>Setup</b> (chosen timeframe, previous session and today): <em>BOS</em> close beyond the last swing with the trend · <em>CHoCH</em> first close beyond the last swing against it · <em>OB</em> order block, the last opposite candle before that break · <em>SWEEP</em> a bar that pokes past a swing and closes back · <em>RETEST</em> price back in the order block and holding.
-      Levels are the previous session's floor pivots. Zone = order block (else VWAP to price), stop just beyond it, target the next pivots. This is a reading of the tape, not advice.</p>
+    <p><b>Setup</b> (chosen timeframe, previous session and today): <b>S</b> sweep, a bar that pokes past a swing and closes back · <b>C</b> CHoCH, the first close beyond the last swing against the trend · <b>O</b> order block, the last opposite candle before a break · <b>R</b> retest of that block · <b>B</b> BOS, a close beyond the last swing with the trend.
+      Levels are the previous session's floor pivots. Zone = order block (else VWAP to price), stop just beyond it, targets the next pivots.</p>
+    <p><b>Session chart.</b> Every stock's change from the previous close, 11:00 to now, on a stretched scale so small moves show; white = median. Right: every stock as one bar, sorted. Tiles 01–03 show shares traded at each price of the day. This is a reading of the tape, not advice.</p>
   </div>
 
-  <div class="of-grid">
-    <section class="of-panel of-session" aria-label="Session paths">
-      <div class="of-sess-head">
-        <span class="of-count of-up-t"><b id="ofUp">–</b> up</span>
-        <span class="of-sess-title" id="ofSessTitle">Every stock's change through the session</span>
-        <span class="of-count of-down-t"><b id="ofDown">–</b> down</span>
-      </div>
-      <div class="of-race-wrap">
+  <main class="of-grid">
+    <section class="of-session" aria-label="Session paths">
+      <div class="of-secstrip" id="ofSecStrip"></div>
+      <div class="of-race-wrap" id="ofRaceWrap">
         <canvas id="ofRace" aria-label="Change from previous close through the session, one line per stock"></canvas>
         <div class="of-tip" id="ofRaceTip" hidden></div>
-      </div>
-      <div class="of-sectors" id="ofSectors" aria-label="Average change by sector"></div>
-    </section>
-
-    <section class="of-panel of-lists" aria-label="Build-up rankings">
-      <div class="of-list" id="ofLongs" data-side="long">
-        <h2 class="of-h of-up-t">Long build-up</h2>
-        <div class="of-tiles"></div>
-      </div>
-      <div class="of-list" id="ofShorts" data-side="short">
-        <h2 class="of-h of-down-t">Short build-up</h2>
-        <div class="of-tiles"></div>
+        <div class="of-sectors" id="ofSectors" aria-label="Average change by sector"></div>
+        <div class="of-bull"><span>▲ Up</span><b id="ofUp">–</b></div>
+        <div class="of-bear"><span>▼ Down</span><b id="ofDown">–</b></div>
       </div>
     </section>
 
-    <section class="of-panel of-focus" aria-label="Setups">
+    <section class="of-lists" aria-label="Build-up rankings">
+      <div class="of-list long" id="ofLongs"><div class="of-tiles"></div></div>
+      <div class="of-list short" id="ofShorts"><div class="of-tiles"></div></div>
+    </section>
+
+    <section class="of-focus" aria-label="Setups">
       <div id="ofPinned"></div>
-      <div class="of-cards" id="ofLongCards"></div>
-      <div class="of-cards" id="ofShortCards"></div>
+      <div class="of-cards long" id="ofLongCards"></div>
+      <div class="of-cards short" id="ofShortCards"></div>
     </section>
-  </div>
+  </main>
   <p class="of-foot" id="ofFoot"></p>
 </div>
-{% endblock %}
-
-{% block extra_js %}<script src="{% static 'core_analysis/js/order-flow.js' %}?v={{ of_version }}"></script>{% endblock %}
+<script src="{% static 'core_analysis/js/order-flow.js' %}?v={{ of_version }}"></script>
+</body>
+</html>

@@ -78,27 +78,93 @@ def _last_closes(before):
     return out
 
 
+RAW_TTL_LIVE = 20          # one NEPSE-API answer serves every page for this long
+RAW_TTL_CLOSED = 300
+
+
+def _get(url):
+    return requests.get(url, timeout=30).json()
+
+
+def _raw_ttl():
+    from core_analysis.services.live_floorsheet import market_open
+    return RAW_TTL_LIVE if market_open() else RAW_TTL_CLOSED
+
+
+def _indices():
+    """NEPSE-API /NepseIndex (shared cache), or None when unreachable."""
+    ck = "nepseapi_raw:NepseIndex"
+    hit = cache.get(ck)
+    if hit is not None:
+        return hit or None
+    try:
+        out = _get(f"{_api()}/NepseIndex")
+    except (requests.RequestException, ValueError):
+        out = None
+    cache.set(ck, out or [], _raw_ttl() if out else 30)
+    return out
+
+
+def _api():
+    from core_analysis.services.live_floorsheet import API
+    return API
+
+
+def _nepse_row(indices):
+    return next((i for i in indices or [] if str(i.get("index", "")).upper() == "NEPSE INDEX"), None)
+
+
+def _stamp_day(nepse):
+    try:
+        return timezone.datetime.fromisoformat(str(nepse.get("generatedTime") or "")[:10]).date()
+    except ValueError:
+        return None
+
+
+def live_index():
+    """(day, previous close, current value) of the NEPSE index from NEPSE-API only, or None.
+    One light request (cached), for pages that need the index but not every stock."""
+    nepse = _nepse_row(_indices())
+    day = _stamp_day(nepse) if nepse else None
+    if not day:
+        return None
+    return day, _f(nepse.get("previousClose")), _f(nepse.get("currentValue"))
+
+
 def _live():
     """(day, {sym: (price, prev)}, index_prev, index_now, as_of) straight from NEPSE via
     our NEPSE-API, or None. During the session /LiveMarket; after the close NEPSE empties
     that list, so /PriceVolume (every traded stock's final price + previous close).
-    The day and time come from NEPSE's index stamp."""
-    from core_analysis.services.live_floorsheet import API
-    try:
-        indices = requests.get(f"{API}/NepseIndex", timeout=30).json()
-        market = requests.get(f"{API}/LiveMarket", timeout=30).json()
-        if not market:
-            market = requests.get(f"{API}/PriceVolume", timeout=30).json()
-    except (requests.RequestException, ValueError):
-        return None
-    nepse = next((i for i in indices or [] if str(i.get("index", "")).upper() == "NEPSE INDEX"), None)
+    The day and time come from NEPSE's index stamp. The index and market requests run
+    in parallel and the market answer is cached briefly (shared by every page)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ck = "nepseapi_raw:market"
+    market = cache.get(ck)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_idx = pool.submit(_indices)
+        f_mkt = None
+        if market is None:
+            from core_analysis.services.live_floorsheet import market_open
+            # After the close NEPSE empties /LiveMarket: go straight to /PriceVolume.
+            first = "LiveMarket" if market_open() else "PriceVolume"
+            f_mkt = pool.submit(_get, f"{_api()}/{first}")
+        indices = f_idx.result()
+        if f_mkt is not None:
+            try:
+                market = f_mkt.result()
+                if not market and first == "LiveMarket":
+                    market = _get(f"{_api()}/PriceVolume")
+            except (requests.RequestException, ValueError):
+                market = None
+            cache.set(ck, market or [], _raw_ttl() if market else 30)
+    nepse = _nepse_row(indices)
     if not market or not nepse:
         return None
-    stamp = str(nepse.get("generatedTime") or "")
-    try:
-        day = timezone.datetime.fromisoformat(stamp[:10]).date()
-    except ValueError:
+    day = _stamp_day(nepse)
+    if not day:
         return None
+    stamp = str(nepse.get("generatedTime") or "")
     prices = {r["symbol"]: (_f(r.get("lastTradedPrice")), _f(r.get("previousClose"))) for r in market}
     return day, prices, _f(nepse.get("previousClose")), _f(nepse.get("currentValue")), stamp[11:19]
 

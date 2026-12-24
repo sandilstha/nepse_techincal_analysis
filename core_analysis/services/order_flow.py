@@ -50,8 +50,9 @@ PATH_STEP = 5                  # minutes between points of the session paths
 MIN_TURNOVER = 1_000_000       # Rs 10 lakh traded before a stock is ranked
 LIST_SIZE = 20
 SWING = 2
+PROFILE_BINS = 18
 
-_memo = {}                     # (day, n trades) -> per-stock data; one process, newest few days
+_memo = {}                     # day -> (n trades, per-stock rows, source, trades); newest few days
 
 
 def _hm(t):
@@ -60,24 +61,30 @@ def _hm(t):
 
 
 def _stocks(day):
-    """{symbol: {"trades": [(minute, qty, rate)], ...}} for one day (memoised in process)."""
+    """{symbol: {"trades": [(minute, qty, rate)], ...}} for one day (memoised in process).
+    A past session's floorsheet is final, so it is loaded once; today's is re-read so new
+    trades show up (and re-grouped only when the trade count changes)."""
+    from django.utils import timezone as djtz
+
     from core_analysis.services import bulk_orders as bo
 
+    got = _memo.get(day)
+    if got is not None and day < djtz.localdate():
+        return got[1], got[2], got[3]
     trades, source, _ = bo.load_trades(day)
-    key = (day, len(trades))
-    if key in _memo:
-        return _memo[key], source, trades
+    if got is not None and got[0] == len(trades) and got[2] == source:
+        return got[1], source, trades
     per = defaultdict(list)
     for _cid, sym, _b, _s, q, r, t in trades:
         try:
             per[sym].append((_hm(t), q, r))
         except (ValueError, AttributeError):
             continue
-    for k in [k for k in _memo if k[0] == day]:
-        _memo.pop(k)
+    _memo.pop(day, None)
     while len(_memo) > 4:
         _memo.pop(next(iter(_memo)))
-    _memo[key] = per
+    if trades:
+        _memo[day] = (len(trades), per, source, trades)
     return per, source, trades
 
 
@@ -95,6 +102,16 @@ def bars(rows, tf, start=DAY_START):
             b[4] = r
             b[5] += q
     return [out[i] for i in sorted(out)]
+
+
+def profile(rows, lo, hi, n=PROFILE_BINS):
+    """Shares traded at each price level: n bins from the day's low (first) to high (last)."""
+    out = [0] * n
+    span = hi - lo
+    for _m, q, r in rows:
+        k = min(n - 1, int((r - lo) / span * n)) if span else n // 2
+        out[k] += q
+    return out
 
 
 def _swings(bs):
@@ -179,12 +196,22 @@ def _previous_session(day):
             .values_list("business_date", flat=True).first())
 
 
+_hlc_memo = {}
+
+
 def _prev_hlc(prev_day):
     from core_analysis.models import NepseDailyStockPrice as P
     if not prev_day:
         return {}
-    return {s: (float(h), float(l), float(c)) for s, h, l, c in P.objects.filter(business_date=prev_day)
+    if prev_day in _hlc_memo:
+        return _hlc_memo[prev_day]
+    out = {s: (float(h), float(l), float(c)) for s, h, l, c in P.objects.filter(business_date=prev_day)
             .values_list("symbol", "high_price", "low_price", "close_price") if h and l and c}
+    if out:                                  # a settled session: fixed from here on
+        if len(_hlc_memo) > 8:
+            _hlc_memo.clear()
+        _hlc_memo[prev_day] = out
+    return out
 
 
 def _sectors():
@@ -249,6 +276,8 @@ def _metrics(sym, rows, prev, base, expected_share, tf):
         "label": label, "dir": d, "score": round(score), "checks": checks,
         "spark": [round(c, 2) for c in closes][-24:],
         "vols": [b[5] for b in bs][-24:],
+        "profile": profile(rows, lo, hi),
+        "bar_dq": (bs[-1][5] - bs[-2][5]) if len(bs) > 1 else None,
         "tradable": turnover >= MIN_TURNOVER,
     }
 
@@ -268,9 +297,9 @@ def _index(day, live):
     """(value, change, change %) of the NEPSE index for ``day`` (live from our NEPSE-API)."""
     if live:
         from core_analysis.services import index_contributors as ic
-        got = ic._live()
-        if got and got[0] == day and got[2] and got[3]:
-            return got[3], got[3] - got[2], (got[3] / got[2] - 1) * 100
+        got = ic.live_index()
+        if got and got[0] == day and got[1] and got[2]:
+            return got[2], got[2] - got[1], (got[2] / got[1] - 1) * 100
     from core_analysis.models import NepseMarketIndex as I
     r = I.objects.filter(business_date=day, sector_name="NEPSE INDEX").first()
     if r:

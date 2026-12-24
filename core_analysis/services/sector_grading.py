@@ -218,11 +218,15 @@ def _load_statements(sector):
     """{ticker: {(fy, q): {code: amount}}} for BS + IS, quarters 1–4."""
     from core_analysis.models import FinancialStatement
 
-    fys = sorted(
-        {fy for fy in FinancialStatement.objects.filter(sector=sector, fs_type__in=("BS", "IS"))
-         .order_by().values_list("fiscal_year_ad", flat=True).distinct() if _fy_start(fy)},
-        key=_fy_start,
-    )[-3:]   # latest year, its prior year (growth), and one spare
+    ck = "sector_grading_fys_" + re.sub(r"\W+", "_", sector)
+    fys = cache.get(ck)
+    if fys is None:
+        fys = sorted(
+            {fy for fy in FinancialStatement.objects.filter(sector=sector, fs_type__in=("BS", "IS"))
+             .order_by().values_list("fiscal_year_ad", flat=True).distinct() if _fy_start(fy)},
+            key=_fy_start,
+        )[-3:]   # latest year, its prior year (growth), and one spare
+        cache.set(ck, fys, CACHE_TTL)
     rows = (FinancialStatement.objects
             .filter(sector=sector, fs_type__in=("BS", "IS"), fiscal_year_ad__in=fys,
                     quarter__in=(1, 2, 3, 4))
@@ -281,19 +285,57 @@ def _latest_dividends(tickers):
     return out
 
 
+PRICE_WINDOW_DAYS = 120   # a stock's latest close is almost always within this
+
+
+def _recent_closes():
+    """{symbol: (date, close)}: each symbol's newest close within PRICE_WINDOW_DAYS of
+    the last session. One query shared by every sector (cached briefly), instead of a
+    MAX(business_date) GROUP BY over the whole price history per sector."""
+    from datetime import timedelta
+
+    from core_analysis.models import NepseDailyStockPrice
+
+    last = (NepseDailyStockPrice.objects.order_by("-business_date")
+            .values_list("business_date", flat=True).first())
+    if not last:
+        return {}
+    ck = f"sector_grading_recent_closes_{last}"
+    hit = cache.get(ck)
+    if hit is not None:
+        return hit
+    out = {}
+    for sym, d, c in (NepseDailyStockPrice.objects
+                      .filter(business_date__gte=last - timedelta(days=PRICE_WINDOW_DAYS))
+                      .order_by("business_date")
+                      .values_list("symbol", "business_date", "close_price")):
+        out[sym] = (d, c)                    # ascending, so the newest row wins
+    cache.set(ck, out, CACHE_TTL)
+    return out
+
+
 def _latest_prices(tickers):
     from django.db.models import Max
 
     from core_analysis.models import NepseDailyStockPrice
 
-    latest = dict(NepseDailyStockPrice.objects.filter(symbol__in=list(tickers))
-                  .values_list("symbol").annotate(d=Max("business_date")))
+    recent = _recent_closes()
+    latest = {t: recent[t][0] for t in tickers if t in recent}
+    closes = {t: recent[t][1] for t in latest}
+    # Symbols that have not traded for months: the full-history lookup, for them only.
+    missing = [t for t in tickers if t not in recent]
+    if missing:
+        old = dict(NepseDailyStockPrice.objects.filter(symbol__in=missing)
+                   .values_list("symbol").annotate(d=Max("business_date")))
+        if old:
+            for s_, d, c in (NepseDailyStockPrice.objects
+                             .filter(symbol__in=list(old), business_date__in=set(old.values()))
+                             .values_list("symbol", "business_date", "close_price")):
+                if old.get(s_) == d:
+                    latest[s_], closes[s_] = d, c
     if not latest:
         return {}, None
-    rows = (NepseDailyStockPrice.objects
-            .filter(symbol__in=list(latest), business_date__in=set(latest.values()))
-            .values_list("symbol", "business_date", "close_price"))
-    prices = {s: float(c) for s, d, c in rows if latest.get(s) == d and c}
+    prices = {s_: float(c) for s_, c in closes.items() if c}
     return prices, max(latest.values())
 
 

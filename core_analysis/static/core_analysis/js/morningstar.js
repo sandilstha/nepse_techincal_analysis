@@ -424,12 +424,20 @@
           (data.inactive_excluded === 1 ? "issue is" : "issues are") +
           " excluded; only actively traded companies are ranked."
         : "";
+      /* Banks file BS + IS before the KS block. Name the ones whose KS was
+         derived so a reader knows which per-share figures are ours. */
+      var derived = data.ks_derived || [];
+      var derivedNote = derived.length
+        ? " Key statistics for " + derived.join(", ") + " are not filed yet for this quarter: " +
+          "EPS, book value and returns are derived from their balance sheet and income statement, " +
+          "and NPL, capital adequacy and spread are carried from their last filing (marked KS derived)."
+        : "";
       note.textContent = (data.note ||
         "Percentile rank within sector; YTD vs prior-year YTD; missing factors redistribute their weight " +
         "(see confidence). Quality gates cap stars at 2; each soft flag costs 5 combined points.") +
         " Quadrants split at the sector median, and a quality-gated company cannot be High Growth or " +
         "High Value whatever it scored; book value below par is itself a gate." +
-        priceNote + activeNote;
+        priceNote + activeNote + derivedNote;
     }
 
     // KPI strip
@@ -472,6 +480,9 @@
         quality += "<span class='ms-chip ms-flag' title='Soft flag — −5 combined points'>" + esc(f) + "</span>";
       });
       if (!quality) quality = "<span class='ms-dim'>clean</span>";
+      if (r.ks_derived) {
+        quality += "<span class='ms-chip ms-derived' title='" + esc(r.ks_derived) + "'>KS derived</span>";
+      }
       html += "<tr class='ms-row' data-i='" + i + "' title='Click for the factor breakdown'>" +
         "<td><span class='ms-ticker'>" + esc(r.ticker) + "</span>" +
         (r.name ? "<span class='ms-name'>" + esc(r.name) + "</span>" : "") + "</td>" +
