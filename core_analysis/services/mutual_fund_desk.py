@@ -13,6 +13,7 @@ they do not push the ambiguity back into storage. See ``mutual_fund_api`` note 1
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -188,6 +189,21 @@ def assets_allocation(period=None):
             "funds": rows, "industry": industry, "count": len(rows)}
 
 
+# A closed-end mutual-fund scheme is occasionally filed under an equity sector,
+# both by the holdings feed and by our own register (e.g. RSY2 "Reliable
+# Samriddhi Yojana-2" and SAEF2 "Sanima Equity Fund-2" sit under "Commercial
+# Banks"). The security NAME is the reliable tell, so a scheme reads as a fund
+# instead of scattering across equity columns. Word-boundary anchored so it
+# matches "Fund-2"/"Yojana -2" but not, say, a company that merely contains the
+# letters.
+_MF_NAME_RE = re.compile(r"\b(mutual fund|fund|scheme|yojana)\b", re.IGNORECASE)
+
+
+def is_mutual_fund_name(name):
+    """True when a security name reads as a NEPSE mutual-fund scheme."""
+    return bool(name and _MF_NAME_RE.search(name))
+
+
 def _register_sectors(scripts):
     """{script: sector_name} from our own CompanyProfile register.
 
@@ -196,13 +212,22 @@ def _register_sectors(scripts):
     practice: the feed files CIT, HIDCL and NRN under "Organized Fund", which
     reads as a mutual fund and is actually the Investment sector. Scripts the
     register does not know fall back to whatever the feed said.
+
+    One correction is applied on top: a security whose NAME reads as a fund
+    scheme is returned as "Mutual Fund" even when the register mislabels it
+    under an equity sector, so schemes do not masquerade as banks.
     """
     from core_analysis.models import CompanyProfile
     scripts = {s for s in scripts if s}
     if not scripts:
         return {}
-    return dict(CompanyProfile.objects.filter(symbol__in=scripts)
-                .values_list("symbol", "sector_name"))
+    out = {}
+    for sym, sector, name in (CompanyProfile.objects.filter(symbol__in=scripts)
+                              .values_list("symbol", "sector_name", "security_name")):
+        if sector != "Mutual Fund" and is_mutual_fund_name(name):
+            sector = "Mutual Fund"
+        out[sym] = sector
+    return out
 
 
 # ------------------------------------------------------------------ 3. sector allocation

@@ -1,0 +1,4 @@
+fastapi==0.165.0
+uvicorn[standard]
+duckdb==2.0.1
+huggingface_hub[hf_xet]

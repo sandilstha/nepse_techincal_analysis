@@ -37,8 +37,9 @@
     sop:        { x: 8,  y: 8,  w: 4,  h: 8,  minW: 3, minH: 4, fitH: 18 },
     tech:       { x: 8,  y: 16, w: 4,  h: 10, minW: 3, minH: 4, fitH: 16 },
     statements: { x: 0,  y: 20, w: 8,  h: 14, minW: 4, minH: 5, fitH: 18 },
-    flow:       { x: 0,  y: 34, w: 12, h: 12, minW: 4, minH: 5, fitH: 18 },
-    ai:         { x: 0,  y: 46, w: 12, h: 6,  minW: 4, minH: 3, fitH: 16 }
+    nrb:        { x: 0,  y: 34, w: 12, h: 14, minW: 4, minH: 5, fitH: 22 },
+    flow:       { x: 0,  y: 48, w: 12, h: 12, minW: 4, minH: 5, fitH: 18 },
+    ai:         { x: 0,  y: 60, w: 12, h: 6,  minW: 4, minH: 3, fitH: 16 }
   };
 
   var host = document.getElementById("s360Grid");

@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import unittest
 from contextlib import ExitStack
@@ -1060,6 +1061,44 @@ class UdfChartBarsTests(SimpleTestCase):
 
         self.assertEqual(result, stored)
 
+    def _nepse_live(self, sub_row, headline):
+        return (
+            patch.object(udf_views, "fetch_subindices", return_value={"NepseIndex": sub_row}),
+            patch.object(udf_views, "fetch_contributors", return_value={"index": headline}),
+        )
+
+    def test_live_bar_rejects_headline_rolled_past_the_close(self):
+        # 2026-09-14, after the close but before the EOD sync. The contributors
+        # feed had rolled a session: prev_close 2585.04 was the day's true close,
+        # and value 2610.83 re-applied the day's +1% on top of it. The candle must
+        # close at the sub-index close, not at a high the market never printed.
+        stored = [(date(2026, 9, 11), 2531.55, 2559.49, 2524.55, 2559.49, 10765179)]
+        sub = {"businessDate": "2026-09-14", "openIndex": 2559.49, "highIndex": 2587.47,
+               "lowIndex": 2556.90, "closingIndex": 2585.04, "turnoverVolume": 10666631}
+        subs, contrib = self._nepse_live(sub, {"value": 2610.83, "prev_close": 2585.04})
+
+        with patch.object(udf_views, "_bars", return_value=stored), subs, contrib:
+            result = udf_views._chart_bars("index", "NEPSE INDEX", None, date(2026, 9, 14), 5000)
+
+        bar = result[-1]
+        self.assertEqual(bar[0], date(2026, 9, 14))
+        self.assertAlmostEqual(bar[4], 2585.04)
+        self.assertAlmostEqual(bar[2], 2587.47)      # high not stretched to the bogus value
+        self.assertLessEqual(bar[4], bar[2])
+
+    def test_live_bar_uses_headline_intraday_when_session_matches(self):
+        # Intraday the sub-index close is not published yet; the headline value is
+        # the live index and references the stored previous close, so it is used.
+        stored = [(date(2026, 9, 11), 2531.55, 2559.49, 2524.55, 2559.49, 10765179)]
+        sub = {"businessDate": "2026-09-14", "openIndex": 2559.49, "highIndex": 2570.10,
+               "lowIndex": 2556.90, "closingIndex": 0, "turnoverVolume": 5000000}
+        subs, contrib = self._nepse_live(sub, {"value": 2566.20, "prev_close": 2559.49})
+
+        with patch.object(udf_views, "_bars", return_value=stored), subs, contrib:
+            result = udf_views._chart_bars("index", "NEPSE INDEX", None, date(2026, 9, 14), 5000)
+
+        self.assertAlmostEqual(result[-1][4], 2566.20)
+
 
 class WaccImportTests(SimpleTestCase):
     def test_holdings_normalizer_rejects_non_positive_and_non_finite_balances(self):
@@ -1190,9 +1229,39 @@ class RrgAnalyticsTests(unittest.TestCase):
         self.assertTrue(trails)
         self.assertEqual(skipped[0]["symbol"], "HYDROPOWER INDEX")
         self.assertIn("Insufficient overlapping data", skipped[0]["reason"])
+        # Rotation board: every plotted point lands in exactly one quadrant group.
+        self.assertEqual(sum(len(g["points"]) for g in metrics["board"]), 1)
+        self.assertIn("read", points[0])
+
+    def test_rrg_heading_reads_direction_over_five_bars(self):
+        from core_analysis.services.RGG_Chart import rrg_heading
+
+        rows = pd.DataFrame({
+            "RS_Ratio": [100.0, 100.5, 101.0, 101.5, 102.0, 102.5],
+            "RS_Momentum": [101.0, 101.0, 100.8, 100.6, 100.4, 100.2],
+            "Quadrant": ["Leading"] * 6,
+        })
+        h = rrg_heading(rows)
+        self.assertAlmostEqual(h["heading_dx"], 2.5)
+        self.assertAlmostEqual(h["heading_dy"], -0.8)
+        self.assertEqual(h["read"], "Losing momentum")   # still right of 100, momentum falling
+        self.assertTrue(-90 < h["heading_deg"] < 0)
+        self.assertEqual(rrg_heading(rows.head(1))["heading_deg"], None)
 
 
 class WorkbenchSecurityTests(SimpleTestCase):
+    def test_strategy_simulator_lives_inside_technical_analysis(self):
+        for tab, section in (("stage_backtest", "advanced"), ("backtest", "strategy"),
+                             ("sop_combined", "strategy")):
+            html = self.client.get("/workbench/", {"active_tab": tab}).content.decode()
+            nav = html.split('<nav class="mi-primary-nav"', 1)[1].split("</nav>", 1)[0]
+            self.assertNotIn("Strategy Simulator", nav)
+            active = nav.split('class="mi-nav-link active"', 1)[1].split("</a>", 1)[0]
+            self.assertIn("Technical Analysis", active)
+            self.assertIn(f"nav-section-{section}", html)
+            self.assertIn('data-primary-section="strategy"', html)
+            self.assertIn('data-primary-section="advanced"', html)
+
     def test_workbench_routes_redirect_anonymous_users_to_admin_login(self):
         client = Client()
         checks = [
@@ -1326,6 +1395,45 @@ class MarketInsightsHeadlineTests(unittest.TestCase):
         self.assertEqual(payload["overview"]["turnover"], 1164469269.88)
         self.assertEqual(payload["overview"]["volume"], 2524762)
 
+    def test_subindex_intraday_zero_close_recovers_prev_from_abschange(self):
+        # Mid-session the NepseSubIndices feed leaves closingIndex at 0 and
+        # computes its own absChange/percentageChange against that 0 — so it
+        # reports absChange = -prevClose and percentageChange = -100%. Reading
+        # that as the intraday value's move produced a ~5,251 "previous close"
+        # (today + yesterday) and a bogus -49.98% headline. The metrics must
+        # recover the previous close as -absChange and derive a small real move.
+        row = {
+            "closingIndex": 0.0,
+            "openIndex": 2626.83,
+            "highIndex": 2626.83,
+            "lowIndex": 2626.83,
+            "absChange": -2624.36,       # == -(yesterday's real close)
+            "percentageChange": -100.0,
+            "turnoverValue": 5927148186.8,
+            "businessDate": "2026-09-18",
+        }
+        m = market_insights._subindex_metrics(row)
+        self.assertEqual(round(m["value"], 2), 2626.83)
+        self.assertEqual(round(m["value"] - m["change"], 2), 2624.36)  # prev close
+        self.assertEqual(round(m["change"], 2), 2.47)
+        self.assertAlmostEqual(m["pct"], 0.09, places=2)
+
+    def test_subindex_published_close_is_unchanged(self):
+        # A normal settled row (closingIndex > 0) must keep the feed's own values.
+        row = {
+            "closingIndex": 2624.36,
+            "openIndex": 2612.0,
+            "highIndex": 2637.58,
+            "lowIndex": 2615.69,
+            "absChange": 11.93,
+            "percentageChange": 0.45,
+            "businessDate": "2026-09-17",
+        }
+        m = market_insights._subindex_metrics(row)
+        self.assertEqual(m["value"], 2624.36)
+        self.assertEqual(m["change"], 11.93)
+        self.assertEqual(m["pct"], 0.45)
+
     def test_stale_live_feed_falls_back_to_eod_for_stock_widgets(self):
         # The per-scrip live feed serves prior-session quotes (Jun 8) while the
         # official index headline reports the real trading day (Jun 16). The
@@ -1399,6 +1507,53 @@ class MarketInsightsHeadlineTests(unittest.TestCase):
         cfcl = next(t for t in payload["heatmap"] if t["symbol"] == "CFCL")
         self.assertEqual(cfcl["ltp"], 620.0)      # EOD close, not the stale 641.8
         self.assertEqual(cfcl["pct"], -5.92)      # (620-659)/659, not the stale +1.87
+
+    def test_stale_live_feed_without_official_headline_falls_back_to_eod(self):
+        # Contributors still loading and no sub-index feed: there is no official
+        # date to compare against. A live feed older than the latest EOD session
+        # must still not be badged LIVE (regression: Jun 8 feed shown over Nov 26).
+        stale_live_rows = [{
+            "symbol": "CFCL", "securityName": "Central Finance",
+            "closePrice": 641.8, "previousDayClosePrice": 630.0, "openPrice": 630.0,
+            "highPrice": 645.0, "lowPrice": 628.0, "totalTradedQuantity": 1000,
+            "totalTradedValue": 641800.0, "totalTrades": 50, "marketCapitalization": 0.0,
+            "businessDate": "2026-06-08", "lastUpdatedTime": "2026-06-08 15:00:00",
+        }]
+        eod_rows = [{
+            "symbol": "CFCL", "security_name": "Central Finance",
+            "open_price": 689.0, "high_price": 689.0, "low_price": 616.0,
+            "close_price": 620.0, "previous_close": 659.0,
+            "total_traded_quantity": 2000, "total_traded_value": 1240000.0,
+            "total_trades": 80, "market_capitalization": 0.0,
+        }]
+        patches = [
+            patch.object(market_insights.cache, "get", return_value=None),
+            patch.object(market_insights.cache, "set"),
+            patch.object(market_insights, "fetch_live_rows", return_value=stale_live_rows),
+            patch.object(market_insights, "fetch_subindices", return_value=None),
+            patch.object(market_insights, "fetch_market_summary", return_value=None),
+            patch.object(market_insights, "_cached_contributors", return_value=None),
+            patch.object(market_insights, "_refresh_contributors_async"),
+            patch.object(market_insights, "fetch_top_gainers", return_value=None),
+            patch.object(market_insights, "fetch_top_losers", return_value=None),
+            patch.object(market_insights, "fetch_top_active", return_value=None),
+            patch.object(market_insights, "_sector_map", return_value={"CFCL": "Finance"}),
+            patch.object(market_insights, "_latest_stock_rows", return_value=(date(2026, 11, 26), eod_rows)),
+            patch.object(market_insights, "_nepse_history", return_value=[]),
+            patch.object(market_insights, "_after_market_close", return_value=False),
+        ]
+        with ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            payload = market_insights.build_payload(force=True)
+
+        self.assertFalse(payload["live"])
+        self.assertEqual(payload["source"], "eod")
+        self.assertEqual(payload["as_of"], "2026-11-26")
+        self.assertIsNone(payload["live_time"])
+        self.assertEqual(payload["breadth"]["declining"], 1)   # EOD 620 < 659
+        cfcl = next(t for t in payload["heatmap"] if t["symbol"] == "CFCL")
+        self.assertEqual(cfcl["ltp"], 620.0)
 
     def test_after_close_serves_eod_from_sql_and_skips_live_feeds(self):
         # After 3 PM NPT the dashboard must ignore the intraday live feeds and
@@ -1661,13 +1816,10 @@ class BrokerFlowRadarTests(SimpleTestCase):
 
         with patch.object(broker_analytics, "_window_aggregate", return_value=agg):
             stock = broker_analytics.stock_wise("NABIL")
-            concentration = broker_analytics.broker_concentration()
             hot = broker_analytics.hotstocks()
 
         self.assertEqual(stock["buy"][0]["pct"], 100.0)
         self.assertEqual(stock["sell"][0]["pct"], 100.0)
-        self.assertEqual(concentration["rows"][0]["buy_sum"], 100.0)
-        self.assertEqual(concentration["rows"][0]["sell_sum"], 100.0)
         self.assertEqual(hot["rows"][0]["top_buy"]["pct"], 100.0)
         self.assertEqual(hot["rows"][0]["top_sell"]["pct"], 100.0)
 
@@ -1696,6 +1848,180 @@ class BrokerFlowRadarTests(SimpleTestCase):
         self.assertEqual(rows[0]["matching_amount"], 300.0)
         self.assertEqual(rows[0]["stance"], "Distributing")
         self.assertEqual(rows[1]["stance"], "Accumulating")
+
+
+class FundaSyncNewFiscalYearTests(SimpleTestCase):
+    def _fybs(self, fy, existing=None, newest=("2025/26", 99)):
+        from core_analysis.models import FinancialStatement
+        from core_analysis.services.funda_financials import _fybs_for
+
+        with patch.object(FinancialStatement, "objects") as objects:
+            objects.filter.return_value.values_list.return_value.first.return_value = existing
+            objects.order_by.return_value.values_list.return_value.first.return_value = newest
+            return _fybs_for(fy)
+
+    def test_existing_year_reuses_its_id(self):
+        self.assertEqual(self._fybs("2024/25", existing=98), 98)
+
+    def test_first_row_of_a_new_year_gets_the_next_id(self):
+        self.assertEqual(self._fybs("2026/27"), 100)
+
+    def test_garbage_or_far_future_year_is_refused(self):
+        for fy in ("", "garbage", "2099/00", "2020/21"):
+            with self.subTest(fy=fy):
+                self.assertIsNone(self._fybs(fy))
+
+
+class FundaSectorPanelTests(TestCase):
+    def _companies(self):
+        from core_analysis.services import funda_financials
+
+        with patch.object(funda_financials, "sector_symbols", return_value=["AAA", "BBB", "CCC", "DDD"]):
+            response = self.client.get(reverse("stock360_funda_sector"), {"sector": "Hydro Power"})
+        return {c["symbol"]: c["synced"] for c in response.json()["companies"]}
+
+    def test_funds_filed_under_an_equity_sector_are_dropped(self):
+        from core_analysis.models import MutualFundNav
+        from core_analysis.services import funda_financials
+
+        MutualFundNav.objects.create(symbol="LSH12", nav_period="2026-10")
+        with patch.object(funda_financials, "sector_symbols", return_value=["ADBL", "LSH12", "NABIL"]):
+            response = self.client.get(reverse("stock360_funda_sector"), {"sector": "Commercial Banks"})
+        self.assertEqual([c["symbol"] for c in response.json()["companies"]], ["ADBL", "NABIL"])
+
+    def test_old_quarter_or_old_check_is_pending_not_synced(self):
+        from django.utils import timezone as dj_tz
+
+        from core_analysis.models import FundaFundamentalSnapshot as Snap
+
+        for sym, period, age_days in (("AAA", "2026/27 Q1", 2), ("BBB", "2025/26 Q4", 2),
+                                      ("CCC", "2025/26 Q4", 0)):
+            Snap.objects.create(symbol=sym, period="2025/26 Q4", latest_period=period)
+            Snap.objects.filter(symbol=sym).update(
+                synced_at=dj_tz.now() - timedelta(days=age_days))
+
+        self.assertEqual(self._companies(), {
+            "AAA": True,    # holds the newest quarter
+            "BBB": False,   # behind the market: a new report may be out
+            "CCC": True,    # behind, but checked today
+            "DDD": False,   # never synced
+        })
+
+
+class FloorSheetCsvExportTests(SimpleTestCase):
+    def test_floor_sheet_csv_streams_every_row_without_the_page_cap(self):
+        from core_analysis.services import nepse_reports as nr
+
+        rows = ({"sn": i, "date": "2026-10-30", "contract": str(i), "symbol": "NABIL",
+                 "buyer": "1", "seller": "2", "qty": 10, "rate": 1.0, "amount": 10.0,
+                 "time": "11:00:00"} for i in range(1, 70_001))
+        with patch.object(nr, "floor_sheet_export_rows", return_value=(date(2026, 10, 30), rows)):
+            response = self.client.get(
+                reverse("nepse_data_export", args=["floor-sheet"]),
+                {"format": "csv", "date": "2026-10-30"},
+            )
+            lines = b"".join(response.streaming_content).decode("utf-8-sig").splitlines()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("floor-sheet_2026-10-30.csv", response["Content-Disposition"])
+        self.assertEqual(len(lines), 70_001)  # header + every row, past the 60k page cap
+
+
+class MarketCloseSyncIndexTests(SimpleTestCase):
+    def test_complete_prices_with_missing_indices_syncs_only_indices(self):
+        from io import StringIO
+
+        from core_analysis.management.commands import market_close_sync as mcs
+
+        status = {
+            "price_rows": 354, "prev_rows": 351, "price_ok": True,
+            "expected": 100, "floor_rows": 100, "coverage": 1.0, "floor_ok": True,
+            "index_rows": 0, "index_ok": False,
+        }
+        wednesday = datetime(2026, 10, 14, 10, 0, tzinfo=timezone.utc)
+        cmd = mcs.Command(stdout=StringIO(), stderr=StringIO())
+        with (
+            patch.object(mcs.timezone, "now", return_value=wednesday),
+            patch.object(mcs.Command, "_status", return_value=status),
+            patch.object(mcs.Command, "_run", return_value=("x", True, None)) as run,
+            patch.object(mcs.Command, "_warm_caches"),
+            patch.object(mcs.Command, "_snapshot_ad_scores"),
+        ):
+            cmd.handle(date="2026-10-14", force=False, floorsheet_only=False,
+                       price_only=False, with_adjustments=True, revision_window=5,
+                       verify=False, no_hf_push=True)   # never upload to Hugging Face from a test
+
+        called = [c.args[1] for c in run.call_args_list]
+        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "build_saved_results"])
+        self.assertEqual(run.call_args_list[0].kwargs["source"], "indices")
+
+
+class MarketSummaryAndProfileTests(SimpleTestCase):
+    AGG = {
+        "dates": ["2026-06-19"],
+        "buy": {
+            "AAA": {1: [100, 1000.0], 2: [20, 300.0]},
+            "BBB": {1: [10, 200.0], 3: [50, 500.0]},
+        },
+        "sell": {
+            "AAA": {1: [30, 450.0], 2: [50, 800.0]},
+            "CCC": {2: [20, 700.0], 3: [10, 150.0]},
+        },
+        "sector": {"AAA": "Hydro Power", "BBB": "Commercial Banks", "CCC": "Hydro Power"},
+    }
+
+    def _patched(self):
+        from contextlib import ExitStack
+        stack = ExitStack()
+        stack.enter_context(patch.object(broker_analytics, "_window_aggregate", return_value=self.AGG))
+        stack.enter_context(patch.object(broker_analytics, "get_latest_trading_date", return_value="2026-06-19"))
+        stack.enter_context(patch.object(broker_analytics, "get_day_aggregate", return_value=self.AGG))
+        stack.enter_context(patch.object(broker_analytics, "broker_names", return_value={"1": "One", "2": "Two"}))
+        return stack
+
+    def test_market_summary_kpis_rankings_and_pairs(self):
+        with self._patched():
+            d = broker_analytics.market_summary()
+
+        k = d["kpis"]
+        # Market turnover = sum of buying only (each trade has one buyer).
+        self.assertEqual(k["market_turnover"], 2000.0)
+        self.assertEqual(k["active_brokers"], 3)
+        self.assertEqual(k["net_buying_brokers"], 2)   # brokers 1 (+750) and 3 (+350)
+        self.assertEqual(k["net_selling_brokers"], 1)  # broker 2 (-1200)
+        self.assertEqual(k["stocks_traded"], 3)
+        self.assertEqual([r["broker"] for r in d["top_net_buyers"]], [1, 3])
+        self.assertEqual(d["top_net_sellers"][0]["net_amount"], -1200.0)
+        self.assertEqual(d["top_turnover"][0]["broker"], 2)
+        acc = d["biggest_accumulations"][0]
+        self.assertEqual((acc["broker"], acc["symbol"], acc["net_amount"]), (1, "AAA", 550.0))
+        self.assertEqual(acc["avg_buy"], 10.0)
+        rel = d["biggest_releases"][0]
+        self.assertEqual((rel["broker"], rel["symbol"], rel["net_amount"]), (2, "CCC", -700.0))
+
+    def test_broker_profile_book(self):
+        with self._patched():
+            d = broker_analytics.broker_profile("2")
+
+        s = d["summary"]
+        self.assertEqual((s["buy_amount"], s["sell_amount"], s["net_amount"]), (300.0, 1500.0, -1200.0))
+        self.assertEqual((s["stocks_traded"], s["net_bought"], s["net_sold"]), (2, 0, 2))
+        self.assertEqual((s["rank"], s["rank_of"]), (1, 3))
+        self.assertEqual(d["latest_rank"]["rank"], 1)
+        self.assertEqual([r["symbol"] for r in d["top_release"]], ["CCC", "AAA"])
+        self.assertEqual(d["top_accumulation"], [])
+        self.assertEqual(d["sectors"], [{"sector": "Hydro Power", "net_amount": -1200.0, "turnover": 1800.0}])
+        self.assertEqual(d["top_release"][1]["avg_sell"], 16.0)
+
+    def test_profile_api_requires_exactly_one_broker(self):
+        for params in ({}, {"broker": "1,2"}, {"broker": "x"}):
+            with self.subTest(params=params):
+                response = self.client.get(reverse("broker_profile_api"), params)
+                self.assertEqual(response.status_code, 400)
+
+    def test_summary_api_rejects_unknown_range(self):
+        response = self.client.get(reverse("market_summary_api"), {"range": "yesterday"})
+        self.assertEqual(response.status_code, 400)
 
 
 class FloorsheetEndpointValidationTests(SimpleTestCase):
@@ -1830,6 +2156,27 @@ class FloorsheetSyncSecurityTests(SimpleTestCase):
         kwargs = floorsheet_model.call_args.kwargs
         self.assertEqual(kwargs["stock_symbol"], "NABIL")
         self.assertEqual(kwargs["quantity"], 1000)
+
+    def test_host_override_repoints_only_links_built_from_the_override_host(self):
+        from django.core.management.base import CommandError
+
+        from core_analysis.management.commands.sync_floorsheet import _fetch_page
+
+        def fetch(next_link):
+            response = Mock()
+            response.status_code = 200
+            response.url = "http://192.168.1.100:3000/api/floorsheet/?page=1"
+            response.headers = {}
+            response.json.return_value = {"results": [], "next": next_link}
+            session = Mock()
+            session.get.return_value = response
+            return _fetch_page(session, response.url, allowed_origin="http://192.168.1.100:3000")
+
+        with patch.dict(os.environ, {"NEPSE_API_HOST_HEADER": "localhost"}):
+            _payload, next_url = fetch("http://localhost/api/floorsheet/?page=2")
+            self.assertEqual(next_url, "http://192.168.1.100:3000/api/floorsheet/?page=2")
+            with self.assertRaisesRegex(CommandError, "cross-origin"):
+                fetch("https://attacker.example/steal-credentials")
 
     def test_pagination_refuses_cross_origin_next_url(self):
         from django.core.management.base import CommandError
@@ -2156,5 +2503,2994 @@ class InstitutionalAnalysisTests(unittest.TestCase):
             self.assertTrue(row["status"])
 
 
+class MutualFundFlowsTests(TestCase):
+    """Month-over-month holding-change engine (services/mutual_fund_flows)."""
+
+    def _pf(self, symbol, period):
+        from core_analysis.models import MutualFundPortfolio
+        return MutualFundPortfolio.objects.create(symbol=symbol, period=period,
+                                                  equity_value=0)
+
+    def _hold(self, pf, script, kitta):
+        from core_analysis.models import MutualFundHolding
+        MutualFundHolding.objects.create(portfolio=pf, script=script,
+                                         kitta=Decimal(kitta))
+
+    def setUp(self):
+        # Three consecutive months + one far-earlier month to exercise the
+        # calendar-gap guard. F1 files all four; F2 files only the last two.
+        self.p_gap = "Ashadh 2081"       # 12 months before the run
+        self.p1 = "Baishakh 2083"        # month index 1
+        self.p2 = "Jestha 2083"          # 2
+        self.p3 = "Ashadh 2083"          # 3
+
+        # F1: X 100 -> 150 (add) -> absent (exit).  Y absent -> 200 (new) -> 200 (hold).
+        f1g = self._pf("F1", self.p_gap); self._hold(f1g, "X", 999)  # far month
+        f1a = self._pf("F1", self.p1); self._hold(f1a, "X", 100)
+        f1b = self._pf("F1", self.p2); self._hold(f1b, "X", 150); self._hold(f1b, "Y", 200)
+        f1c = self._pf("F1", self.p3); self._hold(f1c, "Y", 200)   # X absent -> exit
+
+        # F2: files only p2, p3.  X 50 -> 80 (add).  p1 for F2 is "did not file".
+        f2b = self._pf("F2", self.p2); self._hold(f2b, "X", 50)
+        f2c = self._pf("F2", self.p3); self._hold(f2c, "X", 80)
+
+    def test_trail_classifies_new_add_exit_and_guards_gap(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        tr = flows.fund_company_trail("F1", "X", 12)
+        self.assertTrue(tr["ok"])
+        by = {s["period"]: s for s in tr["steps"]}
+        # Far month has no adjacent predecessor -> no delta (gap guard).
+        self.assertIsNone(by[self.p_gap]["delta"])
+        # p1 sits right after a 12-month gap, so still no month-on-month delta.
+        self.assertIsNone(by[self.p1]["delta"])
+        self.assertEqual(by[self.p2]["action"], "add")
+        self.assertEqual(by[self.p2]["delta"], 50.0)
+        self.assertEqual(by[self.p3]["action"], "exit")     # filed, no longer holds
+        self.assertEqual(by[self.p3]["delta"], -150.0)
+
+    def test_not_filed_month_is_nodata_not_a_sale(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        tr = flows.fund_company_trail("F2", "X", 12)
+        by = {s["period"]: s for s in tr["steps"]}
+        # F2 never filed p1 -> the p2 step has no valid predecessor here either,
+        # so its first real move is p2->p3.
+        self.assertEqual(by[self.p1]["action"], "nodata")
+        self.assertIsNone(by[self.p1]["kitta"])             # unknown, not zero
+        self.assertEqual(by[self.p3]["action"], "add")
+        self.assertEqual(by[self.p3]["delta"], 30.0)
+
+    def test_company_flows_nets_across_funds(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        cf = flows.company_flows(12)
+        self.assertTrue(cf["ok"])
+        rows = {r["script"]: r for r in cf["rows"]}
+        # X net = F1(150-100)+(0-150) + F2(80-50) = -100 + 30 = -70
+        self.assertEqual(rows["X"]["net_kitta"], -70.0)
+        # Y net = F1(200-0)+(200-200) = +200
+        self.assertEqual(rows["Y"]["net_kitta"], 200.0)
+        # Ranked by net accumulation, so Y (accumulated) ranks above X (net sold).
+        self.assertLess([r["script"] for r in cf["rows"]].index("Y"),
+                        [r["script"] for r in cf["rows"]].index("X"))
+
+    def test_fund_activity_summarizes_latest_month(self):
+        from core_analysis.services import mutual_fund_flows as flows
+        fa = flows.fund_activity("F1", 12)
+        self.assertTrue(fa["ok"])
+        # Latest transition p2->p3: X exited, Y held.
+        self.assertEqual(fa["summary"]["exited"], 1)
+        self.assertEqual(fa["summary"]["held"], 1)
+
+    def test_fund_activity_classifies_fund_schemes_not_equity(self):
+        """Closed-end schemes read as "Mutual Fund", whether the register
+        mislabels them (RSY2/SAEF2 under Commercial Banks) or does not carry
+        them at all (PRVU MFS by name only)."""
+        from core_analysis.models import CompanyProfile, MutualFundHolding
+        # Register: a fund mislabelled under an equity sector, and a real bank.
+        CompanyProfile.objects.create(symbol="SAEF2", sector_name="Commercial Banks",
+                                      security_name="Sanima Equity Fund-2")
+        CompanyProfile.objects.create(symbol="NABIL", sector_name="Commercial Banks",
+                                      security_name="Nabil Bank Limited")
+
+        def hold(pf, script, kitta, name):
+            MutualFundHolding.objects.create(portfolio=pf, script=script,
+                                             kitta=Decimal(kitta), company_name=name)
+        for period in (self.p2, self.p3):
+            pf = self._pf("F3", period)
+            hold(pf, "SAEF2", 500, "Sanima Equity Fund-2")            # register fix
+            hold(pf, "PRVU MFS", 500, "Prabhu Systematic Investment Scheme")  # name only
+            hold(pf, "NABIL", 500, "Nabil Bank Limited")             # stays a bank
+
+        from core_analysis.services import mutual_fund_flows as flows
+        fa = flows.fund_activity("F3", 12)
+        sec = {r["script"]: r["sector"] for r in fa["rows"]}
+        self.assertEqual(sec["SAEF2"], "Mutual Fund")
+        self.assertEqual(sec["PRVU MFS"], "Mutual Fund")
+        self.assertEqual(sec["NABIL"], "Commercial Banks")
+        self.assertNotIn("Uncategorised", fa["sectors"])
+
+
+class NepseDataExportTests(SimpleTestCase):
+    """The generic NEPSE Data export streams every row of the on-screen report
+    as CSV or Excel, reusing the same ``build()`` as the page."""
+
+    _BUILT = {
+        "rows": [
+            {"symbol": "ABC", "name": "Alpha, Beta & Co", "close": 123.4},
+            {"symbol": "XYZ", "name": "Zed", "close": 9.0},
+        ],
+        "meta": {},
+        "columns": [
+            {"key": "symbol", "label": "Symbol", "type": "str"},
+            {"key": "name", "label": "Company", "type": "str"},
+            {"key": "close", "label": "Close", "type": "num"},
+        ],
+        "title": "Today's Price",
+    }
+
+    def setUp(self):
+        self.rf = RequestFactory()
+
+    def _export(self, params, built=None):
+        from core_analysis import nepse_data_views as v
+        with patch.object(v.nr, "build", return_value=built or self._BUILT) as b:
+            req = self.rf.get("/nepse-data/export/todays-price/", params)
+            return v.nepse_data_export(req, "todays-price"), b
+
+    def test_csv_streams_header_and_rows_and_forces_all(self):
+        resp, build = self._export({"format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/csv", resp["Content-Type"])
+        self.assertIn("attachment; filename=", resp["Content-Disposition"])
+        self.assertTrue(resp["Content-Disposition"].endswith('.csv"'))
+        body = b"".join(resp.streaming_content).decode("utf-8-sig")
+        lines = body.splitlines()
+        self.assertEqual(lines[0], "Symbol,Company,Close")
+        # A comma inside a value is quoted, not split into a new column.
+        self.assertIn('"Alpha, Beta & Co"', body)
+        self.assertEqual(len(lines), 3)  # header + two rows
+        # Export is unpaged regardless of what the page requested.
+        self.assertEqual(build.call_args.args[1].get("page_size"), "all")
+
+    def test_xlsx_is_a_valid_workbook(self):
+        import io
+        from openpyxl import load_workbook
+        resp, _ = self._export({"format": "xlsx"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("spreadsheetml", resp["Content-Type"])
+        self.assertTrue(resp["Content-Disposition"].endswith('.xlsx"'))
+        ws = load_workbook(io.BytesIO(resp.content)).active
+        self.assertEqual(ws.max_row, 3)
+        self.assertEqual([ws.cell(1, c).value for c in (1, 2, 3)],
+                         ["Symbol", "Company", "Close"])
+
+    def test_unknown_format_falls_back_to_csv(self):
+        resp, _ = self._export({"format": "pdf"})
+        self.assertIn("text/csv", resp["Content-Type"])
+
+    def test_blocked_window_returns_400_with_reason(self):
+        blocked = dict(self._BUILT, rows=[],
+                       meta={"blocked": True, "warning": "Too many rows."})
+        resp, _ = self._export({"format": "csv"}, built=blocked)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn(b"Too many rows", resp.content)
+
+    def test_unknown_slug_404s(self):
+        from django.http import Http404
+        from core_analysis import nepse_data_views as v
+        with self.assertRaises(Http404):
+            v.nepse_data_export(self.rf.get("/x/"), "no-such-report")
+
+
+class SeasonalExportTests(SimpleTestCase):
+    """Month-to-month seasonal export: both month languages, both metrics,
+    numeric cells, and a graceful error when the engine has no data."""
+
+    _PAYLOAD = {
+        "ok": True,
+        "columns": [
+            {"key": "NEPSE INDEX", "label": "NEPSE Index"},
+            {"key": "BANKING SUBINDEX", "label": "Banking Subindex"},
+        ],
+        "matrix_rows": [
+            {"month": "July", "month_np": "Shrawan",
+             "cells": [{"ret_text": "+5.60%", "opp_text": "+8.38%"},
+                       {"ret_text": "-1.00%", "opp_text": "+2.00%"}],
+             "row_avg": {"ret_text": "+2.30%", "opp_text": "+5.19%"}},
+            {"month": "August", "month_np": "Bhadra",
+             "cells": [{"ret_text": "-2.17%", "opp_text": "-0.38%"},
+                       {"ret_text": "", "opp_text": ""}],
+             "row_avg": {"ret_text": "-1.00%", "opp_text": "+0.50%"}},
+        ],
+        "total_row": {"label": "Average",
+                      "cells": [{"ret_text": "+1.00%", "opp_text": "+4.00%"},
+                                {"ret_text": "-1.50%", "opp_text": "+1.00%"}],
+                      "grand": {"ret_text": "+0.65%", "opp_text": "+2.08%"}},
+    }
+
+    def setUp(self):
+        self.rf = RequestFactory()
+
+    _CLOSES = {
+        "ok": True,
+        "indices": ["NEPSE Index", "Banking Subindex"],
+        "rows": [
+            {"index": "NEPSE Index", "year": 2025, "month_no": 6, "month": "June",
+             "month_np": "Ashadh", "period": "2025-06", "last_date": "2025-06-30",
+             "close": 2600.0, "high": 2650.0, "low": 2500.0, "sessions": 20,
+             "return_pct": None, "flags": ""},
+            {"index": "NEPSE Index", "year": 2025, "month_no": 7, "month": "July",
+             "month_np": "Shrawan", "period": "2025-07", "last_date": "2025-07-31",
+             "close": 2860.0, "high": 2900.0, "low": 2590.0, "sessions": 22,
+             "return_pct": 10.0, "flags": ""},
+            {"index": "Banking Subindex", "year": 2025, "month_no": 7, "month": "July",
+             "month_np": "Shrawan", "period": "2025-07", "last_date": "2025-07-31",
+             "close": 1400.0, "high": 1420.0, "low": 1300.0, "sessions": 3,
+             "return_pct": None, "flags": "few sessions"},
+        ],
+    }
+
+    def _export(self, params, payload=None, closes=None):
+        from core_analysis import seasonal_views as v
+        with patch.object(v, "build_seasonal_payload", return_value=payload or self._PAYLOAD), \
+                patch.object(v, "build_monthly_closes", return_value=closes or self._CLOSES):
+            return v.seasonal_export(self.rf.get("/seasonal/export/", params))
+
+    def test_closes_csv_long_format_with_flags(self):
+        resp = self._export({"format": "csv", "dataset": "closes"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("seasonal_monthly_closes_", resp["Content-Disposition"])
+        lines = b"".join(resp.streaming_content).decode("utf-8-sig").splitlines()
+        self.assertTrue(lines[0].startswith("Index,Year,Month No,English Month,Nepali Month"))
+        self.assertEqual(len(lines), 4)
+        self.assertIn("NEPSE Index,2025,7,July,Shrawan,2025-07,2025-07-31,2860.0", lines[2])
+        self.assertTrue(lines[3].endswith(",few sessions"))
+
+    def test_closes_index_filter(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": "banking subindex"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("seasonal_monthly_closes_banking_subindex_", resp["Content-Disposition"])
+        lines = b"".join(resp.streaming_content).decode("utf-8-sig").splitlines()
+        self.assertEqual(len(lines), 2)  # header + the single Banking row
+        self.assertTrue(lines[1].startswith("Banking Subindex,2025,7,"))
+
+    def test_closes_index_filter_xlsx_matrix_has_only_picked(self):
+        import io
+        from openpyxl import load_workbook
+        resp = self._export({"format": "xlsx", "dataset": "closes", "index": "NEPSE Index"})
+        wb = load_workbook(io.BytesIO(resp.content))
+        self.assertEqual(wb.sheetnames, ["Monthly Closes", "Close Matrix"])
+        self.assertEqual([c.value for c in wb["Close Matrix"][1]],
+                         ["Period", "English Month", "Nepali Month", "NEPSE Index"])
+        self.assertEqual(wb["Monthly Closes"].max_row, 3)
+
+    def test_closes_unknown_index_is_400(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": "Nope"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_closes_all_means_no_filter(self):
+        resp = self._export({"format": "csv", "dataset": "closes", "index": ""})
+        self.assertEqual(len(b"".join(resp.streaming_content).splitlines()), 4)
+
+    def test_matrix_xlsx_carries_closes_sheets(self):
+        import io
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(self._export({"format": "xlsx"}).content))
+        self.assertEqual(wb.sheetnames, ["Seasonal Return", "Monthly Closes", "Close Matrix"])
+        cm = wb["Close Matrix"]
+        self.assertEqual([c.value for c in cm[1]],
+                         ["Period", "English Month", "Nepali Month", "NEPSE Index", "Banking Subindex"])
+        self.assertEqual(cm.max_row, 3)  # header + 2025-06 + 2025-07
+        self.assertIsNone(cm.cell(2, 5).value)  # Banking had no June close
+        self.assertEqual(cm.cell(3, 4).value, 2860.0)
+
+    def test_csv_has_both_month_languages_and_numeric_cells(self):
+        resp = self._export({"format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        body = b"".join(resp.streaming_content).decode("utf-8-sig")
+        lines = body.splitlines()
+        self.assertEqual(
+            lines[0],
+            "Nepali Month,English Month,"
+            "NEPSE Index - Return %,NEPSE Index - Opportunity %,"
+            "Banking Subindex - Return %,Banking Subindex - Opportunity %,"
+            "All Indices - Return %,All Indices - Opportunity %",
+        )
+        # Nepali + English both present on the row; % stripped to a number.
+        self.assertTrue(lines[1].startswith("Shrawan,July,5.6,8.38,"))
+        # A missing cell stays blank, not "nan" / "-".
+        self.assertIn("Bhadra,August,-2.17,-0.38,,,", lines[2])
+        self.assertTrue(lines[-1].startswith(",Average,"))
+        self.assertEqual(len(lines), 4)  # header + 2 months + average
+
+    def test_xlsx_dimensions_and_numeric_type(self):
+        import io
+        from openpyxl import load_workbook
+        resp = self._export({"format": "xlsx"})
+        self.assertEqual(resp.status_code, 200)
+        ws = load_workbook(io.BytesIO(resp.content)).active
+        self.assertEqual(ws.title, "Seasonal Return")
+        self.assertEqual((ws.max_row, ws.max_column), (4, 8))
+        self.assertEqual(ws.cell(2, 1).value, "Shrawan")
+        self.assertEqual(ws.cell(2, 2).value, "July")
+        self.assertIsInstance(ws.cell(2, 3).value, float)
+
+    def test_no_data_returns_400(self):
+        resp = self._export({"format": "csv"}, payload={"ok": False, "reason": "no data"})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn(b"no data", resp.content)
+
+
+class IndexPickerDedupeTests(TestCase):
+    """The Datewise Indices picker lists each index once, not once per session.
+
+    Regression: NepseMarketIndex.Meta.ordering is ("-business_date",
+    "sector_name"); a ``values_list("sector_name").distinct()`` that is
+    materialised folds those ordering columns into SELECT DISTINCT, so
+    business_date made every (name, date) pair distinct and the picker showed
+    one "Banking SubIndex" per trading day instead of one in total.
+    """
+
+    def _row(self, d, name, api_id):
+        from core_analysis.models import NepseMarketIndex
+        z = Decimal("0")
+        return NepseMarketIndex(
+            api_id=api_id, business_date=d, sector_name=name,
+            open_index=z, high_index=z, low_index=z, close_index=z,
+            absolute_change=z, percentage_change=z, turnover_values=z,
+            turnover_volume=0, total_transaction=0,
+            number_52_weeks_high=z, number_52_weeks_low=z,
+            created_at=datetime(2026, 9, 30, tzinfo=timezone.utc),
+        )
+
+    def test_names_are_deduped_across_sessions(self):
+        from django.core.cache import cache
+        from core_analysis.models import NepseMarketIndex
+        from core_analysis.services import nepse_reports as nr
+        d1, d2 = date(2026, 9, 29), date(2026, 9, 30)
+        NepseMarketIndex.objects.bulk_create([
+            self._row(d1, "NEPSE Index", 1), self._row(d2, "NEPSE Index", 2),
+            self._row(d1, "Banking SubIndex", 3), self._row(d2, "Banking SubIndex", 4),
+        ])
+        cache.delete("ndr:indexnames")
+        try:
+            # Two sessions, two indices -> two names, not four.
+            self.assertEqual(nr.index_names(), ["Banking SubIndex", "NEPSE Index"])
+        finally:
+            cache.delete("ndr:indexnames")
+
+
+class InventoryDataStatusTests(TestCase):
+    """The freshness strip at the top of the Raw Inventory Manager."""
+
+    def _fake_max(self, dates):
+        def _max(model, field="business_date", **flt):
+            return dates.get(model.__name__)
+        return _max
+
+    def test_feeds_are_graded_against_the_newest_price_day(self):
+        from core_analysis.services import data_status as ds
+        price = date(2026, 11, 1)
+        dates = {
+            "NepseDailyStockPrice": price,
+            "NepseMarketIndex": price,                      # ok
+            "NepseFloorsheet": price - timedelta(days=1),   # warn
+            "NepseMarketCapDaily": price - timedelta(days=9),  # stale
+            "StockPriceAdjustment": None,                   # none
+            "MarketDepthSnapshot": price,
+            "MutualFundNav": price,
+            "FundaFundamentalSnapshot": "2026/27 Q1",
+        }
+        with patch.object(ds, "_max", self._fake_max(dates)):
+            out = ds.build(today=date(2026, 11, 2))
+        by = {r["label"]: r for r in out["rows"]}
+        self.assertEqual(by["Prices"]["state"], "ok")
+        self.assertEqual(by["Indices"]["state"], "ok")
+        self.assertEqual(by["Floorsheet"]["state"], "warn")
+        self.assertEqual(by["Floorsheet"]["note"], "1 day behind")
+        self.assertEqual(by["Market cap"]["state"], "stale")
+        self.assertEqual(by["Adjusted prices"]["state"], "none")
+        self.assertEqual(by["Fundamentals"]["note"], "2026/27 Q1 — 0/0 companies")
+        self.assertEqual(by["Fund NAV"]["state"], "ok")       # weekly feed, 1 day old
+        self.assertEqual(out["worst"], "stale")
+
+    def test_prices_older_than_the_holiday_window_are_stale(self):
+        from core_analysis.services import data_status as ds
+        dates = {"NepseDailyStockPrice": date(2026, 7, 10)}
+        with patch.object(ds, "_max", self._fake_max(dates)):
+            out = ds.build(today=date(2026, 11, 2))
+        self.assertEqual(out["rows"][0]["state"], "stale")
+        self.assertIn("days behind", out["rows"][0]["note"])
+
+
+class InventoryTabRearrangeTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(
+            username="inv-admin", password="StrongPass123!", is_staff=True)
+        self.client.force_login(self.staff)
+        # The insurer dropdown reads the unmanaged FinancialStatement table,
+        # which the test DB does not have.
+        p = patch("core_analysis.services.life_indicators.tickers_by_sector", return_value={})
+        p.start(); self.addCleanup(p.stop)
+
+    def test_manual_stock_row_create_is_refused(self):
+        from core_analysis.models import CompanyProfile, StockPriceAdjustment
+        response = self.client.post(reverse("crud_operations"), {
+            "action": "create", "company": "TYPO", "business_date": "2026-11-01",
+            "external_id": "1", "security_id": "1", "close_price_adj": "100",
+        })
+        self.assertRedirects(response, reverse("crud_dashboard"), fetch_redirect_response=False)
+        self.assertFalse(CompanyProfile.objects.filter(symbol="TYPO").exists())
+        self.assertEqual(StockPriceAdjustment.objects.count(), 0)
+
+    def test_inventory_tab_renders_status_strip_and_grouped_cards(self):
+        response = self.client.get(reverse("crud_dashboard"), {"active_tab": "inventory"})
+        html = response.content.decode()
+        self.assertIn('id="invStatusHead"', html)
+        self.assertIn('id="invFromDate"', html)
+        self.assertIn(reverse("trigger_market_cap_sync"), html)
+        self.assertIn(reverse("trigger_market_depth_sync"), html)
+        self.assertNotIn("Add New Stock Record", html)
+        # Rare things open collapsed.
+        self.assertIn('<details class="inv-details" id="lifeIndicators">', html)
+        self.assertIn('id="invRecentRows"', html)
+
+    def test_market_cap_button_reports_feed_failure(self):
+        from django.core.management.base import CommandError
+        with patch("core_analysis.views.call_command", side_effect=CommandError("feed down")):
+            response = self.client.post(reverse("trigger_market_cap_sync"), follow=True)
+        msgs = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("Market cap sync failed" in m for m in msgs), msgs)
+
+    def test_market_depth_button_caps_the_range(self):
+        with patch("core_analysis.views.call_command") as cc:
+            response = self.client.post(reverse("trigger_market_depth_sync"),
+                                        {"from_date": "2026-01-01", "to_date": "2026-03-01"}, follow=True)
+        cc.assert_not_called()
+        msgs = [str(m) for m in response.context["messages"]]
+        self.assertTrue(any("limited to 31 days" in m for m in msgs), msgs)
+
+    def test_sync_buttons_are_staff_only(self):
+        self.client.logout()
+        for name in ("trigger_market_cap_sync", "trigger_market_depth_sync"):
+            response = self.client.post(reverse(name))
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("login", response["Location"])
+
+
+class SectorGradingScoringTests(SimpleTestCase):
+    """Port of the Excel grading workbooks: rank scores, grades, bands, signals."""
+
+    def test_rank_scores_match_excel_rank_avg(self):
+        from core_analysis.services.sector_grading import _rank_scores
+        # Higher better: smallest -> 0, largest -> 100, tie shares the average rank.
+        self.assertEqual(_rank_scores([1, 2, 2, 4], "Higher"), [0.0, 50.0, 50.0, 100.0])
+        # Lower better reverses it; a missing value scores a neutral 50.
+        self.assertEqual(_rank_scores([1, None, 3], "Lower"), [100.0, 50.0, 0.0])
+        # Fewer than two values cannot be ranked -> all neutral.
+        self.assertEqual(_rank_scores([5, None], "Higher"), [50.0, 50.0])
+
+    def test_grade_bands_and_signals(self):
+        from core_analysis.services.sector_grading import _grade, _signal
+        self.assertEqual([_grade(x) for x in (1.9, 2.0, 2.4, 3.0, 3.2, 3.9, 4.6)],
+                         ["A+", "A+", "A", "B", "C", "D", "E"])
+        self.assertEqual(_signal(2.0, 2.0), "Quality + Fair price")
+        self.assertEqual(_signal(2.0, 4.0), "Quality but expensive")
+        self.assertEqual(_signal(2.8, 2.0), "Value pick")
+        self.assertEqual(_signal(3.5, 2.0), "Cheap but weak")
+        self.assertEqual(_signal(2.9, 3.5), "Average, pricey")
+        self.assertEqual(_signal(3.6, 3.6), "Weak - avoid")
+
+    def test_score_companies_best_first_with_size_bands(self):
+        from core_analysis.services import sector_grading as sg
+        cfg = {"F": (("eps", 1),), "V": (("pe", 1),)}
+        comps = [
+            {"ticker": "AAA", "metrics": {"eps": 30, "pe": 10, "market_cap": 300}},
+            {"ticker": "BBB", "metrics": {"eps": 20, "pe": 20, "market_cap": 200}},
+            {"ticker": "CCC", "metrics": {"eps": 10, "pe": 30, "market_cap": 100}},
+        ]
+        out = sg.score_companies(comps, cfg)
+        self.assertEqual([c["ticker"] for c in out], ["AAA", "BBB", "CCC"])
+        self.assertEqual((out[0]["f_grade"], out[0]["v_grade"], out[0]["final"]), (1.0, 1.0, 1.0))
+        self.assertEqual(out[0]["grade"], "A+")
+        self.assertEqual(out[2]["final"], 5.0)
+        self.assertEqual(out[2]["grade"], "E")
+        self.assertEqual([c["size"] for c in out], ["Large", "Mid", "Small"])
+        self.assertEqual([c["rank"] for c in out], [1, 2, 3])
+
+
+class SectorGradingInputsTests(SimpleTestCase):
+    """Statement line items -> workbook Data-sheet metrics."""
+
+    def test_bank_layout_matches_workbook_formulas(self):
+        from core_analysis.services.sector_grading import company_inputs
+        items = {  # EBL 2026/27 Q1 (Rs '000)
+            "cb_bs_310_paid_up_capital": 14407445.0,
+            "cb_bs_320_reserves_and_surpluses": 20604006.0,
+            "cb_bs_320_3_reserves": 16494683.0,
+            "cb_is_450_profit_loss_for_the_period": 1252719.0,
+            "cb_is_470_distributable_profit": 721537.0,
+        }
+        m, inp = company_inputs(items, {}, 1, 712.0, 15.0, 0.0049, "bfi")
+        self.assertAlmostEqual(m["eps"], 34.7798, places=3)
+        self.assertAlmostEqual(inp["bv"], 243.0096, places=3)
+        self.assertAlmostEqual(m["pe"], 712 / m["eps"])
+        self.assertAlmostEqual(m["reserve_paidup"], 20604006 / 14407445)
+        self.assertAlmostEqual(m["div_yield"], 15 / 712 * 100)
+        self.assertEqual(m["distributable"], 721537.0)
+        self.assertEqual(m["npl"], 0.0049)
+
+    def test_no_total_equity_line_sums_components_and_sentinels(self):
+        from core_analysis.services.sector_grading import SENTINEL, company_inputs
+        items = {  # Non-life layout without a total-equity line, loss-making
+            "nli_bs_210_share_capital": 1000.0,
+            "nli_bs_220_special_reserves": 300.0,
+            "nli_bs_221_catastrophe_reserves": 50.0,
+            "nli_bs_230_retained_earnings": -100.0,
+            "nli_bs_240_other_equity": 20.0,
+            "nli_bs_360_total_equity_and_liabilities": 99999.0,
+            "nli_is_401_2_net_earned_premiums": 400.0,
+            "nli_is_421_net_benefits_and_claims_paid": 100.0,
+            "nli_is_452_net_profit": -10.0,
+        }
+        prior = {"nli_is_401_2_net_earned_premiums": 320.0}
+        m, inp = company_inputs(items, prior, 2, 500.0, None, None, "general")
+        self.assertEqual(inp["equity"], 1270.0)       # never the equity+liabilities total
+        self.assertAlmostEqual(m["reserve_paidup"], 0.27)
+        self.assertEqual(m["net_profit"], -20.0)      # annualised: -10 x 4 / 2
+        self.assertEqual(m["pe"], SENTINEL)           # EPS <= 0 -> ranked worst
+        self.assertAlmostEqual(m["claims_ratio"], 0.25)
+        self.assertAlmostEqual(m["premium_growth"], 0.25)
+        self.assertEqual(m["dps"], 0.0)
+        self.assertIsNone(m["debt_equity"])           # no borrowings line -> neutral
+
+    def test_missing_core_inputs_are_reported(self):
+        from core_analysis.services.sector_grading import company_inputs
+        m, why = company_inputs({"hp_is_490_net_profit": 5.0}, {}, 1, 100.0, None, None, "general")
+        self.assertIsNone(m)
+        self.assertIn("paid-up", why)
+
+
+class SectorGradingApiTests(SimpleTestCase):
+    _PAYLOAD = {
+        "ok": True, "sector": "Commercial Banks", "kind": "bfi", "periods": ["2026/27 Q1"],
+        "weights": [{"key": "eps", "label": "EPS", "group": "F", "weight": 20, "better": "Higher", "fmt": "num"}],
+        "rows": [{"rank": 1, "ticker": "EBL", "name": "Everest Bank", "size": "Large", "period": "2026/27 Q1",
+                  "f_grade": 1.29, "v_grade": 3.93, "final": 2.08, "grade": "A", "signal": "Quality but expensive",
+                  "price": 712.0, "metrics": {"eps": 34.78}, "scores": {"eps": 94.4}}],
+        "excluded": [],
+    }
+
+    def _get(self, params, payload=None):
+        from core_analysis import grading_views as v
+        with patch.object(v.sg, "available_sectors", return_value=["Commercial Banks", "Finance"]),                 patch.object(v.sg, "build_sector_grading", return_value=payload or self._PAYLOAD):
+            return v.sector_grading_api(RequestFactory().get("/fundamentals/grading/", params))
+
+    def test_json_defaults_to_commercial_banks(self):
+        resp = self._get({"sector": "Nope"})
+        d = json.loads(resp.content)
+        self.assertEqual(d["sector"], "Commercial Banks")
+        self.assertEqual(d["sectors"], ["Commercial Banks", "Finance"])
+
+    def test_csv_download(self):
+        resp = self._get({"sector": "Commercial Banks", "format": "csv"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("grading_commercial_banks_", resp["Content-Disposition"])
+        lines = resp.content.decode("utf-8-sig").splitlines()
+        self.assertTrue(lines[0].startswith("Rank,Ticker,Company,Size,Period"))
+        self.assertTrue(lines[1].startswith("1,EBL,Everest Bank,Large,2026/27 Q1"))
+        self.assertTrue(lines[1].endswith(",34.78,94.4"))
+
+    def test_csv_error_is_400(self):
+        resp = self._get({"format": "csv"}, payload={"ok": False, "error": "No data"})
+        self.assertEqual(resp.status_code, 400)
+
+
+class SeasonalForwardOutlookTests(SimpleTestCase):
+    """Next-3-months card: regime split, month in progress, warning text."""
+
+    def _series(self, end_up):
+        # ~4 years of weekday sessions; the last stretch either rallies
+        # (ends above its 200-day average) or slides (ends below it).
+        days = pd.bdate_range("2022-11-01", "2026-11-20")
+        n = len(days)
+        base = 1000 + 50 * np.sin(np.arange(n) / 40.0)
+        tail = np.linspace(0, 200 if end_up else -200, 120)
+        base[-120:] = base[-120] + tail
+        return pd.DataFrame({"date": days, "close": base, "high": base + 3, "low": base - 3})
+
+    def test_needs_enough_history(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        short = self._series(True).tail(200)
+        self.assertIsNone(forward_outlook(short))
+
+    def test_three_months_with_in_progress_first(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        out = forward_outlook(self._series(False))
+        self.assertTrue(out["below"])
+        self.assertEqual([r["month"] for r in out["rows"]], ["November", "December", "January"])
+        self.assertTrue(out["rows"][0]["in_progress"])
+        self.assertFalse(out["rows"][1]["in_progress"])
+        self.assertIn("mtd_str", out["rows"][0])
+        self.assertNotIn("mtd_str", out["rows"][1])
+        # Regime split never loses years: matched + other <= all.
+        r = out["rows"][1]
+        self.assertLessEqual(r.get("match_n", 0) + r.get("other_n", 0), r["all_n"])
+        self.assertIn("below its 200-day average", out["warning"])
+
+    def test_above_regime_message(self):
+        from core_analysis.services.seasonal_returns import forward_outlook
+        out = forward_outlook(self._series(True))
+        self.assertFalse(out["below"])
+        self.assertEqual(out["rows"][1]["regime"], "Above 200-day")
+        self.assertIn("above its 200-day average", out["warning"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── Hydropower desk (DoED royalty register) ────────────────────────────────
+
+_DOED_PLANT_HTML = """<table><tr><th>S.N</th><th>License No.</th><th>Name</th><th>Address</th><th>River</th>
+<th>Capacity (KW)</th><th>Issue Date</th><th>COD</th><th>Validity</th><th></th></tr>
+<tr><td>1</td><td>6</td><td><a href="/rmsdoed/Core/Home/PlantCreate/1">Chilime Plant </a>
+<br /> &nbsp;<label class="label label-info"> <a href="/rmsdoed/Core/Home/CompanyCreate/1"> Chilime Hydropower Company Ltd. </a></label> </td>
+<td> <small>  Shyafrubesi  <br /> Province 1</small> </td><td>Chilime</td>
+<td align="center"> &nbsp; <span class="label label-warning">  22100 </span> </td><td>2054/04/26</td>
+<td>2060/05/07<br />&nbsp;<span class="label label-info">  23 years, 3 months, 3 days</span></td><td>2104/11/30</td><td></td></tr>
+</table>"""
+
+_DOED_ENERGY_HTML = """<select name="FiscalId"><option value="0">Choose Fiscal Year</option>
+<option value="20">083/84</option><option value="19">082/83</option></select>
+<table><tr><td></td><td>Previous Due</td><td>0.00</td><td></td></tr>
+<tr><th>S.N</th><th>Year Month</th><th>Metered Energy</th><th>Additional Energy</th><th>Internal Consumption</th>
+<th>Transmission Loss</th><th>Total Energy Generation</th><th>Backfeed Energy From NEA</th><th>Backfeed Amount</th>
+<th>Seasional Rate</th><th>Billed Amount to NEA</th><th>Amount paid by NEA Rs.</th><th>Late COD &amp; Other Fine Rs.</th>
+<th>Short Supply</th><th>Royalty Chargeable Rs.</th><th>Royalty Amount.</th><th>Remarks</th><th></th></tr>
+<tr><td>1</td><td>2082/3</td><td>12052240.00</td><td></td><td></td><td></td><td>12052240.00</td><td>11280.00</td>
+<td>121,824.00</td><td>8.17</td><td></td><td>98,344,976.80</td><td></td><td></td><td>98,466,800.80</td><td>9,846,680.08</td><td></td><td></td></tr>
+<tr><td>2</td><td>2082/12</td><td>8761000.00</td><td>1466770.00</td><td></td><td></td><td>10227770.00</td><td>200.00</td>
+<td>2,160.00</td><td>8.17</td><td></td><td>77,559,631.60</td><td></td><td></td><td>77,561,791.60</td><td>7,756,179.16</td><td>excess</td><td></td></tr>
+<tr><td>Energy Royalty</td><td>114,818,966.79</td><td></td></tr></table>"""
+
+
+class DoedParserTests(SimpleTestCase):
+    def test_plant_list_splits_plant_and_company(self):
+        from core_analysis.services import doed_hydro as h
+        p = h.parse_plant_list(_DOED_PLANT_HTML)
+        self.assertEqual(len(p), 1)
+        p = p[0]
+        self.assertEqual((p["doed_id"], p["company_doed_id"]), (1, 1))
+        self.assertEqual(p["name"], "Chilime Plant")
+        self.assertEqual(p["company_name"], "Chilime Hydropower Company Ltd.")
+        self.assertEqual(p["capacity_kw"], 22100.0)
+        self.assertEqual((p["cod_bs"], p["validity_bs"]), ("2060/05/07", "2104/11/30"))
+
+    def test_fiscal_years_sorted(self):
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.parse_fiscal_years(_DOED_ENERGY_HTML), [(19, "082/83"), (20, "083/84")])
+
+    def test_energy_rows_shift_label_one_month_forward(self):
+        # DoED labels FY 082/83 as 2082/3 .. 2083/2; the energy month is label + 1.
+        from core_analysis.services import doed_hydro as h
+        rows = h.parse_energy(_DOED_ENERGY_HTML)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((rows[0]["bs_year"], rows[0]["bs_month"], rows[0]["doed_label"]), (2082, 4, "2082/3"))
+        self.assertEqual((rows[1]["bs_year"], rows[1]["bs_month"]), (2083, 1))   # 2082/12 -> Baisakh 2083
+        self.assertEqual(rows[0]["total_kwh"], 12052240.0)
+        self.assertEqual(rows[0]["revenue"], 98344976.80)
+        self.assertAlmostEqual(rows[0]["royalty"] / rows[0]["royalty_chargeable"], 0.10, places=4)
+        self.assertEqual(rows[1]["additional_kwh"], 1466770.0)
+
+    def test_year_end_adjustment_row_is_month_13_not_baishakh(self):
+        # DoED's 13th row of a fiscal year ("2081/13") is a year-end adjustment. It used to be
+        # shifted onto Baishakh and overwrite that real month (same plant/year/month key).
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.label_to_month("2081/13"), (2081, h.ADJUSTMENT_MONTH))
+        self.assertEqual(h.label_to_month("2081/12"), (2082, 1))          # real Baishakh 2082
+        self.assertEqual(h.fy_end_year("080/81"), 2081)                   # sync() keys the adjustment here
+        self.assertNotEqual((h.fy_end_year("080/81"), h.ADJUSTMENT_MONTH), h.label_to_month("2081/12"))
+        self.assertFalse(h.month_finished(2081, h.ADJUSTMENT_MONTH))       # never counted as a month
+
+
+class DoedMatchTests(SimpleTestCase):
+    PROFILES = [("CHCL", "Chilime Hydropower Company Limited"), ("NYADI", "Nyadi Hydropower Limited"),
+                ("DORDI", "Dordi Khola Jal Bidyut Company Limited"), ("DHEL", "Daramkhola Hydro Energy Limited"),
+                ("PPL", "People's Power Limited"), ("PHCL", "Peoples Hydropower Company Limited"),
+                ("AHPC", "Arun Valley Hydropower Development Co. Ltd."), ("BHPL", "Barahi Hydropower Public Limited"),
+                ("RIDIPO", "Ridi Power Company Limited Promoter")]
+
+    def _m(self, names):
+        from core_analysis.services import doed_hydro as h
+        return h.match_symbols(names, self.PROFILES)
+
+    def test_spelling_variants_match(self):
+        m = self._m(["Chilime Hydropower Company Ltd.", "Dordi Khola Jalvidyut Co. Limited",
+                     "Daram Khola Hydro Energy Limited", "Peoples Power Limited", "Arun Valley HP Dev. Ltd",
+                     "Barahi Hydropower Ltd"])
+        self.assertEqual(m, {"Chilime Hydropower Company Ltd.": "CHCL", "Dordi Khola Jalvidyut Co. Limited": "DORDI",
+                             "Daram Khola Hydro Energy Limited": "DHEL", "Peoples Power Limited": "PPL",
+                             "Arun Valley HP Dev. Ltd": "AHPC", "Barahi Hydropower Ltd": "BHPL"})
+
+    def test_look_alikes_and_unlisted_stay_unmatched(self):
+        m = self._m(["Myagdi Hydropower Limited", "Nepal Electricity Authority", "Ridi Power Company Ltd"])
+        self.assertEqual(m, {})   # never Nyadi; promoter-share listings are ignored
+
+
+class DoedMetricsTests(SimpleTestCase):
+    def _months(self, start_y, start_m, n, kwh, rev_per_kwh=5.0, roy=0.02):
+        out, y, m = [], start_y, start_m
+        for _ in range(n):
+            rev = kwh * rev_per_kwh
+            out.append({"bs_year": y, "bs_month": m, "total_kwh": kwh, "revenue": rev,
+                        "royalty_chargeable": rev, "royalty": rev * roy})
+            m += 1
+            if m > 12:
+                y, m = y + 1, 1
+        return out
+
+    def test_trailing_window_plf_yoy_and_royalty(self):
+        from core_analysis.services import doed_hydro as h
+        months = self._months(2081, 4, 12, 1_000_000) + self._months(2082, 4, 12, 1_100_000)
+        r = h.plant_metrics(2000, months, cod_bs="2070/01/01", validity_bs="2110/01/01", today=date(2026, 11, 27))
+        self.assertEqual(r["latest"], "2083/03")
+        self.assertEqual(r["n12"], 12)
+        self.assertAlmostEqual(r["gen12_gwh"], 13.2)
+        self.assertAlmostEqual(r["plf"], round(13_200_000 / (2000 * 8760) * 100, 1))
+        self.assertEqual(r["yoy"], 10.0)
+        self.assertEqual(r["royalty_rate"], 2.0)
+        self.assertEqual(r["tariff"], 5.0)
+        self.assertAlmostEqual(r["dry_share"], 33.3, places=1)   # 4 of 12 equal months
+        self.assertTrue(12 < r["years_op"] < 14)
+        self.assertTrue(1 < r["step_up_in"] < 3)
+        self.assertTrue(25 < r["license_left"] < 28)   # BS 2110 ~ AD 2053
+
+    def test_short_history_has_no_plf_or_yoy(self):
+        from core_analysis.services import doed_hydro as h
+        r = h.plant_metrics(2000, self._months(2083, 1, 5, 900_000))
+        self.assertEqual(r["n12"], 5)
+        self.assertIsNone(r["plf"])
+        self.assertIsNone(r["yoy"])
+
+    def test_bs_to_ad_is_close(self):
+        from core_analysis.services import doed_hydro as h
+        # 1 Baisakh 2083 = 14 Apr 2026; 1 Shrawan 2083 ~ 17 Jul 2026
+        self.assertLessEqual(abs((h.bs_to_ad(2083, 1, 1) - date(2026, 4, 14)).days), 3)
+        self.assertLessEqual(abs((h.bs_to_ad(2083, 4, 1) - date(2026, 7, 17)).days), 5)
+
+
+class HydroDeskViewTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        from core_analysis.models import CompanyProfile, HydroEnergyMonth, HydroPlant
+        cache.clear()
+        CompanyProfile.objects.create(symbol="CHCL", security_name="Chilime Hydropower Company Limited",
+                                      sector_name="Hydro Power")
+        p = HydroPlant.objects.create(doed_id=1, name="Chilime Plant", company_name="Chilime Hydropower Company Ltd.",
+                                      symbol="CHCL", capacity_kw=22100, cod_bs="2060/05/07", validity_bs="2104/11/30")
+        HydroPlant.objects.create(doed_id=99, name="Kaligandaki A HP", company_name="Nepal Electricity Authority",
+                                  capacity_kw=144000)
+        for i in range(12):
+            y, m = (2082, 4 + i) if i < 9 else (2083, i - 8)
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="082/83", bs_year=y, bs_month=m,
+                                            total_kwh=12e6, revenue=98e6, royalty_chargeable=98e6, royalty=9.8e6)
+        self.c = Client(HTTP_HOST="127.0.0.1")
+
+    def test_old_url_redirects_to_fundamentals_tab(self):
+        r = self.c.get(reverse("hydro_desk"))
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], reverse("fundamental_analysis") + "?tab=hydro")
+
+    def test_fundamentals_page_has_hydro_tab(self):
+        # industry.sectors() reads an external table absent from the test DB.
+        with patch("core_analysis.services.industry.sectors", return_value=["Hydro Power"]):
+            r = self.c.get(reverse("fundamental_analysis"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'data-tab="hydro"')
+        self.assertContains(r, 'id="panel-hydro"')
+        self.assertContains(r, "core_analysis/js/hydro-desk")   # hashed name under the manifest
+        self.assertNotContains(r, "</span>Hydropower</a>")   # no separate nav link any more
+
+    def test_api_rolls_plants_up_to_company(self):
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            d = self.c.get(reverse("hydro_api")).json()
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["kpis"]["plants"], 2)
+        self.assertEqual(d["kpis"]["listed"], 1)
+        c = d["companies"][0]
+        self.assertEqual((c["symbol"], c["plants"], c["mw"]), ("CHCL", 1, 22.1))
+        self.assertEqual(c["gen12_gwh"], 144.0)
+        self.assertEqual(c["royalty_rate"], 10.0)
+        self.assertEqual(c["latest"], "2083/03")
+        self.assertIn("Nepal Electricity Authority", d["unmatched"])
+
+    def test_csv_and_series(self):
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            r = self.c.get(reverse("hydro_api"), {"format": "csv"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("CHCL", r.content.decode())
+        s = self.c.get(reverse("hydro_series_api"), {"symbol": "chcl"}).json()
+        self.assertEqual(len(s["rows"]), 12)
+        self.assertTrue(any(row["dry"] for row in s["rows"]))
+        self.assertEqual(self.c.get(reverse("hydro_series_api"), {"symbol": "bad sym!"}).status_code, 400)
+
+    def test_no_data_is_503(self):
+        from core_analysis.models import HydroPlant
+        from django.core.cache import cache
+        HydroPlant.objects.all().delete()
+        cache.clear()
+        self.assertEqual(self.c.get(reverse("hydro_api")).status_code, 503)
+
+
+class DoedDataQuirkTests(TestCase):
+    def test_sales_prefers_royalty_chargeable(self):
+        # Solu: "amount paid" column broken (~Rs 0.05/kWh), chargeable base is right.
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.sales({"revenue": 381556.78, "royalty_chargeable": 85116992.87}), 85116992.87)
+        self.assertEqual(h.sales({"revenue": 98e6, "royalty_chargeable": None}), 98e6)
+
+    def test_unfinished_month_is_ignored(self):
+        from core_analysis.services import doed_hydro as h
+        today = date(2026, 11, 27)                     # ~11 Mangsir 2083
+        self.assertTrue(h.month_finished(2083, 7, today))    # Kartik ended
+        self.assertFalse(h.month_finished(2083, 8, today))   # Mangsir in progress
+        months = [{"bs_year": 2083, "bs_month": 7, "total_kwh": 5e6, "revenue": 1, "royalty_chargeable": 1, "royalty": 0},
+                  {"bs_year": 2083, "bs_month": 8, "total_kwh": 0.0, "revenue": None, "royalty_chargeable": None, "royalty": None}]
+        self.assertEqual(h.plant_metrics(1000, months, today=today)["latest"], "2083/07")
+
+    def test_trailing_month_with_missing_plants_is_partial(self):
+        from django.core.cache import cache
+        from core_analysis.models import HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as h
+        cache.clear()
+        a = HydroPlant.objects.create(doed_id=1, name="A", symbol="API", capacity_kw=10000)
+        b = HydroPlant.objects.create(doed_id=2, name="B", symbol="API", capacity_kw=10000)
+        for m in (1, 2, 3):
+            HydroEnergyMonth.objects.create(plant=a, fiscal_year="082/83", bs_year=2083, bs_month=m, total_kwh=5e6)
+            if m < 3:
+                HydroEnergyMonth.objects.create(plant=b, fiscal_year="082/83", bs_year=2083, bs_month=m, total_kwh=5e6)
+        rows = h.monthly_series(symbol="API")["rows"]
+        self.assertEqual([r["partial"] for r in rows], ["", "", "1 of 2 plants reported"])
+        self.assertIsNone(rows[-1]["cf"])
+
+
+class DoedLocationTests(SimpleTestCase):
+    def test_parse_coords_dms_range_decimal_and_placeholder(self):
+        from core_analysis.services import doed_hydro as h
+        # Hidi Khola: two DMS points (intake / powerhouse) -> midpoint
+        lat, lon = h.parse_coords("28o 22' 22\"\t28o 23' 04\"", "84o 29' 12\"\t84o 31' 05\"")
+        self.assertAlmostEqual(lat, 28.3786, places=3)
+        self.assertAlmostEqual(lon, 84.5024, places=3)
+        self.assertEqual(h.parse_coords("28.3728", "84.5012"), (28.3728, 84.5012))
+        self.assertIsNone(h.parse_coords("39.7817", "-89.6501"))   # DoED placeholder (Illinois)
+        self.assertIsNone(h.parse_coords("", ""))
+
+    def test_district_lookup(self):
+        from core_analysis.services import doed_hydro as h
+        self.assertEqual(h.district_at(27.72, 85.32), "Kathmandu")
+        self.assertEqual(h.district_at(39.78, -89.65), "")
+        self.assertEqual(h.match_district("Chitwan"), "Chitawan")
+        self.assertEqual(h.district_from_text("Sabhapokhari-1, (Dhupu) Shankhuwasabha"), "Sankhuwasabha")
+        self.assertEqual(h.district_from_text("Chisapani, Ilam Province 1"), "Ilam")
+
+    def test_locate_trusts_coordinates_over_office_district(self):
+        # Rahughat Mangale: DMS points in Myagdi, district dropdown says Lalitpur.
+        from core_analysis.services import doed_hydro as h
+        loc = h.locate(194, {"district_raw": "Lalitpur", "lat_raw": "28o 28' 30\"\t28o 31' 50\"",
+                             "lon_raw": "83o 30' 00\"\t83o 31' 32\"", "municipality": "Llitpur"})
+        self.assertEqual((loc["loc_source"], loc["district"]), ("doed", "Myagdi"))
+
+    def test_locate_falls_back_to_district_then_manual(self):
+        from core_analysis.services import doed_hydro as h
+        loc = h.locate(115, {"district_raw": "Dolakha", "lat_raw": "", "lon_raw": ""})
+        self.assertEqual((loc["loc_source"], loc["district"], loc["province"]), ("district", "Dolakha", "Bagmati"))
+        self.assertLess(abs(loc["lat"] - 27.79), 0.2)
+        chilime = h.locate(1, {"district_raw": "", "lat_raw": "39.7817", "lon_raw": "-89.6501",
+                               "municipality": "Shyafrubesi"}, address="Shyafrubesi Province 1")
+        self.assertEqual((chilime["loc_source"], chilime["district"]), ("district", "Rasuwa"))
+
+    def test_naxa_match_needs_name_and_capacity(self):
+        from core_analysis.services import doed_hydro as h
+        lat, lon = h.naxa_point("Midim Khola(Karapu) HPP", 3000)     # bracketed alias ignored
+        self.assertAlmostEqual(lat, 28.1907, places=3)
+        self.assertAlmostEqual(lon, 84.285, places=3)
+        self.assertIsNone(h.naxa_point("Midim Khola(Karapu) HPP", 30000))   # capacity off
+        self.assertIsNone(h.naxa_point("No Such Plant", 3000))
+
+    def test_locate_priority_doed_then_naxa_then_district(self):
+        from core_analysis.services import doed_hydro as h
+        blank = {"district_raw": "Lamjung", "lat_raw": "", "lon_raw": ""}
+        # No DoED coordinates: the naxa point wins over the district centre.
+        loc = h.locate(75, blank, name="Midim Khola(Karapu) HPP", capacity_kw=3000)
+        self.assertEqual((loc["loc_source"], loc["district"]), ("naxa", "Lamjung"))
+        self.assertAlmostEqual(loc["lat"], 28.1907, places=3)
+        # Valid DoED coordinates still beat naxa.
+        loc = h.locate(75, {"district_raw": "Lamjung", "lat_raw": "28.30", "lon_raw": "84.40"},
+                       name="Midim Khola(Karapu) HPP", capacity_kw=3000)
+        self.assertEqual(loc["loc_source"], "doed")
+        # No name match: district centre as before.
+        loc = h.locate(75, blank, name="No Such Plant", capacity_kw=3000)
+        self.assertEqual(loc["loc_source"], "district")
+
+
+class HydroGradingBasisTests(SimpleTestCase):
+    """Hydro departs from the workbook: trailing-12m profit, ROE floor, net worth."""
+
+    # UPPER (Rs '000): paid-up 21.18 bn, equity ~11.08 bn (book value ~52),
+    # 2026/27 Q1 YTD +1,656 M; 2025/26 Q1 YTD +1,675 M, full year +926 M.
+    ITEMS = {"hp_bs_100_paid_up_capital": 21180000.0, "hp_bs_190_total_equity": 11077140.0,
+             "hp_is_300_net_profit_loss": 1656000.0}
+    PRIOR_Q1 = {"hp_is_300_net_profit_loss": 1675000.0}
+    PRIOR_Q4 = {"hp_is_300_net_profit_loss": 926000.0}
+
+    def test_ttm_replaces_wet_season_q1_times_four(self):
+        from core_analysis.services.sector_grading import company_inputs
+        old, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general")
+        new, inp = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                  prior_annual=self.PRIOR_Q4, ttm=True, roe_on_par=True)
+        self.assertAlmostEqual(old["eps"], 1656000 * 4 / 211800, places=3)      # ~31.3
+        self.assertAlmostEqual(new["net_profit"], 1656000 + 926000 - 1675000)   # 907 M
+        self.assertAlmostEqual(new["eps"], 907000 / 211800, places=3)           # ~4.3
+        self.assertEqual(inp["earnings_basis"], "trailing 12m")
+        self.assertAlmostEqual(new["bvps"], 11077140 / 211800, places=3)        # ~52.3
+
+    def test_roe_floor_at_par_stops_loss_shrunk_equity_inflating_roe(self):
+        from core_analysis.services.sector_grading import company_inputs
+        plain, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                  prior_annual=self.PRIOR_Q4, ttm=True)
+        floored, _ = company_inputs(self.ITEMS, self.PRIOR_Q1, 1, 193.0, 0.0, None, "general",
+                                    prior_annual=self.PRIOR_Q4, ttm=True, roe_on_par=True)
+        self.assertAlmostEqual(plain["roe"], plain["eps"] / plain["bvps"])     # divides by 52
+        self.assertAlmostEqual(floored["roe"], floored["eps"] / 100.0)         # divides by par
+
+    def test_ttm_falls_back_without_prior_year_and_uses_q4_as_is(self):
+        from core_analysis.services.sector_grading import company_inputs
+        m, inp = company_inputs(self.ITEMS, {}, 1, 193.0, 0.0, None, "general", ttm=True)
+        self.assertAlmostEqual(m["net_profit"], 1656000 * 4)
+        self.assertEqual(inp["earnings_basis"], "annualised (no prior-year data)")
+        m4, inp4 = company_inputs(self.ITEMS, {}, 4, 193.0, 0.0, None, "general", ttm=True)
+        self.assertAlmostEqual(m4["net_profit"], 1656000)
+        self.assertEqual(inp4["earnings_basis"], "full year")
+
+    def test_hydro_config_scores_net_worth_and_more_debt_weight(self):
+        from core_analysis.services.sector_grading import SECTOR_CONFIG
+        f = dict(SECTOR_CONFIG["Hydro Power"]["F"])
+        self.assertEqual((f["bvps"], f["debt_equity"]), (15, 15))
+        self.assertTrue(SECTOR_CONFIG["Hydro Power"]["ttm"])
+        self.assertNotIn("ttm", SECTOR_CONFIG["Commercial Banks"])   # other sectors keep the workbook method
+
+
+_DOED_ROYALTY_HTML = """<table><tr><th>S.N</th><th>Plant Name</th><th>Previous Balance</th><th>Receivable</th>
+<th>Received</th><th>Due</th><th></th></tr>
+<tr><td>1</td><td> <small>Lower Solu Hydropower Project </small> <label class="label label-info">82,000 kW</label> </td>
+<td><small>0.00</small></td><td><small>47,604,871.41</small></td><td><small>0.00</small></td>
+<td><small>47,604,871.41</small></td>
+<td><a class="btn-link" href="/rmsdoed/Core/Home/EnergyDetailIndex?FiscalId=19&amp;PlantId=195">View Details</a></td></tr>
+<tr><td colspan="4">Total</td><td><b>4,323,006,947.17</b></td><td><b>-828,078,919.97</b></td></tr></table>"""
+
+
+class DoedRoyaltyTests(TestCase):
+    def test_parse_plantwise_uses_plant_id_link(self):
+        from core_analysis.services import doed_hydro as h
+        rows = h.parse_royalty_plantwise(_DOED_ROYALTY_HTML)
+        self.assertEqual(rows, [{"doed_id": 195, "prev_balance": 0.0, "receivable": 47604871.41,
+                                 "received": 0.0, "due": 47604871.41}])
+
+    def test_arrears_rule(self):
+        from core_analysis.services import doed_hydro as h
+        unpaid = h.royalty_arrears({"082/83": {"receivable": 47.6e6, "received": 0.0, "due": 47.6e6}}, "082/83")
+        self.assertEqual((unpaid["paid_pct"], unpaid["due_m"], unpaid["arrears"]), (0.0, 47.6, True))
+        cleared = h.royalty_arrears({"082/83": {"receivable": 10e6, "received": 12e6, "due": -2e6}}, "082/83")
+        self.assertEqual((cleared["paid_pct"], cleared["due_m"], cleared["arrears"]), (120.0, 0.0, False))
+        small = h.royalty_arrears({"082/83": {"receivable": 0.6e6, "received": 0.0, "due": 0.6e6}}, "082/83")
+        self.assertFalse(small["arrears"])                      # under Rs 1 M is not flagged
+        self.assertIsNone(h.royalty_arrears({}, "082/83"))
+
+    def test_desk_flags_company_on_completed_year_only(self):
+        from django.core.cache import cache
+        from core_analysis.models import HydroPlant, HydroRoyaltyYear
+        from core_analysis.services import doed_hydro as h
+        cache.clear()
+        p = HydroPlant.objects.create(doed_id=195, name="Lower Solu", symbol="SOHL", capacity_kw=82000)
+        HydroRoyaltyYear.objects.create(plant=p, fiscal_year="082/83", receivable=47.6e6, received=0, due=47.6e6)
+        HydroRoyaltyYear.objects.create(plant=p, fiscal_year="083/84", receivable=1e6, received=0, due=1e6)
+        with patch("core_analysis.services.sector_grading.build_sector_grading", return_value={"ok": False}):
+            d = h.build_hydro_desk(force=True)
+        c = d["companies"][0]
+        self.assertEqual(d["kpis"]["royalty_fy"], "082/83")    # 083/84 is still running
+        self.assertTrue(c["royalty_arrears"])
+        self.assertEqual(c["flag"], "Royalty arrears Rs 47.6M (FY 082/83)")
+        self.assertEqual(d["kpis"]["arrears"], 1)
+
+
+_LOCKIN_HTML = """<table class="table" id="lockInTable"><thead class="table-light"><tr>
+<th>Symbol</th><th>Listed In NEPSE</th><th>LTP</th><th>Share Outstanding</th><th>Shares Floated</th>
+<th>Promoter Shares</th><th>Promoter Lock-In Till</th><th>Locked Share</th><th>MF &amp; Others Lock-In Till</th>
+</tr></thead><tbody>
+<tr><td>APHL</td><td>2026-06-08 (2083-02-25)</td><td class="text-end">577.00</td><td>4,700,000</td><td>921,294</td>
+<td>3,290,000</td><td>2029-04-23 (2086-01-10)</td><td>3,778,706</td><td>2026-10-23 (2083-07-07)</td></tr>
+<tr><td>NABIL</td><td>1984-11-08</td><td>557.00</td><td>270,569,316</td><td>-</td><td>-</td><td>-</td><td>-1</td><td>-</td></tr>
+<tr><td>MKCL</td><td>2023-12-04 (2080-08-18)</td><td>900.00</td><td>7,560,000</td><td>1,466,640</td>
+<td>6,093,360</td><td>2026-12-04 (2083-08-19)</td><td>6,093,360</td><td>-</td></tr>
+</tbody></table>"""
+
+
+class LockInTests(TestCase):
+    def test_parse_dates_numbers_and_unknowns(self):
+        from datetime import date
+        from core_analysis.services import lockins
+        rows = {r["symbol"]: r for r in lockins.parse_lockins(_LOCKIN_HTML)}
+        a = rows["APHL"]
+        self.assertEqual((a["listed_date"], a["listed_date_bs"]), (date(2026, 6, 8), "2083-02-25"))
+        self.assertEqual((a["promoter_lockin_till"], a["promoter_lockin_till_bs"]), (date(2029, 4, 23), "2086-01-10"))
+        self.assertEqual((a["ltp"], a["shares_outstanding"], a["locked_shares"]), (577.0, 4700000, 3778706))
+        n = rows["NABIL"]                                   # old AD-only date, "-" and "-1"
+        self.assertEqual((n["listed_date"], n["listed_date_bs"]), (date(1984, 11, 8), ""))
+        self.assertIsNone(n["promoter_lockin_till"])
+        self.assertIsNone(n["locked_shares"])
+        self.assertIsNone(n["shares_floated"])
+
+    def test_layout_change_is_an_error_not_silent(self):
+        from core_analysis.services import lockins
+        with self.assertRaises(ValueError):
+            lockins.parse_lockins("<html><p>maintenance</p></html>")
+        with self.assertRaises(ValueError):
+            lockins.parse_lockins(_LOCKIN_HTML.replace("Locked Share", "Locked Qty"))
+
+    def test_sync_and_upcoming_window(self):
+        from datetime import date
+        from core_analysis.models import PromoterLockIn
+        from core_analysis.services import lockins
+        res = lockins.sync(page=_LOCKIN_HTML, log=lambda *_: None)
+        self.assertEqual(res, {"rows": 3, "new": 3})
+        self.assertEqual(lockins.sync(page=_LOCKIN_HTML, log=lambda *_: None)["new"], 0)   # re-run = update
+        self.assertEqual(PromoterLockIn.objects.count(), 3)
+        up = lockins.upcoming(days=90, today=date(2026, 11, 30))
+        self.assertEqual([(r["symbol"], r["days_left"], r["locked_pct"]) for r in up], [("MKCL", 4, 80.6)])
+        self.assertTrue(lockins.lockin_expiring("mkcl", today=date(2026, 11, 30)))
+        self.assertFalse(lockins.lockin_expiring("APHL", today=date(2026, 11, 30)))    # ends 2029
+        self.assertFalse(lockins.lockin_expiring("NABIL", today=date(2026, 11, 30)))   # no lock-in
+        mf = lockins.upcoming(days=90, today=date(2026, 10, 1), kind="mf")
+        self.assertEqual([r["symbol"] for r in mf], ["APHL"])
+
+
+_COMPANIES_HTML = """<table id="companiesTable" class="table"><thead><tr><th>NEPSE Code</th><th>Script / Ticker</th>
+<th>Company Name</th><th>Sector</th><th>Trading?</th><th>Status</th><th>Listing Date</th><th>Actions</th></tr></thead>
+<tbody>
+<tr><td>131</td><td>NABIL</td><td>Nabil Bank Limited</td><td>Commercial Banks</td>
+<td> <span class="badge bg-success">Yes</span> </td><td><span class="badge">Active</span></td><td>1985-11-24</td><td></td></tr>
+<tr><td>9206</td><td>RSML</td><td>Reliance Spinning Mills</td><td>Manufacturing And Processing</td>
+<td><span>Yes</span></td><td>Active</td><td>2026-02-13</td><td></td></tr>
+<tr><td>216</td><td>ACEDBL</td><td>Ace Development Bank Ltd.</td><td>Development Banks</td>
+<td><span>No</span></td><td>Delisted</td><td>1996-11-20</td><td></td></tr>
+<tr><td>0001_no_listed</td><td>SANFLF</td><td>Some New Fund</td><td>Mutual Fund</td>
+<td><span>No</span></td><td>Active</td><td>2026-11-01</td><td></td></tr>
+</tbody></table>"""
+
+
+class CompanyDetailsTests(TestCase):
+    def test_parse(self):
+        from datetime import date
+        from core_analysis.services import company_details as cd
+        rows = {r["symbol"]: r for r in cd.parse_companies(_COMPANIES_HTML)}
+        self.assertEqual((rows["NABIL"]["nepse_code"], rows["NABIL"]["is_trading"], rows["NABIL"]["listing_date"]),
+                         (131, True, date(1985, 11, 24)))
+        self.assertFalse(rows["ACEDBL"]["is_trading"])
+        self.assertIsNone(rows["SANFLF"]["nepse_code"])          # placeholder code
+        with self.assertRaises(ValueError):
+            cd.parse_companies(_COMPANIES_HTML.replace("Trading?", "Tradable"))
+
+    def test_sync_fills_details_keeps_names_and_prefers_feed_id(self):
+        from core_analysis.models import CompanyProfile
+        from core_analysis.services import company_details as cd
+        CompanyProfile.objects.create(symbol="NABIL", security_name="Our Nabil name", sector_name="Commercial Banks")
+        CompanyProfile.objects.create(symbol="RSML", security_name="RSML", sector_name="Manufacturing And Processing")
+        CompanyProfile.objects.create(symbol="AceDBL", security_name="Ace", sector_name="Development Banks",
+                                      status="Delisted")                       # mixed-case legacy key
+        with patch.object(cd, "_feed_security_ids", return_value={"RSML": 9306}):   # official feed id
+            res = cd.sync(page=_COMPANIES_HTML, log=lambda *_: None)
+        self.assertEqual((res["updated"], res["created"]), (3, 1))
+        self.assertEqual(res["mismatches"], ["RSML page 9206 -> feed 9306"])
+        n = CompanyProfile.objects.get(symbol="NABIL")
+        self.assertEqual((n.nepse_code, n.is_trading, n.security_name), (131, True, "Our Nabil name"))
+        self.assertEqual(CompanyProfile.objects.get(symbol="RSML").nepse_code, 9306)
+        self.assertEqual(CompanyProfile.objects.get(symbol="AceDBL").nepse_code, 216)
+        new = CompanyProfile.objects.get(symbol="SANFLF")
+        self.assertEqual((new.security_name, new.nepse_code, new.is_trading), ("Some New Fund", None, False))
+        self.assertEqual(CompanyProfile.objects.filter(symbol__iexact="ACEDBL").count(), 1)   # no duplicate row
+
+
+class DailyChecklistTests(SimpleTestCase):
+    def test_bonus_ex_date_is_not_a_crash(self):
+        from datetime import date
+        from core_analysis.services.daily_checklist import adjusted_closes
+        # 10% bonus on day 3: price 550 -> 500, NEPSE adjusts previous_close to 500
+        obs = [(date(2026, 11, 1), 540, 530), (date(2026, 11, 2), 550, 540), (date(2026, 11, 3), 505, 500)]
+        adj = adjusted_closes(obs)
+        self.assertEqual(adj[-1], 505.0)
+        self.assertAlmostEqual(adj[1], 500.0, places=2)          # 550 / 1.1
+        self.assertAlmostEqual(adj[0], 540 * 500 / 550, places=2)
+        self.assertGreater(adj[-1], adj[1])                      # +1% day, not -8%
+
+    def test_smart_money_and_concentration(self):
+        from core_analysis.services.daily_checklist import concentration, smart_money_pct
+        buy = {1: (500, 0), 2: (200, 0), 3: (100, 0), 4: (200, 0)}      # 1000 shares
+        sell = {5: (100, 0), 6: (100, 0), 7: (100, 0), 8: (700, 0)}
+        self.assertAlmostEqual(smart_money_pct(buy, sell), 0.0)              # top-3 900 vs 900
+        buy2 = {1: (600, 0), 2: (200, 0), 3: (100, 0), 4: (100, 0)}
+        self.assertAlmostEqual(smart_money_pct(buy2, sell), 100 * (900 - 900) / 1000)
+        sell2 = {b: (100, 0) for b in range(5, 15)}                             # spread selling
+        self.assertAlmostEqual(smart_money_pct(buy2, sell2), 100 * (900 - 300) / 1000)
+        self.assertIsNone(smart_money_pct({}, {}))
+        hhi, risk = concentration({1: (1000, 0)}, {2: (1000, 0)})
+        self.assertEqual((round(hhi), risk), (10000, "high"))
+        hhi, risk = concentration({b: (10, 0) for b in range(20)}, {})
+        self.assertEqual((round(hhi), risk), (500, "low"))
+
+    def test_verdict_rules(self):
+        from core_analysis.services.daily_checklist import verdict
+        allp = {k: True for k in ("trend", "momentum", "smart", "liquidity", "clean", "valuation", "lockin")}
+        self.assertEqual(verdict(allp), "Selected")                                   # 7/7 only
+        self.assertEqual(verdict({**allp, "trend": False}), "Watch")                  # 6/7, liquid
+        self.assertEqual(verdict({**allp, "liquidity": False}), "")                   # 6/7 but illiquid
+        self.assertEqual(verdict({**allp, "trend": False, "smart": False}), "")       # 5/7
+
+    def test_top_picks_ranked_by_strength(self):
+        from core_analysis.services.daily_checklist import rank_strength
+
+        def row(sym, verdict, smart, ret5, to, pe, spe=20.0):
+            return {"symbol": sym, "verdict": verdict, "smart": smart, "ret5": ret5,
+                    "turnover_cr": to, "pe": pe, "sector_pe": spe}
+        rows = [row("A", "Selected", 30, 5, 9, 10),      # best on every part
+                row("B", "Selected", 20, 3, 5, 15),
+                row("C", "Selected", 10, 1, 1, 19),      # worst on every part
+                row("W", "Watch", 99, 99, 99, 1)]        # not Selected -> never ranked
+        best = rank_strength(rows, best_n=2)
+        self.assertEqual([r["symbol"] for r in best], ["A", "B"])
+        self.assertEqual([r["best_rank"] for r in best], [1, 2])
+        by = {r["symbol"]: r for r in rows}
+        self.assertEqual(by["A"]["strength"], 100.0)
+        self.assertFalse(by["C"]["best"])
+        self.assertIsNone(by["W"]["strength"])
+        self.assertNotIn("pe_discount", by["A"])
+        self.assertEqual(rank_strength([row("W", "Watch", 1, 1, 1, 1)]), [])
+
+    def test_api_json_and_csv(self):
+        payload = {"ok": True, "as_of": "2026-11-27", "checks": [{"key": "trend", "label": "Trend", "rule": "x"}],
+                   "rows": [{"verdict": "Selected", "score": 7, "symbol": "NABIL", "name": "Nabil", "sector": "Commercial Banks",
+                             "close": 557.0, "chg": -0.4, "sma20": 550.3, "ret5": 1.3, "turnover_cr": 2.9, "smart": 23.1,
+                             "hhi": 600, "risk": "low", "pe": 18.2, "sector_pe": 18.3, "lockin_till": None,
+                             "checks": {"trend": True}}]}
+        with patch("core_analysis.services.daily_checklist.build_checklist", return_value=payload):
+            r = self.client.get("/fundamentals/checklist/")
+            self.assertEqual(r.json()["rows"][0]["symbol"], "NABIL")
+            resp = self.client.get("/fundamentals/checklist/?format=csv")
+        self.assertIn("daily_checklist_2026-11-27.csv", resp["Content-Disposition"])
+        c = resp.content.decode()
+        lines = c.strip().splitlines()
+        self.assertIn("Selected,7,NABIL", lines[1])
+        self.assertTrue(lines[0].startswith("Top pick,Strength,Verdict"))
+        self.assertTrue(lines[1].endswith("pass"))
+
+
+class ChecklistSopTests(TestCase):
+    def test_sop_page_renders(self):
+        r = self.client.get("/fundamentals/checklist/sop/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Daily Checklist SOP")
+        self.assertContains(r, "Top 5 picks")
+
+
+class ChecklistTrackTests(TestCase):
+    def _payload(self, session, picks):
+        rows = [{"symbol": sym, "verdict": "Selected", "best_rank": rank, "strength": 80.0, "score": 7,
+                 "close": 100.0, "sector": "Hydro Power"} for sym, rank in picks]
+        rows.append({"symbol": "WWW", "verdict": "Watch", "best_rank": None, "strength": None, "score": 6,
+                     "close": 50.0, "sector": "Others"})
+        return {"as_of": session, "rows": rows}
+
+    def test_snapshot_upserts_and_backfill_never_overwrites_live(self):
+        from core_analysis.models import ChecklistPick
+        from core_analysis.services import daily_checklist as dc
+        self.assertEqual(dc.save_snapshot(self._payload("2026-11-27", [("AAA", 1), ("BBB", None)])), 2)
+        self.assertEqual(set(ChecklistPick.objects.values_list("symbol", flat=True)), {"AAA", "BBB"})  # no Watch
+        dc.save_snapshot(self._payload("2026-11-27", [("AAA", 1)]))            # BBB dropped on re-run
+        self.assertEqual(list(ChecklistPick.objects.values_list("symbol", flat=True)), ["AAA"])
+        self.assertEqual(dc.save_snapshot(self._payload("2026-11-27", [("ZZZ", 1)]), source="backfill"), 0)
+        self.assertEqual(list(ChecklistPick.objects.values_list("symbol", flat=True)), ["AAA"])
+
+    def test_forward_returns_vs_index(self):
+        from datetime import date, timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+        from core_analysis.models import NepseDailyStockPrice, NepseMarketIndex
+        from core_analysis.services import daily_checklist as dc
+        start = date(2026, 1, 1)
+        for i in range(7):
+            d = start + timedelta(days=i)
+            c = 100 + 2 * i                                     # stock +2/day
+            NepseDailyStockPrice.objects.create(
+                api_id=i + 1, business_date=d, security_id="1", symbol="AAA", security_name="A",
+                open_price=c, high_price=c, low_price=c, close_price=c, previous_close=c - 2,
+                average_traded_price=c, total_traded_quantity=1, total_traded_value=c, total_trades=1,
+                market_capitalization=0, fifty_two_week_high=c, fifty_two_week_low=c,
+                last_updated_time=timezone.now())
+            NepseMarketIndex.objects.create(api_id=i + 1, business_date=d, sector_name="NEPSE INDEX",
+                                            open_index=0, high_index=0, low_index=0,
+                                            close_index=Decimal(1000 + 10 * i), absolute_change=0,
+                                            percentage_change=0, turnover_values=0, turnover_volume=0,
+                                            total_transaction=0, number_52_weeks_high=0, number_52_weeks_low=0,
+                                            created_at=timezone.now())
+        picks = dc.forward_returns([{"session": start, "symbol": "AAA"}], horizons=(5, 10))
+        self.assertAlmostEqual(picks[0]["r5"], 10.0)            # 100 -> 110
+        self.assertAlmostEqual(picks[0]["x5"], 5.0)             # index 1000 -> 1050 = +5%
+        self.assertIsNone(picks[0]["r10"])                      # not reached yet
+
+    def test_market_state_levels(self):
+        from datetime import date
+        from core_analysis.services import daily_checklist as dc
+        up = [(date(2026, 1, 1), 1000.0 + i) for i in range(50)]
+        with patch.object(dc, "_index_closes", return_value=up):
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 60, with_regime=False)["level"], "healthy")
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 30, with_regime=False)["level"], "mixed")
+        down = [(date(2026, 1, 1), 1000.0 - i) for i in range(50)]
+        with patch.object(dc, "_index_closes", return_value=down):
+            m = dc.market_state(date(2026, 3, 1), 20, with_regime=False)
+        self.assertEqual((m["level"], m["points"]), ("weak", 0))
+        with patch.object(dc, "_index_closes", return_value=down[:10]):
+            self.assertEqual(dc.market_state(date(2026, 3, 1), 20, with_regime=False)["level"], "unknown")
+
+    def test_track_api_empty(self):
+        from django.core.cache import cache
+        cache.clear()
+        r = self.client.get("/fundamentals/checklist/track/")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["ok"])
+
+
+class HydroResearchTests(TestCase):
+    HEAD = ("Symbol,Company,Review Priority,Risk / Event Tags,Direct Hydro Capacity (MW),Project Stage,"
+            "Contracted Energy (GWh/yr),Energy Basis,MCAP per GWh (NPR m),MCAP per MW (NPR m),"
+            "Issuer Rating (latest),Rating Band,Rating Agency,Rating Date,Direct Projects & Status,"
+            "Investments / Subsidiaries / Associates,Construction / COD Progress (dated),"
+            "Credit & Operational Watchouts,Promoters / Major Shareholders")
+
+    def _csv(self, *rows):
+        return ",,,\n,,ANALYST VIEW,,\n" + self.HEAD + "\n" + "\n".join(rows) + "\n"
+
+    def test_parse_and_sync_replaces(self):
+        from core_analysis.models import HydroCompanyResearch
+        from core_analysis.services import hydro_research as hr
+        text = self._csv('upper,Upper Tamakoshi,HIGH,DEBT,456.0,Operating,"2,281.0",PPA,,,D,C / D,ICRA,27-May-26,'
+                         '"456 MW, operating","a\nb",x,y,z',
+                         "SOHL,Solu,ROUTINE,,82,Operating,444.7,Ref,,,,,,,p,i,c,w,pr")
+        rows = hr.parse_sheet(text)
+        self.assertEqual([r["symbol"] for r in rows], ["UPPER", "SOHL"])
+        self.assertEqual(rows[0]["contracted_gwh"], 2281.0)
+        self.assertEqual(rows[0]["rating_date"].isoformat(), "2026-05-27")
+        self.assertEqual(rows[0]["investments"], "a\nb")
+        self.assertIsNone(rows[1]["mcap_per_mw"])
+        hr.sync(text, log=lambda *a: None)
+        self.assertEqual(HydroCompanyResearch.objects.count(), 2)
+        res = hr.sync(self._csv("SOHL,Solu,HIGH,,82,Operating,,,,,,,,,,,,,"), log=lambda *a: None)
+        self.assertEqual((res["rows"], res["removed"]), (1, 1))
+        self.assertEqual(HydroCompanyResearch.objects.get().review_priority, "HIGH")
+
+    def test_changed_headings_refused(self):
+        from core_analysis.services import hydro_research as hr
+        with self.assertRaises(ValueError):
+            hr.parse_sheet("Symbol,Name\nAAA,x\n")
+        with self.assertRaises(ValueError):
+            hr.sync(self._csv(), log=lambda *a: None)       # no rows -> never wipe
+
+    def test_hydro_api_includes_research(self):
+        from core_analysis import hydro_views
+        from core_analysis.models import HydroCompanyResearch
+        HydroCompanyResearch.objects.create(symbol="UPPER", company="Upper", review_priority="HIGH", capacity_mw=456)
+        with patch.object(hydro_views.doed_hydro, "build_hydro_desk", return_value={"ok": True, "companies": []}):
+            r = self.client.get("/hydro/api/")
+        rs = r.json()["research"]
+        self.assertEqual((rs[0]["symbol"], rs[0]["review_priority"], rs[0]["capacity_mw"]), ("UPPER", "HIGH", 456))
+
+
+class DebentureAuctionTests(TestCase):
+    def test_cash_flows_follow_poush_ashadh_schedule(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        # ADBLD83 as in the workbook: 10.35%, matures 10 Feb 2027, seen on 2 Dec 2026
+        flows = da.cash_flows(10.35, date(2027, 2, 10), date(2026, 12, 2))
+        self.assertEqual([d for d, _ in flows], [date(2027, 1, 14), date(2027, 2, 10)])
+        self.assertAlmostEqual(flows[0][1], 51.75)
+        self.assertAlmostEqual(flows[1][1], 1000 + 1000 * 0.1035 * 27 / 365, places=6)   # extra 27 days
+        self.assertEqual(da.cash_flows(10.0, date(2026, 8, 22), date(2026, 12, 2)), [])    # matured
+
+    def test_bid_price_and_yield_round_trip(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        today = date(2026, 12, 2)
+        flows = da.cash_flows(10.5, date(2030, 4, 12), today)
+        bid7 = da.present_value(flows, today, 0.07)
+        self.assertAlmostEqual(da.irr(flows, today, bid7), 0.07, places=6)
+        self.assertGreater(da.present_value(flows, today, 0.06), bid7)                    # lower yield -> higher price
+        self.assertIsNone(da.irr([], today, 1000))
+
+    def test_import_workbook_and_api(self):
+        import os, tempfile
+        from datetime import datetime
+        import openpyxl
+        from core_analysis.services import debenture_auction as da
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "NEA Debenture list"
+        ws.append(["s.n", "Script", "Units", "Coupon", "maturity", "years to maturity", "LTP", "Frequency", "par value"])
+        ws.append([1, "AAAD85", 1000, 0.10, datetime(2029, 7, 1), 2.5, 1100, 2, 1000])
+        ws.append([2, "BBBD83", 500, 0.09, datetime(2026, 8, 1), -0.3, 1000, 2, 1000])
+        w2 = wb.create_sheet("working")
+        for r in (["fund a", 20000000], ["fund b", 30000000], ["Total", 50000000], [None],
+                  ["Script", "rate"], ["AAAD85", 1050.5], ["buy target ", "around 3 crore"]):
+            w2.append(r)
+        path = os.path.join(tempfile.mkdtemp(), "auction.xlsx")
+        wb.save(path)
+        auc, data = da.import_workbook(path, "Test auction")
+        self.assertEqual([l["symbol"] for l in data["lots"]], ["AAAD85", "BBBD83"])
+        self.assertEqual(data["lots"][0]["coupon_pct"], 10.0)
+        self.assertEqual([f["fund"] for f in data["funds"]], ["fund a", "fund b"])
+        self.assertEqual((data["bids"], data["buy_target"]), ({"AAAD85": 1050.5}, "around 3 crore"))
+        r = self.client.get(f"/fundamentals/auction/?id={auc.id}&rate=6")
+        body = r.json()
+        self.assertTrue(body["ok"])
+        rows = {x["symbol"]: x for x in body["rows"]}
+        self.assertEqual(rows["BBBD83"]["status"], "matured")
+        self.assertEqual(rows["AAAD85"]["status"], "no price")
+        self.assertIsNotNone(rows["AAAD85"]["bid_ytm"])
+        self.assertEqual(body["kpis"]["budget"], 50000000)
+        self.assertIn("Fair price at 6%", self.client.get(f"/fundamentals/auction/?id={auc.id}&rate=6&format=csv").content.decode())
+
+    def test_book_closure_rule_full_coupon_until_last_buy_day(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        cd = date(2027, 1, 14)
+        by = da.last_buy_day(cd)
+        self.assertEqual(by, date(2027, 1, 4))                     # book close 7 Jan, T+2 -> Mon 4 Jan
+        on_time = da.cash_flows(10.0, date(2028, 7, 30), by)
+        late = da.cash_flows(10.0, date(2028, 7, 30), date(2027, 1, 5))
+        self.assertEqual(on_time[0], (cd, 50.0))                   # full 6-month coupon, Rs 50 per 1,000
+        self.assertNotIn(cd, [d for d, _ in late])                 # one day late: goes to the seller
+        self.assertFalse(da.next_coupon(10.0, date(2028, 7, 30), date(2027, 1, 5))["eligible"])
+
+    def test_all_listed_source(self):
+        from datetime import date
+        from core_analysis.models import BondValuation
+        from core_analysis.services import debenture_auction as da
+        BondValuation.objects.create(symbol="ZZZD90", security_name="Z debenture", coupon_pct=9,
+                                     maturity_date=date(2030, 1, 1), issue_size=1_000_000_000)
+        d = da.build(source="all", today=date(2026, 12, 2))
+        self.assertEqual((d["source"], d["auction"]["id"], d["rows"][0]["units"]), ("all", "all", 1_000_000))
+        self.assertEqual(self.client.get("/fundamentals/auction/?id=all").json()["source"], "all")
+
+
+    def test_valuation_against_interest_rate(self):
+        from datetime import date
+        from core_analysis.services import debenture_auction as da
+        self.assertEqual(da.valuation(7.0, 6.0), "Undervalued")
+        self.assertEqual(da.valuation(5.0, 6.0), "Overvalued")
+        self.assertEqual(da.valuation(6.1, 6.0), "Fair")
+        today = date(2026, 12, 2)
+        flows = da.cash_flows(10.0, date(2030, 1, 1), today)
+        fair = da.present_value(flows, today, 0.06)
+        self.assertAlmostEqual(da.irr(flows, today, fair), 0.06, places=6)   # priced at fair -> yields the rate
+
+
+class PowerGridTests(TestCase):
+    def test_build_classes_voltage_and_filters(self):
+        from core_analysis.services import power_grid as pg
+        lines = {"features": [
+            {"properties": {"power": "line", "voltage": "400000;220000", "name": "Dhalkebar-Inaruwa", "circuits": "2"},
+             "geometry": {"type": "LineString", "coordinates": [[86.0, 26.8], [86.5, 26.7]]}},
+            {"properties": {"power": "line", "voltage": "220"},                       # tagged in kV
+             "geometry": {"type": "LineString", "coordinates": [[87.0, 27.0], [87.1, 27.1]]}},
+            {"properties": {"power": "minor_line", "voltage": "11000"},               # dropped
+             "geometry": {"type": "LineString", "coordinates": [[85.0, 27.0], [85.1, 27.1]]}},
+        ]}
+        subs = {"features": [{"properties": {"name": "Dhungesangu 220kv", "voltage": "220000"},
+                              "geometry": {"type": "Point", "coordinates": [87.7, 27.3]}}]}
+        g = pg.build(lines, subs, "2026-12-02")
+        self.assertEqual([f["properties"]["cls"] for f in g["lines"]["features"]], ["400", "220"])
+        self.assertEqual(g["substations"]["features"][0]["properties"]["kv"], 220.0)
+        self.assertGreater(g["stats"]["km"]["400"], 40)
+        with self.assertRaises(ValueError):
+            pg.save(pg.build({"features": []}, subs))                              # never wipe the map
+
+    def test_grid_api(self):
+        from core_analysis.services import power_grid as pg
+        with patch.object(pg, "load", return_value={"lines": {"features": []}, "substations": {"features": []}, "stats": {}}):
+            self.assertTrue(self.client.get("/hydro/api/grid/").json()["ok"])
+        with patch.object(pg, "load", return_value=None):
+            self.assertEqual(self.client.get("/hydro/api/grid/").status_code, 404)
+
+
+class NeaEnergyTests(TestCase):
+    HTML = """<html><body><h3>Energy Details</h3>
+      <div class="grid-3x3">
+        <div class="d-flex"><span>6,991 MWh</span><span>NEA</span></div>
+        <div class="d-flex"><span>30,722 MWh</span><span>IPP</span></div>
+        <div class="d-flex"><span>7,761 MWh</span><span>Export</span></div>
+        <div class="d-flex invisible"><span>0</span><span>Empty</span></div>
+        <div class="d-flex"><span>2,573 MW</span><span>Total Peak Demand</span></div>
+      </div><div class="grid-3x3"><div><span>1 MWh</span><span>NEA</span></div></div></body></html>"""
+
+    def test_parse_and_sync(self):
+        from datetime import date
+        from core_analysis.models import NeaEnergyDay
+        from core_analysis.services import nea_energy as ne
+        self.assertEqual(ne.parse(self.HTML), {"nea_mwh": 6991.0, "ipp_mwh": 30722.0, "export_mwh": 7761.0, "total_peak_mw": 2573.0})
+        ne.sync(self.HTML, today=date(2026, 12, 2))
+        ne.sync(self.HTML.replace("30,722", "31,000"), today=date(2026, 12, 2))   # same day -> update
+        self.assertEqual(NeaEnergyDay.objects.get().ipp_mwh, 31000.0)
+        self.assertEqual(ne.latest(1)[0]["published_on"], "2026-12-02")
+        with self.assertRaises(ValueError):
+            ne.parse("<html><h3>Something else</h3></html>")
+
+
+class HydroResearchEditTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from core_analysis.models import HydroCompanyResearch
+        HydroCompanyResearch.objects.create(symbol="TAMOR", company="Sanima Middle Tamor", capacity_mw=73,
+                                            issuer_rating="BB+", watchouts="grid constrained")
+        self.user = User.objects.create_user("analyst", password="pw-12345")
+
+    def _post(self, body):
+        import json
+        return self.client.post("/hydro/api/research/TAMOR/", data=json.dumps(body), content_type="application/json")
+
+    def test_requires_sign_in(self):
+        self.assertEqual(self._post({"set": {"issuer_rating": "A"}}).status_code, 403)
+
+    def test_edit_survives_sheet_sync_and_reset(self):
+        from core_analysis import hydro_views as hv
+        from core_analysis.services import hydro_research as hr
+        self.client.force_login(self.user)
+        r = self._post({"set": {"issuer_rating": "BBB-", "capacity_mw": "75"}, "my_notes": "Dhungesangu upgrade due 2027"})
+        row = r.json()["row"]
+        self.assertEqual((row["issuer_rating"], row["capacity_mw"], row["sheet"]["issuer_rating"]), ("BBB-", 75.0, "BB+"))
+        self.assertEqual(sorted(row["edited"]), ["capacity_mw", "issuer_rating"])
+        # daily sync rewrites the sheet row - our edits stay on top
+        text = TestHydroCsv.csv("TAMOR,Sanima Middle Tamor,MEDIUM,GRID,73,Operating,429,PPA,,,BB,BB,CARE,23-Mar-26,p,i,c,w,pr")
+        hr.sync(text, log=lambda *a: None)
+        row = next(x for x in hv._research_rows() if x["symbol"] == "TAMOR")
+        self.assertEqual((row["issuer_rating"], row["sheet"]["issuer_rating"], row["my_notes"]), ("BBB-", "BB", "Dhungesangu upgrade due 2027"))
+        row = self._post({"reset": ["issuer_rating"]}).json()["row"]
+        self.assertEqual((row["issuer_rating"], row["edited"]), ("BB", ["capacity_mw"]))
+        self.assertEqual(self._post({"set": {"capacity_mw": "abc"}}).status_code, 400)
+        self.assertEqual(self._post({"set": {"review_priority": "HIGH"}}).status_code, 400)
+
+
+class TestHydroCsv:
+    HEAD = HydroResearchTests.HEAD
+
+    @classmethod
+    def csv(cls, *rows):
+        return ",,,\n,,ANALYST VIEW,,\n" + cls.HEAD + "\n" + "\n".join(rows) + "\n"
+
+
+class HydroSeriesNotesTests(TestCase):
+    def test_cod_note_and_drop_flag(self):
+        from core_analysis.models import HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as dh
+        p = HydroPlant.objects.create(doed_id=9001, name="Test Khola", symbol="TSTH", capacity_kw=5000, cod_bs="2081/06/04")
+        kwh = {(2081, 7): 2.0e6, (2081, 8): 2.0e6, (2082, 7): 2.1e6, (2082, 8): 0.6e6}     # Mangsir 2082 -70%
+        for (y, m), v in kwh.items():
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="x", bs_year=y, bs_month=m, total_kwh=v, revenue=v * 5)
+        d = dh.monthly_series(symbol="TSTH")
+        rows = {r["ym"]: r for r in d["rows"]}
+        self.assertIn("COD", rows["2081/07"]["note"])            # no last year: plant not running yet
+        self.assertFalse(rows["2082/07"]["drop"])
+        self.assertTrue(rows["2082/08"]["drop"])
+        self.assertEqual(d["cods"][0]["cod_bs"], "2081/06/04")
+
+
+class HydroDisruptionTests(TestCase):
+    def test_detect_with_revenue_and_keep_cause(self):
+        import json
+        from django.contrib.auth.models import User
+        from core_analysis.models import HydroDisruption, HydroEnergyMonth, HydroPlant
+        from core_analysis.services import doed_hydro as dh
+        p = HydroPlant.objects.create(doed_id=9101, name="Flood Khola", symbol="FLDH", capacity_kw=10000, cod_bs="2075/01/01")
+        for (y, m, kwh) in [(2080, 7, 4e6), (2080, 8, 3e6), (2081, 7, 0.0), (2081, 8, 2.9e6)]:
+            HydroEnergyMonth.objects.create(plant=p, fiscal_year="x", bs_year=y, bs_month=m, total_kwh=kwh,
+                                            royalty_chargeable=kwh * 6)
+        res = dh.detect_disruptions(log=lambda *a: None)
+        self.assertEqual(res["records"], 1)                     # Kartik 2081 stopped; Mangsir -3% is fine
+        d = HydroDisruption.objects.get()
+        self.assertEqual((d.kind, d.bs_month, d.revenue_loss_m), ("stopped", 7, 24.0))   # 4 GWh x Rs 6 = Rs 24 M lost
+        u = User.objects.create_user("a", password="pw-12345")
+        url = f"/hydro/api/disruption/{d.id}/"
+        self.assertEqual(self.client.post(url, json.dumps({"cause": "x"}), content_type="application/json").status_code, 403)
+        self.client.force_login(u)
+        self.client.post(url, json.dumps({"cause": "Ashoj 2081 flood"}), content_type="application/json")
+        dh.detect_disruptions(log=lambda *a: None)              # re-detect keeps the cause
+        self.assertEqual(HydroDisruption.objects.get().cause, "Ashoj 2081 flood")
+        self.assertEqual(dh.disruption_rows("FLDH")[0]["revenue_loss_m"], 24.0)
+
+
+class LiveFloorsheetTests(TestCase):
+    def _row(self, cid, t, sym="NABIL", rate="500", qty=10):
+        return {"id": cid, "contract_id": f"2026120301{cid:06d}", "business_date": "2026-12-03",
+                "trade_time": f"2026-12-03T11:{t:02d}:00+05:45", "stock_symbol": sym, "contract_rate": rate,
+                "contract_quantity": qty, "contract_amount": str(float(rate) * qty), "buyer_member_id": 58, "seller_member_id": 34}
+
+    def _session(self, pages):
+        class Resp:
+            def __init__(self, data, code=200):
+                self.data, self.status_code, self.headers = data, code, {"content-type": "application/json"}
+            def json(self):
+                return self.data
+            def raise_for_status(self):
+                pass
+        class S:
+            calls = []
+            def get(self, url, params=None, **kw):
+                S.calls.append(params["pageno"])
+                if pages == "closed":
+                    return Resp({"detail": "Market live feed is available only between 11:00 AM and 3:00 PM"}, 403)
+                return Resp({"count": sum(map(len, pages)), "num_pages": len(pages), "results": pages[params["pageno"] - 1]})
+        return S()
+
+    def test_poll_newest_first_stops_at_known(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        pages = [[self._row(4, 4), self._row(3, 3)], [self._row(2, 2), self._row(1, 1)]]
+        self.assertEqual(lf.poll(self._session(pages), log=lambda *a: None)["new"], 4)
+        t = LiveFloorsheetTrade.objects.get(contract_id="2026120301000004")
+        self.assertEqual((t.symbol, t.quantity, t.buyer, t.seller, float(t.amount)), ("NABIL", 10, 58, 34, 5000.0))
+        s = self._session([[self._row(5, 5), self._row(4, 4)], [self._row(3, 3), self._row(2, 2)]])
+        self.assertEqual(lf.poll(s, log=lambda *a: None)["new"], 1)          # only #5 is new
+        self.assertEqual(s.calls, [1])                                       # page 2 never fetched
+
+    def test_poll_oldest_first_walks_back_from_last_page(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        lf.poll(self._session([[self._row(1, 1), self._row(2, 2)], [self._row(3, 3)]]), log=lambda *a: None)
+        self.assertEqual(LiveFloorsheetTrade.objects.count(), 3)
+        s = self._session([[self._row(1, 1), self._row(2, 2)], [self._row(3, 3), self._row(4, 4)]])
+        self.assertEqual(lf.poll(s, log=lambda *a: None)["new"], 1)
+        self.assertEqual(s.calls, [1, 2])
+
+    def test_closed_feed_and_api(self):
+        from datetime import date
+        from core_analysis.services import live_floorsheet as lf
+        with self.assertRaises(lf.FeedClosed):
+            lf.poll(self._session("closed"), log=lambda *a: None)
+        lf.poll(self._session([[self._row(2, 2, rate="510"), self._row(1, 1, rate="500")]]), log=lambda *a: None)
+        d = self.client.get("/floorsheet/api/live/?date=2026-12-03").json()
+        self.assertEqual((d["trades"], d["by_symbol"][0]["ltp"], d["by_symbol"][0]["high"]), (2, 510.0, 510.0))
+        self.assertEqual(d["latest"][0]["time"], "11:02:00")
+        self.assertIn("Contract,Time (NPT)", self.client.get("/floorsheet/api/live/?date=2026-12-03&format=csv").content.decode())
+        self.assertEqual(self.client.get("/floorsheet/api/live/?symbol=bad sym").status_code, 400)
+
+
+class SopCombinedEngineTests(SimpleTestCase):
+    """SOP Combined confluence engine: warm-up window, EMA/MACD level votes,
+    blocked-setup counting, the flat-side pure signal and the min_agree note."""
+
+    @staticmethod
+    def _frame(closes, start="2024-01-01"):
+        import pandas as pd
+        dates = pd.bdate_range(start, periods=len(closes))
+        return pd.DataFrame({
+            "business_date": dates,
+            "open_price_adj": closes, "high_price_adj": closes,
+            "low_price_adj": closes, "close_price_adj": closes,
+            "volume": [1000.0] * len(closes),
+        })
+
+    def _rising(self, n=300):
+        return self._frame([100 * 1.01 ** i for i in range(n)])
+
+    def test_ema_macd_vote_on_level_not_only_on_a_cross(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        for ind in ("ema", "macd"):
+            p = s.INDICATOR_DEFAULTS[ind]
+            latched = s._indicator_state(df, ind, p, level=False)
+            level = s._indicator_state(df, ind, p)
+            # A trend that starts before the indicator is warm never produces
+            # a cross, so the old latch stayed flat for the whole series.
+            self.assertEqual(int(latched.sum()), 0, ind)
+            self.assertTrue(level[-1] == 1 and level.sum() > 150, ind)
+
+    def test_warmup_lets_the_first_window_bar_trade(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        start = df["business_date"].iloc[150]
+        m, trades, equity = s.run_sop_combined_simulation(
+            df, indicators=["ema", "macd", "donchian"], trade_from=start)
+        self.assertNotIn("error", m)
+        self.assertEqual(equity["business_date"].iloc[0], start)          # window only
+        self.assertEqual(trades["entry_date"].iloc[0], df["business_date"].iloc[151])
+        # Same window with no warm-up history: the slow indicators are cold.
+        m2, trades2, _ = s.run_sop_combined_simulation(
+            df.iloc[150:].reset_index(drop=True), indicators=["ema", "macd", "donchian"])
+        self.assertGreater(trades2["entry_date"].iloc[0], trades["entry_date"].iloc[0])
+
+    def test_trade_from_after_the_data_is_an_error(self):
+        from core_analysis.services import sop_strategy as s
+        m, _, _ = s.run_sop_combined_simulation(self._rising(), trade_from="2099-01-01")
+        self.assertIn("error", m)
+
+    def test_a_blocked_setup_counts_once(self):
+        import pandas as pd
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        bear = pd.DataFrame({"business_date": df["business_date"], "regime": "Bear"})
+        m, trades, _ = s.run_sop_combined_simulation(
+            df, indicators=["ema", "macd", "donchian"], regime_df=bear)
+        self.assertEqual(m["total_trades"], 0)
+        self.assertEqual(m["blocked_by_regime"], 1)      # was one per blocked bar
+
+    def test_flat_and_no_agreement_says_no_buy_not_sell(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._frame([100 * 0.99 ** i for i in range(300)])
+        m, _, _ = s.run_sop_combined_simulation(df, indicators=["ema", "macd", "donchian"])
+        self.assertEqual(m["signal"]["pure_action"], "NO BUY")
+        self.assertEqual(m["signal"]["action"], "WAIT")
+
+    def test_min_agree_override_is_reported(self):
+        from core_analysis.services import sop_strategy as s
+        df = self._rising()
+        m, _, _ = s.run_sop_combined_simulation(df, min_agree=1)
+        self.assertEqual(m["min_agree"], 3)
+        self.assertIn("floor is 3", m["min_agree_note"])
+        m, _, _ = s.run_sop_combined_simulation(df, indicators=["ema", "macd", "donchian"], min_agree=5)
+        self.assertEqual(m["min_agree"], 3)
+        self.assertIn("only 3 indicators", m["min_agree_note"])
+        m, _, _ = s.run_sop_combined_simulation(df, min_agree=3)
+        self.assertEqual(m["min_agree_note"], "")
+
+
+class ConcentratedFlowTests(SimpleTestCase):
+    """Broker Grip: netting, block / non-equity exclusion, floor."""
+
+    def test_churn_cancels_so_a_round_tripping_broker_is_not_a_buyer(self):
+        from core_analysis.services.concentrated_flow import symbol_concentration
+
+        # Broker 1 bought 900 and sold 800 (net +100); broker 2 net +400 is the real buyer.
+        buy = {1: [900.0, 90_000.0], 2: [400.0, 40_000.0], 3: [100.0, 10_000.0]}
+        sell = {1: [800.0, 80_000.0], 4: [300.0, 30_000.0], 5: [300.0, 30_000.0]}
+        m = symbol_concentration(buy, sell)
+        self.assertEqual(m["buy"]["brokers"][0]["broker"], 2)
+        self.assertEqual(m["buy"]["brokers"][0]["net"], 400)
+        self.assertEqual(m["transfer"], 42.9)          # pool 600 / gross 1400
+        self.assertFalse(m["block"])
+
+    def test_matched_block_is_flagged(self):
+        from core_analysis.services.concentrated_flow import symbol_concentration
+
+        m = symbol_concentration({1: [1000.0, 1e5]}, {2: [1000.0, 1e5]})
+        self.assertTrue(m["block"])
+
+    def _agg(self):
+        buy = {
+            "AAA": {1: [8000.0, 8e6], 2: [1500.0, 1.5e6], 3: [500.0, 5e5]},
+            "AAAPO": {1: [8000.0, 8e6], 2: [2000.0, 2e6]},
+            "THIN": {1: [90.0, 9_000.0], 2: [10.0, 1_000.0]},
+        }
+        sell = {
+            "AAA": {b: [1000.0, 1e6] for b in range(10, 20)},
+            "AAAPO": {b: [1000.0, 1e6] for b in range(10, 20)},
+            "THIN": {b: [10.0, 1_000.0] for b in range(10, 20)},
+        }
+        sector = {"AAA": "Hydro Power", "AAAPO": "Hydro Power", "THIN": "Hydro Power"}
+        return {"dates": ["2026-12-10"], "buy": buy, "sell": sell, "sector": sector}
+
+    def test_scan_flags_buying_and_drops_promoter_and_thin_scrips(self):
+        from core_analysis.services import concentrated_flow as cf
+
+        with patch.object(cf.ba, "_window_aggregate", return_value=self._agg()), \
+             patch.object(cf.ba, "get_latest_trading_date", return_value="2026-12-10"), \
+             patch.object(cf.ba, "_range_generation", return_value="t1"), \
+             patch.object(cf.ba, "_company_names", return_value={"AAA": "A", "THIN": "T"}), \
+             patch.object(cf.acc, "_non_equity_symbols", return_value=set()), \
+             patch.object(cf, "_single_session_changes", return_value={"AAA": 1.5}), \
+             patch.object(cf.cache, "get", return_value=None), \
+             patch.object(cf.cache, "set"):
+            d = cf.concentrated_flow("today")
+
+        self.assertEqual([r["symbol"] for r in d["buy"]], ["AAA"])
+        self.assertEqual(d["sell"], [])                 # selling is spread over 10 brokers
+        row = d["buy"][0]
+        self.assertEqual(row["brokers"][0]["broker"], 1)
+        self.assertEqual(row["grip"], 95.0)             # (8000+1500) / 10000
+        self.assertEqual(row["price_chg"], 1.5)
+        self.assertEqual(d["skipped"]["instrument"], 1)  # AAAPO
+        self.assertEqual(d["skipped"]["turnover"], 1)    # THIN
+
+
+class AccumulationReadingTests(SimpleTestCase):
+    def _row(self, **kw):
+        row = {"band": "distribution", "sell_hhi": 4755, "sellers_n": 12, "buyers_n": 30,
+               "top1_pct": 52.1, "absorb_pct": 29.3, "group_n": 1, "price_chg_pct": -2.19}
+        row.update(kw)
+        return row
+
+    def test_distribution_with_concentrated_buying_does_not_claim_dispersed(self):
+        from core_analysis.services.accumulation import _reading
+
+        text = _reading(self._row())
+        self.assertNotIn("dispersed", text)
+        self.assertIn("one broker did 52.1% of the net buying", text)
+        self.assertIn("Net selling is concentrated", text)
+
+    def test_distribution_with_spread_buying_and_selling(self):
+        from core_analysis.services.accumulation import _reading
+
+        text = _reading(self._row(top1_pct=12.0, sell_hhi=900))
+        self.assertIn("Net selling is spread out", text)
+        self.assertIn("spread across 30 brokers", text)
+
+
+class ConcentratedFlowWarningTests(SimpleTestCase):
+    def _run(self, n_dates, price_chg, buy=None):
+        from core_analysis.services import concentrated_flow as cf
+
+        buy = buy or {"AAA": {b: [1000.0, 1e8] for b in range(10, 20)}}      # Rs 100 crore: clears any floor
+        sell = {"AAA": {1: [8000.0, 8e8], 2: [1500.0, 1.5e8], 3: [500.0, 5e7]}}
+        import datetime as _dt
+        base = _dt.date(2026, 1, 1)
+        dates = [(base + _dt.timedelta(days=i)).isoformat() for i in range(n_dates)]
+        agg = {"dates": dates, "buy": buy, "sell": sell, "sector": {"AAA": "Hydro Power"}}
+        day = {"buy": buy, "sell": sell, "sector": {"AAA": "Hydro Power"}}
+        with patch.object(cf.ba, "_window_aggregate", return_value=agg), \
+             patch.object(cf.ba, "get_day_aggregate", return_value=day), \
+             patch.object(cf.ba, "get_latest_trading_date", return_value=dates[-1]), \
+             patch.object(cf.ba, "_range_generation", return_value="t"), \
+             patch.object(cf.ba, "_company_names", return_value={"AAA": "A"}), \
+             patch.object(cf.ba, "_window_close_changes", return_value={"AAA": price_chg}), \
+             patch.object(cf, "_previous_session", return_value="2025-12-31"), \
+             patch.object(cf.acc, "_non_equity_symbols", return_value=set()), \
+             patch.object(cf.cache, "get", return_value=None), \
+             patch.object(cf.cache, "set"):
+            return cf.concentrated_flow("1m")
+
+    def test_month_of_selling_with_falling_price_is_a_warning(self):
+        d = self._run(19, -3.0)
+        self.assertTrue(d["sell"][0]["warning"])
+        self.assertEqual(d["sell"][0]["lead_days"], 19)
+        self.assertIn("evidence", d)
+
+    def test_short_window_or_rising_price_is_not_a_warning(self):
+        self.assertFalse(self._run(5, -3.0)["sell"][0]["warning"])
+        self.assertFalse(self._run(19, 2.0)["sell"][0]["warning"])
+
+    def test_long_ranges_get_no_warning_tag(self):
+        # Only month-like windows were backtested; a 3-month range is untested.
+        self.assertFalse(self._run(60, -3.0)["sell"][0]["warning"])
+
+    def test_two_sided_stock_goes_to_transfers_not_both_lists(self):
+        # Two buyers take everything the three sellers gave: both sides concentrated.
+        buy = {"AAA": {17: [7000.0, 7e8], 4: [3000.0, 3e8]}}
+        d = self._run(19, -3.0, buy=buy)
+        self.assertEqual(d["buy"], [])
+        self.assertEqual(d["sell"], [])
+        self.assertEqual(len(d["transfers"]), 1)
+        t = d["transfers"][0]
+        self.assertEqual(t["symbol"], "AAA")
+        self.assertEqual([b["broker"] for b in t["sell"]["brokers"]][:1], [1])
+        self.assertEqual([b["broker"] for b in t["buy"]["brokers"]][:1], [17])
+
+    def test_evidence_has_audited_structure(self):
+        ev = self._run(19, -3.0)["evidence"]
+        for key in ("warning", "sell", "buy", "two_sided"):
+            self.assertIn(key, ev)
+        for key in ("ret_20", "ret_20_typical", "beat_typical", "ret_60", "t_20"):
+            self.assertIn(key, ev["sell"]["rows"][0])
+
+
+class PortfolioReviewFixTests(TestCase):
+    """Regression tests for the 2026-12-11 My Portfolio review."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="pfreview", email="pfreview@example.com", password="StrongPass123!"
+        )
+        self.client.force_login(self.user)
+
+    # ── imports ─────────────────────────────────────────────────────────────
+    def test_repeated_symbol_quantities_are_summed(self):
+        from core_analysis.portfolio_views import parse_holdings_csv
+
+        rows, _ = parse_holdings_csv("Scrip,Current Balance\nNABIL,100\nNABIL,50\nNICA,10\n")
+        qty = {r["symbol"]: r["quantity"] for r in rows}
+        self.assertEqual(qty, {"NABIL": 150, "NICA": 10})
+
+    def test_title_row_mentioning_scrip_is_not_taken_as_header(self):
+        from core_analysis.portfolio_views import parse_holdings_csv
+
+        rows, _ = parse_holdings_csv(
+            "Description: Scrip-wise holdings report\nS.N,Scrip,Current Balance\n1,NABIL,100\n")
+        self.assertEqual([(r["symbol"], r["quantity"]) for r in rows], [("NABIL", 100)])
+
+    def test_repeated_wacc_rows_merge_quantity_weighted(self):
+        from core_analysis.portfolio_views import _normalize_wacc_table
+
+        rows, _ = _normalize_wacc_table([
+            ["Scrip Name", "WACC Calculated Quantity", "WACC Rate", "Total Cost of Capital"],
+            ["NABIL", "100", "400", "40000"],
+            ["NABIL", "100", "600", "60000"],
+        ])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["quantity"], 200)
+        self.assertAlmostEqual(rows[0]["wacc_rate"], 500.0)
+
+    def test_xlsx_without_dimension_tag_still_imports(self):
+        import io, re as _re, zipfile
+        from openpyxl import Workbook
+        from core_analysis.portfolio_views import _table_from_excel
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Scrip", "Current Balance"])
+        ws.append(["NABIL", 100])
+        buf = io.BytesIO(); wb.save(buf)
+        src, out = zipfile.ZipFile(io.BytesIO(buf.getvalue())), io.BytesIO()
+        with zipfile.ZipFile(out, "w") as dst:
+            for item in src.infolist():
+                data = src.read(item.filename)
+                if item.filename.startswith("xl/worksheets/sheet"):
+                    data = _re.sub(rb"<dimension[^>]*/>", b"", data)
+                dst.writestr(item, data)
+        table = _table_from_excel(out.getvalue())
+        self.assertIn(["NABIL", 100], [row[:2] for row in table])
+
+    def test_create_does_not_take_over_default_portfolio_with_a_ledger(self):
+        from core_analysis.models import BrokerLedgerImport
+
+        self.client.get(reverse("portfolio"))
+        default = Portfolio.objects.get(user=self.user)
+        BrokerLedgerImport.objects.create(portfolio=default, source_name="mine.pdf", file_sha256="x" * 64)
+        upload = SimpleUploadedFile(
+            "spouse.csv", b"Scrip,Current Balance\nNABIL,10\n", content_type="text/csv")
+        self.client.post(reverse("portfolio_manage"), {
+            "action": "create", "portfolio_type": Portfolio.PERSONAL,
+            "name": "Spouse", "file": upload})
+        default.refresh_from_db()
+        self.assertEqual(Portfolio.objects.filter(user=self.user).count(), 2)
+        self.assertNotEqual(default.name, "Spouse")
+        self.assertEqual(default.ledger_imports.count(), 1)
+
+    # ── analytics ───────────────────────────────────────────────────────────
+    def test_adjusted_series_does_not_book_a_bonus_as_a_crash(self):
+        d = [date(2026, 9, k) for k in (1, 2, 3)]
+        # Day 2: 25% bonus ex-date — raw close 1000 → 805, NEPSE previous_close re-based to 800.
+        adj = portfolio_analytics._adjusted_series(
+            [(d[0], 1000.0, 990.0), (d[1], 805.0, 800.0), (d[2], 810.0, 805.0)])
+        rets = portfolio_analytics._returns(adj)
+        self.assertAlmostEqual(rets[d[1]], 805 / 800 - 1)        # +0.6%, not −19.5%
+        self.assertAlmostEqual(rets[d[2]], 810 / 805 - 1)
+
+    def _price(self, sym, d, close, prev, api_id):
+        from django.utils import timezone as djtz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=api_id, business_date=d, security_id=sym, symbol=sym, security_name=sym,
+            open_price=close, high_price=close, low_price=close, close_price=close,
+            previous_close=prev, average_traded_price=close, total_traded_quantity=100,
+            total_traded_value=close * 100, total_trades=1, market_capitalization=0,
+            fifty_two_week_high=close, fifty_two_week_low=close, last_updated_time=djtz.now())
+
+    def test_day_move_is_zero_for_a_holding_that_did_not_trade_today(self):
+        from django.core.cache import cache
+        from core_analysis.models import Holding
+
+        self._price("AAA", date(2026, 12, 9), 110, 100, 1)   # AAA last traded yesterday, +10
+        self._price("BBB", date(2026, 12, 9), 50, 50, 2)
+        self._price("BBB", date(2026, 12, 10), 55, 50, 3)     # BBB traded today, +5
+        pf = Portfolio.objects.create(user=self.user, name="T")
+        Holding.objects.create(portfolio=pf, symbol="AAA", quantity=10)
+        Holding.objects.create(portfolio=pf, symbol="BBB", quantity=10)
+        cache.clear()
+        rows = {r["symbol"]: r for r in portfolio_analytics.build_portfolio_payload(pf)["rows"]}
+        self.assertEqual(rows["AAA"]["day_pl"], 0.0)
+        self.assertFalse(rows["AAA"]["traded_today"])
+        self.assertEqual(rows["BBB"]["day_pl"], 50.0)
+        self.assertTrue(rows["BBB"]["traded_today"])
+
+
+class BulkKittaTests(TestCase):
+    """Bulk kitta: contracts -> orders (services/bulk_orders.py) and the live sync from NEPSE-API."""
+
+    def _t(self, n, sym, b, s, q, r, t="12:47:34"):
+        return (2026121404000000 + n, sym, b, s, q, r, t)
+
+    def test_sweep_with_one_seller_is_a_confirmed_sell(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "UNHPL", 58, 41, 60, 391.3), self._t(2, "UNHPL", 36, 41, 1000, 391.1),
+                  self._t(3, "UNHPL", 43, 41, 5045, 390.0)]
+        (o,) = group_orders(trades)
+        self.assertEqual((o["side"], o["likely"], o["broker"], o["kitta"], o["contracts"]), ("sell", False, 41, 6105, 3))
+        self.assertEqual((o["rate_from"], o["rate_to"]), (391.3, 390.0))
+
+    def test_next_second_starts_a_new_order(self):
+        # 2026-12-14 NIMB: …5382 shares buyer 42 with the 14:23:16 order but is broker 28's sell at 14:23:20.
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(80, "NIMB", 42, 1, 25, 213.5, "14:23:16"), self._t(81, "NIMB", 42, 45, 1086, 213.5, "14:23:16"),
+                  self._t(82, "NIMB", 42, 28, 1034, 213.0, "14:23:20"), self._t(83, "NIMB", 38, 28, 1000, 213.0, "14:23:20"),
+                  self._t(84, "NIMB", 44, 28, 7966, 212.8, "14:23:20")]
+        a, b = group_orders(trades)
+        self.assertEqual((a["side"], a["broker"], a["kitta"]), ("buy", 42, 1111))
+        self.assertEqual((b["side"], b["broker"], b["kitta"], b["likely"]), ("sell", 28, 10000, False))
+
+    def test_single_contract_side_is_likely_from_the_tick(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "AAA", 1, 2, 10, 100.0, "11:00:00"), self._t(3, "AAA", 3, 4, 9000, 101.0, "11:00:05"),
+                  self._t(5, "AAA", 5, 6, 9000, 101.0, "11:00:09")]
+        _, up, same = group_orders(trades)
+        self.assertEqual((up["side"], up["likely"]), ("buy", True))        # uptick
+        self.assertEqual((same["side"], same["likely"]), ("buy", True))    # unchanged: previous direction
+
+    def test_without_brokers_groups_by_number_and_second(self):
+        from core_analysis.services.bulk_orders import group_orders
+
+        trades = [self._t(1, "AAA", None, None, 100, 50.0), self._t(2, "AAA", None, None, 100, 49.5),
+                  self._t(3, "BBB", None, None, 100, 10.0)]
+        a, b = group_orders(trades, has_brokers=False)
+        self.assertEqual((a["contracts"], a["side"], a["likely"], a["broker"]), (2, "sell", True, None))
+        self.assertEqual(b["symbol"], "BBB")
+
+    def test_api_company_table_and_held_flag(self):
+        from core_analysis.models import Holding, LiveFloorsheetTrade, Portfolio
+
+        day = date(2026, 12, 15)
+        at = datetime(2026, 12, 15, 12, 0, tzinfo=timezone(timedelta(hours=5, minutes=45)))
+        for i, (b, s, q, r) in enumerate([(5, 41, 3000, 391.3), (6, 41, 3000, 390.0), (9, 9, 50, 390.0)]):
+            LiveFloorsheetTrade.objects.create(contract_id=str(2026121501000001 + i), business_date=day, trade_time=at,
+                                               symbol="UNHPL", rate=r, quantity=q, amount=q * r, buyer=b, seller=s)
+        user = get_user_model().objects.create_user(username="bk", password="StrongPass123!")
+        pf = Portfolio.objects.create(user=user, name="P")
+        Holding.objects.create(portfolio=pf, symbol="UNHPL", quantity=10)
+        self.client.force_login(user)
+        d = self.client.get("/floorsheet/api/bulk-kitta/?date=2026-12-15&min=5000").json()
+        self.assertTrue(d["ok"])
+        (c,) = d["companies"]
+        self.assertEqual((c["symbol"], c["sell_kitta"], c["sell_orders"], c["net_kitta"], c["signal"], c["held"]),
+                         ("UNHPL", 6000, 1, -6000, "sell", True))
+        self.assertAlmostEqual(c["of_day"], 99.2, places=1)
+        self.assertEqual(d["recent"][0]["contracts"], 2)
+        self.assertEqual(self.client.get("/floorsheet/api/bulk-kitta/?date=bad").status_code, 400)
+
+    def test_sync_reads_nepse_api_and_closes_the_backfill_gap(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+
+        def row(n):
+            return {"contract_id": 2026121501000000 + n, "business_date": "2026-12-15",
+                    "trade_time": f"2026-12-15T11:00:{n:02d}.5", "symbol": "NABIL", "buyer": 1, "seller": 2,
+                    "quantity": 10, "rate": 500.0, "amount": 5000.0}
+        store = {"rows": [row(3), row(4)]}
+
+        class Resp:
+            def __init__(self, data):
+                self.data = data
+            def json(self):
+                return self.data
+            def raise_for_status(self):
+                pass
+
+        class S:
+            def get(self, url, params=None, timeout=None):
+                if url.endswith("/LiveFloorSheetStatus"):
+                    return Resp({"business_date": "2026-12-15", "trades_stored": len(store["rows"]), "state": "live"})
+                after = (params or {}).get("after_contract")
+                rows = sorted((r for r in store["rows"] if after is None or r["contract_id"] > after),
+                              key=lambda r: r["contract_id"])
+                return Resp({"rows": rows, "next_after_contract": rows[-1]["contract_id"] if rows else after})
+
+        self.assertEqual(lf.poll_api(S(), log=lambda *a: None)["new"], 2)
+        store["rows"] += [row(1), row(2), row(5)]          # backfilled older trades + one new
+        self.assertEqual(lf.poll_api(S(), log=lambda *a: None)["new"], 3)
+        self.assertEqual(LiveFloorsheetTrade.objects.count(), 5)
+        t = LiveFloorsheetTrade.objects.get(contract_id="2026121501000001")
+        self.assertEqual((t.buyer, t.seller), (1, 2))
+        self.assertEqual(t.trade_time.astimezone(timezone(timedelta(hours=5, minutes=45))).strftime("%H:%M:%S"), "11:00:01")
+
+    def test_office_feed_z_suffix_is_nepal_time(self):
+        from core_analysis.services import live_floorsheet as lf
+
+        p = lf.parse_row({"contract_id": "1", "stock_symbol": "ADBL", "trade_time": "2026-12-11T14:56:59.209305Z",
+                          "business_date": "2026-12-11"})
+        self.assertEqual(p["trade_time"].astimezone(lf.NPT).strftime("%H:%M"), "14:56")
+
+
+class IndexContributorsTests(TestCase):
+    """Our own index points: listed shares x price move / divisor."""
+
+    def setUp(self):
+        from core_analysis.models import ListedShares
+        ListedShares.objects.create(symbol="AAA", listed_shares=1_000_000, sector="Banks", instrument="EQ")
+        ListedShares.objects.create(symbol="BBB", listed_shares=3_000_000, sector="Hydro", instrument="EQ")
+        ListedShares.objects.create(symbol="CCC", listed_shares=2_000_000, sector="Hydro", instrument="EQ")
+        ListedShares.objects.create(symbol="MFX", listed_shares=9_000_000, sector="Mutual Fund", instrument="MF")
+
+    def test_points_add_up_to_the_index_move(self):
+        from core_analysis.services import index_contributors as ic
+        # previous market cap = 1e6*100 + 3e6*200 + 2e6*50 = 800e6; index 2000 -> divisor 400,000
+        prices = {"AAA": (110.0, 100.0), "BBB": (190.0, 200.0), "CCC": (50.0, 50.0), "MFX": (12.0, 10.0)}
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(date(2026, 12, 15), prices, 2000.0, None)
+        pts = {r["symbol"]: r["points"] for r in out["all"]}
+        self.assertAlmostEqual(pts["AAA"], 25.0)           # 1e6 x 10 / 4e5
+        self.assertAlmostEqual(pts["BBB"], -75.0)          # 3e6 x -10 / 4e5
+        self.assertNotIn("CCC", pts)                       # unchanged price: no points
+        self.assertNotIn("MFX", pts)                       # mutual funds are not in the NEPSE index
+        self.assertEqual(out["index"]["value"], 1950.0)
+        self.assertEqual(out["check"]["computed_change"], -50.0)
+        self.assertEqual(out["sectors"]["negative"], [{"sector": "Hydro", "points": -75.0}])
+        self.assertEqual([r["symbol"] for r in out["positive"]], ["AAA"])
+
+    def test_untraded_stock_keeps_its_last_close_in_the_divisor(self):
+        from core_analysis.models import NepseDailyStockPrice
+        from core_analysis.services import index_contributors as ic
+        NepseDailyStockPrice.objects.create(
+            api_id=1, business_date=date(2026, 12, 14), security_id="1", symbol="CCC", security_name="C",
+            open_price=50, high_price=50, low_price=50, close_price=50, previous_close=50,
+            average_traded_price=50, total_traded_quantity=1, total_traded_value=50, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=50, fifty_two_week_low=50,
+            last_updated_time=datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc))
+        prices = {"AAA": (110.0, 100.0), "BBB": (200.0, 200.0)}       # CCC did not trade
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(date(2026, 12, 15), prices, 2000.0, 2025.0)
+        self.assertAlmostEqual(out["all"][0]["points"], 25.0)
+        self.assertEqual(out["check"]["gap"], 0.0)
+
+    def test_not_ready_without_share_counts(self):
+        from core_analysis.services import index_contributors as ic
+        self.assertIsNone(ic.compute(date(2026, 12, 15), {"AAA": (110.0, 100.0)}, 2000.0, None))
+
+
+class IndexContributorsPromoterTests(TestCase):
+    def test_promoter_share_security_is_not_counted_twice(self):
+        from core_analysis.models import ListedShares
+        from core_analysis.services import index_contributors as ic
+        ListedShares.objects.create(symbol="NIMB", listed_shares=300, instrument="EQ", security_name="Bank Limited")
+        ListedShares.objects.create(symbol="NIMBPO", listed_shares=180, instrument="EQ",
+                                    security_name="Bank Ltd. Promoter Share")
+        self.assertEqual(set(ic._universe()), {"NIMB"})
+
+
+class IndexContributorsLateIndexTests(TestCase):
+    """The official index often lands after the prices: compute from yesterday's close."""
+
+    def test_points_without_todays_index(self):
+        from core_analysis.models import ListedShares, NepseDailyStockPrice, NepseMarketIndex
+        from core_analysis.services import index_contributors as ic
+        ListedShares.objects.create(symbol="AAA", listed_shares=1_000_000, instrument="EQ")
+        common = dict(open_index=0, high_index=0, low_index=0, absolute_change=0, percentage_change=0,
+                      turnover_values=0, turnover_volume=0, total_transaction=0,
+                      number_52_weeks_high=0, number_52_weeks_low=0,
+                      created_at=datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc))
+        NepseMarketIndex.objects.create(api_id=1, business_date=date(2026, 12, 14),
+                                        sector_name="NEPSE INDEX", close_index=1000, **common)
+        NepseDailyStockPrice.objects.create(
+            api_id=1, business_date=date(2026, 12, 15), security_id="1", symbol="AAA", security_name="A",
+            open_price=100, high_price=110, low_price=100, close_price=110, previous_close=100,
+            average_traded_price=105, total_traded_quantity=1, total_traded_value=110, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=110, fifty_two_week_low=90,
+            last_updated_time=datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc))
+        with patch.object(ic, "MIN_STOCKS", 1):
+            out = ic.compute(*ic._eod())
+        self.assertEqual(out["date"], "2026-12-15")
+        self.assertAlmostEqual(out["check"]["computed_change"], 100.0)     # 1e6 x 10 / (1e8 / 1000)
+        self.assertIsNone(out["check"]["official_change"])
+        self.assertEqual(out["index"]["value"], 1100.0)
+
+
+class BulkKittaSessionDayTests(TestCase):
+    """Bulk Kitta shows today's session from the 10:45 pre-open, not yesterday's."""
+
+    def _trade(self, day, cid):
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.create(
+            contract_id=cid, business_date=day, trade_time=datetime(day.year, day.month, day.day, 9, 0, tzinfo=timezone.utc),
+            symbol="AAA", quantity=10, rate=Decimal("100"), amount=Decimal("1000"), raw={})
+
+    def _at(self, day, hh, mm):
+        from core_analysis.services.live_floorsheet import NPT
+        return datetime(day.year, day.month, day.day, hh, mm, tzinfo=NPT)
+
+    def test_switches_to_today_at_pre_open(self):
+        from core_analysis.services import bulk_orders as bo
+        self._trade(date(2026, 12, 15), 1)                       # Tuesday's session
+        wed = date(2026, 12, 16)
+        self.assertEqual(bo.session_day(self._at(wed, 10, 30)), date(2026, 12, 15))   # before the open
+        self.assertEqual(bo.session_day(self._at(wed, 10, 45)), wed)                  # pre-open: new day
+        self._trade(wed, 2)
+        self.assertEqual(bo.session_day(self._at(wed, 14, 0)), wed)
+
+    def test_holiday_falls_back_to_last_session(self):
+        from core_analysis.services import bulk_orders as bo
+        self._trade(date(2026, 12, 15), 1)
+        wed = date(2026, 12, 16)                                 # no trades all morning
+        self.assertEqual(bo.session_day(self._at(wed, 11, 0)), wed)
+        self.assertEqual(bo.session_day(self._at(wed, 12, 0)), date(2026, 12, 15))
+        sat = date(2026, 12, 19)
+        self.assertEqual(bo.session_day(self._at(sat, 12, 0)), date(2026, 12, 15))
+
+    def test_empty_new_day_is_ok(self):
+        from core_analysis.services import bulk_orders as bo
+        out = bo.bulk_kitta(day=date(2026, 12, 16))
+        self.assertTrue(out["ok"])
+        self.assertEqual((out["contracts"], out["companies"], out["recent"]), (0, [], []))
+
+
+class MarketRadarScanTests(TestCase):
+    """Market Radar replays trades against each stock's own baseline (pure function: scan)."""
+
+    def _base(self, **kw):
+        b = {"sessions": 20, "avg_vol": 10_000, "avg_move": 1.0, "hi20": 110.0, "lo20": 95.0,
+             "hi52": 130.0, "lo52": 80.0, "prev": 100.0}
+        b.update(kw)
+        return {"AAA": b}
+
+    def _scan(self, trades, **kw):
+        from core_analysis.services import market_radar as mr
+        curve = [1.0] * (mr.SESSION_END - mr.SESSION_START + 1)      # flat: expected = avg_vol all day
+        return mr.scan(trades, self._base(**kw), curve)
+
+    def test_volume_jump_fires_only_highest_level_once(self):
+        alerts, stocks = self._scan([("AAA", 60_000, 100.0, "11:00:00"), ("AAA", 100, 100.0, "11:01:00")])
+        vol = [a for a in alerts if a["type"] == "volume"]
+        self.assertEqual([a["text"][:3] for a in vol], ["5x "])
+        self.assertEqual(stocks["AAA"]["vol_x"], 6.0)
+
+    def test_illiquid_stock_gets_no_volume_alert(self):
+        alerts, _ = self._scan([("AAA", 15_000, 100.0, "11:00:00")], avg_vol=100)   # Rs 15 lakh < 20 lakh
+        self.assertFalse([a for a in alerts if a["type"] == "volume"])
+
+    def test_20_day_breakout_needs_volume_52_week_does_not(self):
+        alerts, _ = self._scan([("AAA", 10, 111.0, "11:00:00")], prev=106.0)        # tiny trade above hi20
+        self.assertFalse([a for a in alerts if a["type"] == "breakout"])
+        alerts, _ = self._scan([("AAA", 30_000, 111.0, "11:00:00")], prev=106.0)
+        self.assertEqual([a["text"][:10] for a in alerts if a["type"] == "breakout"], ["Above its "])
+        alerts, _ = self._scan([("AAA", 10, 105.0, "11:00:00")], hi52=104.0, hi20=104.0, prev=100.0)
+        self.assertEqual([a["text"][:13] for a in alerts if a["type"] == "level52"], ["New 52-week h"])
+        alerts, _ = self._scan([("AAA", 10, 104.2, "11:00:00")], hi52=104.0, hi20=104.0, prev=100.0)
+        self.assertFalse([a for a in alerts if a["type"] == "level52"])             # only 0.2% past: noise
+
+    def test_move_and_circuit(self):
+        alerts, _ = self._scan([("AAA", 30_000, 104.0, "11:00:00"), ("AAA", 30_000, 109.9, "12:00:00")])
+        kinds = [a["type"] for a in alerts]
+        self.assertEqual(kinds.count("move"), 1)                                     # once per direction
+        self.assertIn("circuit", kinds)
+
+    def test_unadjusted_previous_close_is_skipped(self):
+        # Bonus book-close: trades at 70 against a stale previous close of 100 (beyond the 10% circuit).
+        alerts, stocks = self._scan([("AAA", 30_000, 70.0, "11:00:00")], lo52=75.0, lo20=90.0)
+        self.assertFalse([a for a in alerts if a["type"] in ("move", "circuit", "breakout", "level52")])
+        self.assertIsNone(stocks["AAA"]["change"])
+        self.assertTrue(stocks["AAA"]["adjusted"])
+
+    def test_five_minute_burst(self):
+        trades = [("AAA", 15_000, 100.0, "11:00:00"), ("AAA", 4_000, 100.0, "12:00:00"),
+                  ("AAA", 4_000, 101.0, "12:02:00"), ("AAA", 4_000, 102.5, "12:04:00")]
+        from core_analysis.services import market_radar as mr
+        n = mr.SESSION_END - mr.SESSION_START + 1
+        curve = [min(1.0, (m + 1) / n) for m in range(n)]
+        alerts, _ = mr.scan(trades, self._base(), curve)
+        burst = [a for a in alerts if a["type"] == "burst"]
+        self.assertEqual(len(burst), 1)
+        self.assertEqual(burst[0]["time"], "12:04:00")
+
+    def test_api_empty_day(self):
+        resp = self.client.get("/floorsheet/api/radar/?date=2026-12-16")
+        d = resp.json()
+        self.assertTrue(d["ok"])
+        self.assertEqual((d["contracts"], d["alerts"], d["hot"]), (0, [], []))
+        self.assertEqual(self.client.get("/floorsheet/api/radar/?date=bad").status_code, 400)
+
+
+class MarketRadarAdjustedPrevTests(TestCase):
+    def test_official_previous_close_fixes_change_and_blocks_levels(self):
+        from core_analysis.services import market_radar as mr
+        base = {"AAA": {"sessions": 20, "avg_vol": 10_000, "avg_move": 1.0, "hi20": 560.0, "lo20": 540.0,
+                        "hi52": 600.0, "lo52": 530.0, "prev": 566.0}}
+        curve = [1.0] * (mr.SESSION_END - mr.SESSION_START + 1)
+        # Book close: NEPSE adjusted 566 -> 515.45; trading at 515.5 is flat, not -8.9%.
+        alerts, stocks = mr.scan([("AAA", 30_000, 515.5, "11:00:00")], base, curve, prev_override={"AAA": 515.45})
+        self.assertAlmostEqual(stocks["AAA"]["change"], 0.01, places=2)
+        self.assertTrue(stocks["AAA"]["adjusted"])
+        self.assertFalse([a for a in alerts if a["type"] in ("move", "breakout", "level52")])
+
+
+class LiveBrokerDayTests(TestCase):
+    """Today's broker numbers (filled in after the close) feed the broker tabs before the official sync."""
+
+    def _trades(self, day, n, brokers=True):
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.bulk_create([LiveFloorsheetTrade(
+            contract_id=f"{day:%Y%m%d}{i:08d}", business_date=day,
+            trade_time=datetime(day.year, day.month, day.day, 8, 0, tzinfo=timezone.utc),
+            symbol="AAA" if i % 2 else "BBB", quantity=10, rate=Decimal("100"), amount=Decimal("1000"),
+            buyer=(41 if i % 3 else 58) if brokers else None, seller=(58 if brokers else None), raw={})
+            for i in range(n)])
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_day_counts_only_once_brokers_are_in(self):
+        from core_analysis.services import broker_analytics as ba
+        d = date(2026, 12, 16)
+        self._trades(d, 1200, brokers=False)
+        self.assertIsNone(ba.live_broker_day())
+        from core_analysis.models import LiveFloorsheetTrade
+        LiveFloorsheetTrade.objects.filter(business_date=d).update(buyer=41, seller=58)
+        from django.core.cache import cache
+        cache.clear()
+        self.assertEqual(ba.live_broker_day(), "2026-12-16")
+        self.assertEqual(ba.get_latest_trading_date(), "2026-12-16")
+
+    def test_live_day_aggregate(self):
+        from core_analysis.services import broker_analytics as ba
+        self._trades(date(2026, 12, 16), 1200)
+        buy, sell, _sector = ba._aggregate_day("2026-12-16")
+        self.assertEqual(sum(q for b in buy.values() for q, _a in b.values()), 12_000)
+        self.assertEqual(sell["AAA"][58][0], 6_000)
+
+    def test_fill_brokers_from_collector_rows(self):
+        from core_analysis.models import LiveFloorsheetTrade
+        from core_analysis.services import live_floorsheet as lf
+        self._trades(date(2026, 12, 16), 3, brokers=False)
+        missing = dict(LiveFloorsheetTrade.objects.values_list("contract_id", "pk"))
+        rows = [{"contract_id": int(c), "business_date": "2026-12-16", "symbol": "AAA", "quantity": 10,
+                 "rate": 100, "amount": 1000, "buyer": 44, "seller": 33} for c in list(missing)[:2]]
+        self.assertEqual(lf._fill_brokers(rows, missing), 2)
+        self.assertEqual(LiveFloorsheetTrade.objects.filter(buyer=44, seller=33).count(), 2)
+        self.assertEqual(len(missing), 1)
+
+    def test_poll_window_runs_past_the_close(self):
+        from core_analysis.services import live_floorsheet as lf
+        wed = datetime(2026, 12, 16, 15, 20, tzinfo=lf.NPT)
+        self.assertTrue(lf.poll_window(wed))
+        self.assertFalse(lf.market_open(wed))
+        self.assertFalse(lf.poll_window(datetime(2026, 12, 16, 15, 45, tzinfo=lf.NPT)))
+
+
+class MutualFundPublicStatementTests(TestCase):
+    """The public feed's statementnav lands in MutualFundStatementItem."""
+
+    def test_statements_stored_by_month_end(self):
+        from core_analysis.models import MutualFundStatementItem as S
+        from core_analysis.services import mutual_fund_public_api as api
+        fmt = [{"MySqlColumnName": c, "WorkSheetColumnName": n} for c, n in [
+            ("Investments", "INVESTMENTS"), ("FundSupervisorFee1", "Fund Supervisor Fee"),
+            ("NavPerUnit", "NAV per Unit"), ("IncomeStatement", "INCOME STATEMENT"),
+            ("FundSupervisorFee2", "Fund Supervisor Fee"), ("NetIncome", "Net Income")]]
+        detail = {
+            "holdings_monthly": {"months": [
+                {"month_label": "Kartik 2083", "period_ad": "2026-11-16"}]},
+            "statementnav": {"data": {"format": fmt, "statementnav": [
+                {"Date": "2026-11-16", "Investments": 100.5, "FundSupervisorFee1": 1,
+                 "NavPerUnit": 10.03, "FundSupervisorFee2": 2, "NetIncome": -5},
+                {"Date": "2026-11-20", "Investments": 999}]}},   # no month end: skipped
+        }
+        self.assertEqual(api._store_statements("XMF", detail), ["Kartik 2083"])
+        got = {(r.fs_type, r.item_name): float(r.amount)
+               for r in S.objects.filter(symbol="XMF", period="Kartik 2083")}
+        self.assertEqual(got, {
+            ("BS", "INVESTMENTS"): 100.5, ("BS", "Fund Supervisor Fee"): 1.0,
+            ("BS", "NAV per Unit"): 10.03, ("IS", "Fund Supervisor Fee"): 2.0,
+            ("IS", "Net Income"): -5.0})
+
+
+class NrbMonthlyParserTests(TestCase):
+    """NRB bank-wise sheets: nesting, label cleanup, month-on-month P&L."""
+
+    def test_clean_keeps_numbers_that_are_not_numbering(self):
+        from core_analysis.services.nrb_monthly import _clean
+        self.assertEqual(_clean("                    1.1.2.2  3 to 6 months Fixed Account"),
+                         "3 to 6 months Fixed Account")
+        self.assertEqual(_clean(_clean("1.1.2.2  3 to 6 months")), "3 to 6 months")
+        self.assertEqual(_clean("a. Paid-up Capital"), "Paid-up Capital")
+        self.assertEqual(_clean("e  Non Residents"), "Non Residents")
+
+    def test_balance_sheet_paths(self):
+        from core_analysis.services.nrb_monthly import parse_bankwise
+        rows = [
+            (None, None, "Amt in Mn of Rs"),
+            (None, "S.N.", "BFI Name", "AAA", "BBB"),
+            (None, None, "Liabilities"),
+            (None, 5, "Other Liabilities", 40, 4),
+            (None, None, "      1. Sundry Creditors", 1, 0),
+            (None, None, "      2. Loan Loss Provision", 12, 2),
+            (None, None, "Assets"),
+            (None, 1, "LIQUID FUNDS", 100, 9),
+            (None, None, "b. Bank Balance", 90, 8),
+            (None, None, "    1. In Nepal Rastra Bank", 80, 7),
+            (None, None, "        Domestic Currency", 80, 7),
+            (None, None, "c. Money at Call", 10, 1),
+            (None, 4, "LOANS & ADVANCES", 500, 50),
+            (None, None, "4.1 LOANS & ADVANCES", 500, 50),
+            (None, None, "     a. Private  Sector", 450, 45),
+            (None, "TOTAL ASSETS", None, 640, 64),
+        ]
+        got = {p: v for _, p, v in parse_bankwise(rows, "BS")["AAA"]}
+        self.assertEqual(got["Liabilities / Other Liabilities / Loan Loss Provision"], 12)
+        self.assertEqual(got["Assets / LIQUID FUNDS / Bank Balance / In Nepal Rastra Bank / Domestic Currency"], 80)
+        self.assertEqual(got["Assets / LIQUID FUNDS / Money at Call"], 10)
+        self.assertEqual(got["Assets / LOANS & ADVANCES / LOANS & ADVANCES / Private Sector"], 450)
+        self.assertEqual(got["Assets / TOTAL ASSETS"], 640)
+
+    def test_pl_dotted_numbering_nests(self):
+        from core_analysis.services.nrb_monthly import parse_bankwise
+        rows = [
+            (None, "BFI Name", "AAA"),
+            (None, "Expenses"),
+            (None, "7.   Provision for Risk ", 30),
+            (None, "     7.1  Loan loss Provision", 30),
+            (None, "     7.1.1  General Loan loss Provision", 20),
+            (None, "            7.1.1.1 Pass Loan Loss Provision", 5),
+            (None, "     7.1.2  Special Loan Loss Provision", 10),
+            (None, "12.  Net Profit", 99),
+        ]
+        got = {p: v for _, p, v in parse_bankwise(rows, "PL")["AAA"]}
+        self.assertIn("Expenses / Provision for Risk / Loan loss Provision / "
+                      "General Loan loss Provision / Pass Loan Loss Provision", got)
+        self.assertEqual(got["Expenses / Provision for Risk / Loan loss Provision / "
+                             "Special Loan Loss Provision"], 10)
+        self.assertEqual(got["Expenses / Net Profit"], 99)
+
+    def test_monthly_flows_from_ytd(self):
+        from core_analysis.services.nrb_monthly import monthly_flows
+        s = monthly_flows({"2083-04": {"net_profit_ytd": 70.0},
+                           "2083-05": {"net_profit_ytd": 120.0},
+                           "2083-03": {"net_profit_ytd": 900.0}})
+        self.assertEqual(s["2083-04"]["net_profit_month"], 70.0)   # Shrawan = first month of FY
+        self.assertEqual(s["2083-05"]["net_profit_month"], 50.0)
+
+    def test_listing_regex(self):
+        from core_analysis.services.nrb_monthly import _ENTRY
+        html = ('<a href="https://www.nrb.org.np/bfr/2083-07mid-nov-2026/" target="_blank">'
+                '2083-07(Mid Nov, 2026)</a> <a href="https://www.nrb.org.np/contents/uploads/'
+                '2026/12/Kartik_2083_Publish.xlsx" class="font-weight-bold">xlsx</a>')
+        self.assertEqual(_ENTRY.findall(html), [(
+            "2083-07", "Mid Nov, 2026",
+            "https://www.nrb.org.np/contents/uploads/2026/12/Kartik_2083_Publish.xlsx")])
+
+
+class NrbKfiParserTests(TestCase):
+    """NRB quarterly Key Financial Indicators PDF table parsing."""
+
+    def test_period_of_quarter_labels(self):
+        from core_analysis.services.nrb_kfi import period_of
+        self.assertEqual(period_of("2083-84 (Mid October 2026)"), "2083-06")
+        self.assertEqual(period_of("2082-83 (Mid-January 2026)"), "2082-09")
+        self.assertEqual(period_of("2082-83 (Mid April 2026)"), "2082-12")
+        self.assertEqual(period_of("2082-83 (Mid July 2026)"), "2083-03")
+        self.assertEqual(period_of("2072-73 (Mid August 2015- Mid July 2016)"), "2073-03")
+
+    def test_numbers_with_layout_spaces(self):
+        from core_analysis.services.nrb_kfi import _num
+        self.assertEqual(float(_num("3 .38")), 3.38)
+        self.assertEqual(float(_num("2 8,902")), 28902)
+        self.assertIsNone(_num("-"))
+
+    def test_table_columns_found_by_header_text(self):
+        from core_analysis.services.nrb_kfi import _parse_table
+        table = [
+            ["", "", "Solvency", "", "Liquidity", "Spread * (In %)", "NPL (In %)", "Net NPL (In %)"],
+            ["No.", "Code of Bank", "Core Capital", "CAR (In %)", "CD Ratio* (In %)", "", "", ""],
+            ["1", "Nepal Bank Limited", "2 8,902", "13.64", "62.14", "3 .38", "4.61", "1.20"],
+            ["", "Sub Total", "93,919", "12.45", "57.29", "3.37", "4.37", "1.08"],
+            ["Grand Total", "", "628,615", "12.17", "69.89", "3.24", "5.71", "1.25"],
+        ]
+        rows = _parse_table(table)
+        self.assertEqual(len(rows), 1)                     # subtotals dropped
+        name, v = rows[0]
+        self.assertEqual(name, "Nepal Bank Limited")
+        self.assertEqual({k: float(x) for k, x in v.items()}, {
+            "core_capital": 28902, "car": 13.64, "cd_ratio": 62.14,
+            "spread": 3.38, "npl": 4.61, "net_npl": 1.20})
+
+
+class DerivedPriceAdjustmentTests(unittest.TestCase):
+    """services/price_adjust: bonus/rights factor from NEPSE's previous_close."""
+
+    def test_bonus_ex_date_rescales_earlier_bars(self):
+        from core_analysis.services.price_adjust import adjust
+
+        raw = pd.DataFrame({
+            "business_date": pd.date_range("2026-08-01", periods=4, freq="D"),
+            "open_price": [110.0, 112.0, 100.0, 101.0],
+            "high_price": [111.0, 113.0, 102.0, 103.0],
+            "low_price": [109.0, 111.0, 99.0, 100.0],
+            "close_price": [110.0, 110.0, 101.0, 102.0],
+            # ex-date on day 3: NEPSE's previous_close is 110 / 1.10 = 100
+            "previous_close": [109.0, 110.0, 100.0, 101.0],
+            "total_traded_quantity": [10, 10, 10, 10],
+        })
+        out = adjust(raw)
+        self.assertAlmostEqual(out["close_price_adj"].iloc[1], 100.0)   # 110 * 1/1.1
+        self.assertAlmostEqual(out["close_price_adj"].iloc[0], 100.0)
+        self.assertAlmostEqual(out["close_price_adj"].iloc[2], 101.0)   # after the event: traded price
+        self.assertEqual(out["price_source"].iloc[3], "Traded price")
+
+    def test_small_mismatch_is_a_revision_not_an_event(self):
+        from core_analysis.services.price_adjust import adjustment_factors
+
+        raw = pd.DataFrame({
+            "close_price": [100.0, 101.0, 102.0],
+            "previous_close": [99.0, 99.5, 101.0],   # -1.5%: a close revision
+        })
+        self.assertTrue((adjustment_factors(raw) == 1.0).all())
+
+
+class AdjustedPriceTableTests(TestCase):
+    """build_adjusted_prices: stored table, events, labels and incremental refresh."""
+
+    def _row(self, i, day, close, prev):
+        from datetime import datetime, timezone as tz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=9000 + i, business_date=day, security_id="1", symbol="TSTB", security_name="Test Bank",
+            open_price=close, high_price=close, low_price=close, close_price=close,
+            previous_close=prev, average_traded_price=close, total_traded_quantity=100,
+            total_traded_value=close * 100, total_trades=5, market_capitalization=0,
+            fifty_two_week_high=close, fifty_two_week_low=close,
+            last_updated_time=datetime(2026, 8, 1, tzinfo=tz.utc))
+
+    def test_build_stores_adjusted_rows_and_labels_bonus(self):
+        from datetime import date
+        from core_analysis.models import AdjustedPrice, PriceAdjustmentEvent, ProposedDividend
+        from core_analysis.services import price_adjust
+
+        self._row(1, date(2026, 8, 3), 110, 108)
+        self._row(2, date(2026, 8, 4), 110, 110)
+        self._row(3, date(2026, 8, 5), 101, 100)      # 10% bonus ex-date: 110 / 1.1
+        ProposedDividend.objects.create(source_id=1, symbol="TSTB", fiscal_year="2082/2083",
+                                        bonus_percent=10, cash_percent=5, bookclose_date=date(2026, 8, 4))
+
+        stats = price_adjust.build()
+        self.assertEqual(stats["rows_written"], 3)
+        rows = {r.business_date: float(r.close_price_adj) for r in AdjustedPrice.objects.all()}
+        self.assertAlmostEqual(rows[date(2026, 8, 4)], 100.0)
+        self.assertAlmostEqual(rows[date(2026, 8, 5)], 101.0)
+        ev = PriceAdjustmentEvent.objects.get()
+        self.assertEqual(ev.reason, "Bonus 10%")          # cash is NOT adjusted by NEPSE
+        self.assertFalse(ev.flagged)
+
+        # Incremental: a new session with no event only appends; nothing is rebuilt.
+        self._row(4, date(2026, 8, 6), 103, 101)
+        stats = price_adjust.build()
+        self.assertEqual(stats["rewritten"], 0)
+        self.assertEqual(AdjustedPrice.objects.count(), 4)
+        self.assertAlmostEqual(float(AdjustedPrice.objects.get(business_date=date(2026, 8, 4)).close_price_adj), 100.0)
+
+
+class QuantStatsTests(unittest.TestCase):
+    """Statistics desk maths on made-up prices with known answers."""
+
+    def _prices(self, returns, start="2024-01-01"):
+        import numpy as np
+        import pandas as pd
+        ix = pd.bdate_range(start, periods=len(returns) + 1)
+        return pd.Series(100 * np.cumprod(np.r_[1.0, 1.0 + np.asarray(returns)]), index=ix)
+
+    def test_double_index_has_beta_two_and_benchmark_has_none(self):
+        import numpy as np
+        from core_analysis.services import quant_stats as q
+        daily = np.zeros(550)
+        daily[4::5] = np.random.default_rng(1).normal(0, 0.01, 110)      # one move a week
+        bench, stock = self._prices(daily), self._prices(2 * daily)
+        out = q.risk_stats(stock, bench, None, 230)
+        self.assertAlmostEqual(out["beta"], 2.0, places=2)
+        self.assertAlmostEqual(out["corr"], 1.0, places=2)
+        self.assertEqual((out["up_cap"], out["down_cap"]), (200, 200))
+        own = q.risk_stats(bench, bench, None, 230)
+        self.assertNotIn("beta", own)
+        self.assertIn("sharpe", own)
+
+    def test_drawdown_return_and_short_history(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        s = pd.Series([100.0, 120, 90, 108],
+                      index=pd.to_datetime(["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06"]))
+        out = q.risk_stats(s, None, 12, 230)
+        self.assertEqual((out["ret"], out["mdd"], out["mdd_date"], out["dd_now"]), (8.0, -25.0, "2026-01-05", -10.0))
+        self.assertTrue(out["short"])
+        self.assertIsNone(out["cagr"])          # four days must not be annualised
+        self.assertNotIn("vol", out)
+        self.assertIsNone(q.trailing_returns(s)["1M"])
+        self.assertEqual(q.trailing_returns(s)["1D"], 20.0)
+        self.assertIsNone(q.trailing_returns(s, pd.Timestamp("2026-01-07"))["1D"])   # no trade in the newest session
+
+    def test_listing_day_placeholder_price_is_dropped(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        s = pd.Series([30.0, 330, 340], index=pd.bdate_range("2026-03-26", periods=3))
+        self.assertEqual(list(q.clean(s)), [330, 340])
+
+    def test_weekly_pair_spans_the_same_gap_on_both_sides(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        ix = pd.to_datetime(["2026-01-02", "2026-01-09", "2026-01-16", "2026-01-23"])
+        bench = pd.Series([100.0, 110, 121, 121], index=ix)
+        stock = pd.Series([50.0, 60, 60], index=ix[[0, 2, 3]])      # no trade in week 2
+        p = q.weekly_pair(stock, bench)
+        self.assertAlmostEqual(p["s"].iloc[0], 0.20)
+        self.assertAlmostEqual(p["b"].iloc[0], 0.21)
+
+    def test_beta_matches_the_worked_example_in_the_sop(self):
+        from unittest.mock import patch
+        from core_analysis.services import quant_stats as q
+        bench, stock = (self._prices(x) for x in ([.02, -.01, .03, -.02, .01], [.03, -.01, .04, -.03, .02]))
+        with patch.dict(q.INTERVALS, {"D": 5}):
+            out = q.interval_stats(stock, bench, "D")
+        self.assertEqual((out["beta"], out["cov"], out["var_b"], out["pairs"]), (1.4, 0.0006, 0.00043, 5))
+        self.assertEqual(out["mean"], 1.0)
+
+    def test_double_index_has_beta_two_at_every_interval(self):
+        import numpy as np
+        from core_analysis.services import quant_stats as q
+        daily = np.zeros(900)
+        daily[10::21] = np.random.default_rng(2).normal(0, 0.01, len(daily[10::21]))
+        for freq in "DWMB":
+            out = q.interval_stats(self._prices(2 * daily), self._prices(daily), freq)
+            self.assertAlmostEqual(out["beta"], 2.0, delta=0.03, msg=freq)
+            self.assertNotIn("beta", q.interval_stats(self._prices(daily), self._prices(daily), freq))
+
+    def test_months_follow_both_calendars_and_skip_the_one_in_progress(self):
+        import pandas as pd
+        from core_analysis.services import quant_stats as q
+        from core_analysis.services.bs_calendar import to_bs
+        self.assertEqual(to_bs("2026-04-14"), (2083, 1, 1))
+        self.assertEqual(to_bs("2026-10-18"), (2083, 7, 1))      # Hamro Patro: 1 Kartik 2083
+        self.assertIsNone(to_bs("2009-01-01"))
+        days = pd.to_datetime(["2026-09-30", "2026-10-16", "2026-10-19", "2026-10-30", "2026-11-13", "2026-11-18"])
+        s = pd.Series([1.0, 2, 3, 4, 5, 6], index=days)
+        self.assertEqual(list(q.interval_closes(s, "M", days[-1])[1]), [1, 4])      # November not finished
+        self.assertEqual(list(q.interval_closes(s, "B", days[-1])[1]), [2, 5])      # Ashwin, Kartik
+        # Friday 30 October is the last session of October, so that month counts as finished.
+        self.assertEqual(list(q.interval_closes(s[:4], "M", days[3])[1]), [1, 4])
+
+
+class PriceForecastTests(unittest.TestCase):
+    """Forecast tab engine on simulated prices whose true behaviour is known."""
+
+    def _path(self, model, params, days=4000, seed=3):
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        r = pf.simulate(model, params, days, 1, np.random.default_rng(seed), 0.0, 6.0)[0]
+        return r - r.mean(), np.r_[6.0, 6.0 + np.cumsum(r)]
+
+    def test_fits_recover_known_parameters(self):
+        from core_analysis.services import price_forecast as pf
+        g = pf.fit_garch(*self._path("garch", {"w": 8e-6, "a": 0.1, "b": 0.85, "nu": 7, "v0": 1.6e-4, "long_run": 1.6e-4}))
+        self.assertAlmostEqual(g["a"] + g["b"], 0.95, delta=0.04)
+        m = pf.fit_merton(*self._path("merton", {"s": 0.012, "lam": 0.08, "mj": 0.01, "sj": 0.04}))
+        self.assertAlmostEqual(m["s"], 0.012, delta=0.001)
+        self.assertAlmostEqual(m["lam"], 0.08, delta=0.03)
+        o = pf.fit_ou(*self._path("ou", {"a": 0.12, "b": 0.98, "s": 0.02}))
+        self.assertAlmostEqual(o["b"], 0.98, delta=0.01)
+
+    def test_gbm_matches_the_textbook_answer_and_repeats(self):
+        import math
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        px = 100 * np.exp(np.r_[0, np.cumsum(np.random.default_rng(1).normal(0, 0.02, 600))])
+        run = lambda: pf.run_models(px, start=100, days=(63,), n=20000, models=("gbm",), target=110, floor=90)[0]["gbm"]
+        a, b = run(), run()
+        row, s = a["horizons"][63], a["params"]["s"] * math.sqrt(63)
+        self.assertEqual(row, b["horizons"][63])
+        self.assertAlmostEqual(row["pct"][0], 100 * math.exp(-1.6449 * s), delta=0.8)
+        self.assertAlmostEqual(row["pct"][6], 100 * math.exp(1.6449 * s), delta=1.2)
+        self.assertAlmostEqual(row["mean"], 100 * math.exp(s * s / 2), delta=0.5)
+        self.assertAlmostEqual(row["up"], 0.5, delta=0.015)
+        self.assertGreater(row["target"]["touch"], row["target"]["end"])
+        self.assertGreaterEqual(row["floor"]["touch"], row["floor"]["end"])
+
+    def test_daily_limit_and_days_without_trades(self):
+        import numpy as np
+        import pandas as pd
+        from core_analysis.services import price_forecast as pf
+        r, hit = pf.apply_limit(np.array([[0.5, -0.5, 0.01, 0.0]]), 0.15)
+        self.assertEqual(hit, 0.5)
+        self.assertAlmostEqual(float(np.expm1(r).max()), 0.15)
+        self.assertAlmostEqual(float(np.expm1(r).min()), -0.15)
+        days = pd.bdate_range("2026-01-01", periods=5)
+        s = pf.align(pd.Series([100.0, 110.0], index=days[[0, 3]]), days)
+        self.assertEqual(list(s), [100, 100, 100, 110])                 # carried forward, not past the last trade
+        self.assertEqual(pf.log_returns([100, 200, 202])[0], 0.0)        # a break beyond the limit is not a return
+
+    def test_backtest_never_sees_the_future(self):
+        import numpy as np
+        from core_analysis.services import price_forecast as pf
+        px = 100 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, 0.02, 470)))
+        days = list(range(470))
+        first = min(r[0] for r in pf.backtest(px, days, n=200, horizons=(21,)))
+        changed = px.copy()
+        changed[first + 1:] *= 1.1                                      # rewrite everything after the first test date
+        a, b = ([r[4].tolist() for r in pf.backtest(p, days, n=200, horizons=(21,)) if r[0] == first] for p in (px, changed))
+        self.assertEqual(len(a), 7)
+        self.assertEqual(a, b)
+
+
+class QuantDeskPageTests(TestCase):
+    def setUp(self):
+        from datetime import date, datetime, timedelta, timezone as tz
+        from django.core.cache import cache
+        from core_analysis.models import AdjustedPrice, CompanyProfile, NepseMarketIndex
+        cache.clear()
+        CompanyProfile.objects.create(symbol="QTST", security_name="Quant Test Bank", sector_name="Commercial Banks")
+        CompanyProfile.objects.create(symbol="QTSTP", security_name="Quant Test Bank Promoter Share",
+                                      sector_name="Commercial Banks")
+        index_rows, price_rows = [], []
+        for i in range(450):
+            day = date(2025, 1, 1) + timedelta(days=i)
+            if day.weekday() > 4:
+                continue
+            px = 100 + (i % 11) + i * 0.05
+            index_rows.append(NepseMarketIndex(
+                api_id=i + 1, business_date=day, sector_name="NEPSE INDEX", open_index=px, high_index=px,
+                low_index=px, close_index=px, absolute_change=0, percentage_change=0, turnover_values=0,
+                turnover_volume=0, total_transaction=0, number_52_weeks_high=px, number_52_weeks_low=px,
+                created_at=datetime(2025, 1, 1, tzinfo=tz.utc)))
+            for sym in ("QTST", "QTSTP"):
+                price_rows.append(AdjustedPrice(
+                    symbol=sym, business_date=day, open_price=px, high_price=px, low_price=px, close_price=px,
+                    open_price_adj=px, high_price_adj=px, low_price_adj=px, close_price_adj=px, factor=1, volume=10))
+        NepseMarketIndex.objects.bulk_create(index_rows)
+        AdjustedPrice.objects.bulk_create(price_rows)
+
+    def test_page_and_apis_are_public(self):
+        html = self.client.get("/statistics/").content.decode()
+        self.assertIn('id="quantDesk"', html)
+        active = html.split('class="mi-nav-link active"', 1)[1].split("</a>", 1)[0]
+        self.assertIn("Statistics", active)
+        self.assertIn('id="sop-3"', html)
+
+        d = self.client.get("/statistics/api/screen/", {"period": "nonsense"}).json()
+        self.assertEqual(d["period"], "1Y")
+        self.assertEqual({r["symbol"] for r in d["rows"]}, {"NEPSE INDEX", "QTST"})     # promoter share left out
+
+        p = self.client.get("/statistics/api/profile/", {"symbol": "qtst"}).json()
+        self.assertTrue(p["ok"])
+        self.assertEqual(len(p["series"]["dates"]), len(p["series"]["bench"]))
+        self.assertEqual(sum(b["n"] for b in p["hist"]), p["n"])
+        self.assertEqual(self.client.get("/statistics/api/profile/", {"symbol": "NOPE"}).status_code, 404)
+
+        f = self.client.get("/statistics/api/forecast/", {"symbol": "qtst", "target": "130", "floor": "nan", "days": "40", "paths": "9"}).json()
+        self.assertEqual((f["n"], f["floor"], f["horizons"]), (10000, None, [21, 40, 63, 126, 252]))
+        self.assertEqual(len(f["models"]), 7)
+        pct = f["models"]["heston"]["h"]["63"]["pct"]
+        self.assertEqual(pct, sorted(pct))
+        x = self.client.get("/statistics/api/forecast.xlsx", {"symbol": "QTST"})
+        self.assertEqual((x.status_code, x.content[:2]), (200, b"PK"))
+        self.assertEqual(self.client.get("/statistics/api/forecast.xlsx", {"symbol": "NOPE"}).status_code, 404)
+
+        c = self.client.get("/statistics/api/correlation/", {"symbols": "QTST,NEPSE INDEX,NOPE"}).json()
+        self.assertEqual(c["missing"], ["NOPE"])
+        self.assertAlmostEqual(c["matrix"][0][1], 1.0, places=2)
+
+    def test_results_are_read_from_sql_until_the_prices_change(self):
+        from unittest.mock import patch
+        from django.core.cache import cache
+        from core_analysis.models import AdjustedPrice, ComputedResult
+        from core_analysis.services import forecast_desk, quant_stats
+        screen, forecast = quant_stats.screen("1Y"), forecast_desk.for_symbol("qtst")
+        forecast_desk.for_symbol("QTST", target=130.0)                     # a chosen option is not saved
+        self.assertEqual(set(ComputedResult.objects.values_list("key", flat=True)), {"screen|1Y", "forecast|QTST"})
+
+        cache.clear()                                                      # as after a server restart
+        with patch.object(quant_stats, "load_stocks", side_effect=AssertionError("calculated again")), \
+                patch.object(forecast_desk, "build", side_effect=AssertionError("calculated again")):
+            self.assertEqual(quant_stats.screen("1Y"), screen)
+            self.assertEqual(forecast_desk.for_symbol("QTST"), forecast)
+
+        row = AdjustedPrice.objects.filter(symbol="QTST").latest("business_date")      # a corrected close, same date
+        row.delete()
+        row.pk, row.close_price_adj = None, row.close_price_adj + 5
+        row.save(force_insert=True)
+        fresh = next(r for r in quant_stats.screen("1Y")["rows"] if r["symbol"] == "QTST")
+        self.assertEqual(fresh["close"], float(row.close_price_adj))
+        self.assertEqual(ComputedResult.objects.filter(key="screen|1Y").count(), 1)
+
+    def test_build_command_fills_the_screener_and_drops_old_forecasts(self):
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from core_analysis.models import ComputedResult
+        from core_analysis.services import accumulation
+        ComputedResult.objects.create(key="forecast|OLD", stamp="x", payload="{}")
+        out = StringIO()
+        with patch.object(accumulation, "SAVED_RANGES", ()):            # the raw floor sheet table is not in the test database
+            call_command("build_saved_results", stdout=out)
+        self.assertEqual(set(ComputedResult.objects.values_list("key", flat=True)),
+                         {"screen|1Y", "screen|2Y", "screen|3Y", "screen|ALL"})
+        self.assertIn("1 old forecast(s) removed", out.getvalue())
+
+
+class NrbRatesTests(TestCase):
+    """NRB Data (NEPSE Data): parsing, storing and the report."""
+
+    def test_parsing_and_classifying(self):
+        from core_analysis.services import nrb_rates as n
+        page = ('<input type="hidden" name="rate_type" value="SHORT_TERM_RATE"/><select name="rate_id">'
+                '<option value="59">91 Days</option><option value="160">40 days</option></select>')
+        self.assertEqual(n.parse_options(page), ("SHORT_TERM_RATE", [(59, "91 Days"), (160, "40 days")]))
+        self.assertEqual(n.classify(59, "91 Days")[:2], ("tbill", "91 Days"))
+        self.assertEqual(n.classify(160, "40 days")[:2], ("auction", "40 Days"))       # a tenor we have not seen
+        self.assertEqual(n.classify(999, "New kind of rate")[:2], ("other", "New kind of rate"))
+        got = n.parse_values({"label": ["April 13, 2023"] * 3 + ["January 1, 1970"], "values": [6.4953, 6.0988, 6.4953, 0]})
+        self.assertEqual(got, {date(2023, 4, 13): [6.0988, 6.4953]})                   # repeats once, current one last
+
+    def test_store_and_report(self):
+        from django.core.cache import cache
+        from core_analysis.models import NrbRate, NrbRateValue
+        from core_analysis.services import nrb_rates as n
+        cache.clear()
+        bill = NrbRate.objects.create(rate_id=59, rate_type="SHORT_TERM_RATE", section="tbill", name="91 Days")
+        d = [date(2026, 9, i) for i in (1, 8, 15, 22)]
+        self.assertEqual(n.store(bill, {d[0]: [2.0], d[1]: [0.0], d[2]: [1.4, 1.3461], d[3]: [1.0093]}), 4)
+        self.assertEqual(n.store(bill, {d[2]: [1.4, 1.3461], d[3]: [1.0093]}), 0)      # nothing new
+        self.assertEqual(n.store(bill, {d[3]: [1.01]}), 1)                             # corrected by NRB
+        self.assertEqual(NrbRateValue.objects.count(), 5)                              # older dates are kept
+
+        api = reverse("nepse_data_api", args=["nrb-rates"])
+        newest = self.client.get(api).json()
+        self.assertEqual([(r["date"], r["value"], r["prev"], r["change"]) for r in newest["rows"]],
+                         [("2026-09-22", 1.01, 1.3461, -0.3361)])
+        history = self.client.get(api, {"rate": "r-59"}).json()
+        self.assertEqual([r["value"] for r in history["rows"]], [1.01, 1.3461, 1.4, 2.0])     # 0 left out
+        self.assertEqual(history["meta"]["chart"]["lines"][0]["data"],
+                         [["2026-09-01", 2.0], ["2026-09-15", 1.3461], ["2026-09-22", 1.01]])
+        self.assertEqual(len(self.client.get(api, {"rate": "s-tbill", "start": "2026-09-16"}).json()["rows"]), 1)
+        self.assertEqual(self.client.get(api, {"rate": "r-1"}).json()["rows"], [])
+        policy = NrbRate.objects.create(rate_id=99, rate_type="POLICY_RATE", section="corridor", name="Policy rate")
+        n.store(policy, {date(2025, 7, 17): [4.5], date(2025, 12, 2): [4.25]})
+        line = self.client.get(api, {"rate": "r-99", "start": "2025-09-01", "end": "2026-01-01"}).json()["meta"]["chart"]["lines"][0]
+        self.assertEqual(line["data"], [["2025-09-01", 4.5], ["2025-12-02", 4.25], ["2026-01-01", 4.25]])  # stays in force
+        with patch("core_analysis.services.nepse_reports.latest_floorsheet_date", return_value=None):   # table not in the test DB
+            html = self.client.get(reverse("nepse_data_report", args=["nrb-rates"])).content.decode()
+        self.assertIn('<option value="r-59">91 Days</option>', html)
+        csv = self.client.get(reverse("nepse_data_export", args=["nrb-rates"]), {"rate": "r-59"})
+        self.assertEqual(len(b"".join(csv.streaming_content).decode("utf-8-sig").splitlines()), 5)
+
+
+class KalashFundamentalsTests(TestCase):
+    """Kalash Stock statements: stored as published, mapped by value, refused when unsound."""
+
+    @staticmethod
+    def _period(fy, q, **values):
+        return {"fiscalYearAD": fy, "quarterNo": f"Q{q}", "items": [
+            {"itemName": n.replace("_", " "), "itemType": "mapped", "itemLevel": 1, "isBold": False,
+             "itemValue": v} for n, v in values.items()]}
+
+    def test_double_encoded_reply_is_stored_once_per_quarter(self):
+        import json as _json
+        from core_analysis.models import KalashStatement
+        from core_analysis.services import kalash_fundamentals as kf
+
+        reply = _json.dumps({"result": _json.dumps([self._period("2026/2027", 1, Total_Assets=100.0)])})
+        self.assertEqual(kf.store("AAA", "BS", kf.decode(reply)), 1)
+        self.assertEqual(kf.store("AAA", "BS", kf.decode(reply)), 0)      # unchanged: no rewrite
+        row = KalashStatement.objects.get()
+        self.assertEqual((row.fiscal_year_ad, row.quarter), ("2026/27", 1))
+        self.assertEqual(_json.loads(row.items)[0]["name"], "Total Assets")
+
+    def test_lines_are_tied_to_our_codes_by_matching_figures(self):
+        from core_analysis.services import kalash_fundamentals as kf
+
+        stmts, ours = [], {}
+        for n, q in enumerate((1, 2, 3, 4)):
+            items = [{"name": "Cash & Cash Equivalent", "level": 1, "value": 10.0 + n},
+                     {"name": "Odd Line", "level": 1, "value": 99.0 + n}]
+            stmts.append(("AAA", "BS", "2025/26", q, items))
+            ours[("AAA", "2025/26", q, "BS")] = {"x_cash": 10.0 + n, "x_other": 7.0}
+        with patch.object(kf, "_statements", return_value=stmts), \
+                patch.object(kf, "_ours", return_value=ours), \
+                patch.object(kf, "_sectors", return_value={"AAA": "Banks"}):
+            mapping = kf.learn_mapping(save=False)
+        self.assertEqual(mapping, {"Banks": {"BS": {"1|Cash & Cash Equivalent": "x_cash"}}})
+
+    def test_unsound_statements_and_figures_are_refused(self):
+        from core_analysis.services import kalash_fundamentals as kf
+
+        line = lambda name, v: {"name": name, "level": 1, "value": v}
+        q3 = [line("Interest Income", 300.0), line("Fee Income", 60.0), line("Other", 30.0)]
+        # A Q4 that copies Q3, and a Q4 below its year-to-date Q3.
+        self.assertEqual(kf.statement_problem("IS", q3, q3), "same figures as the quarter before")
+        lower = [line("Interest Income", 100.0), line("Fee Income", 20.0), line("Other", 10.0)]
+        self.assertIn("year-to-date", kf.statement_problem("IS", lower, q3))
+        self.assertEqual(kf.statement_problem("IS", lower, q3, same_year=False), "")
+        unbalanced = [line("Total Assets", 100.0), line("Total Liabilities & Equity", 120.0)]
+        self.assertEqual(kf.statement_problem("BS", unbalanced), "balance sheet does not balance")
+        # Single figures: 0 or 10x away from ours keeps ours; a gap in ours is filled.
+        self.assertEqual(kf._figure_problem(0.0, 50.0), "Kalash shows 0")
+        self.assertTrue(kf._figure_problem(5000.0, 50.0))
+        self.assertEqual(kf._figure_problem(55.0, 50.0), "")
+        self.assertEqual(kf._figure_problem(55.0, 0.0), "")
+        # Same net profit on both sides: a differing line is a grouping difference.
+        items = [line("Other Income", 5.0), line("Net Profit", 40.0)]
+        lines = {"1|Other Income": "x_is_450_other", "1|Net Profit": "x_is_490_net_profit"}
+        self.assertTrue(kf._anchor_agrees("IS", items, lines, {"x_is_490_net_profit": 40.0}))
+        self.assertFalse(kf._anchor_agrees("IS", items, lines, {"x_is_490_net_profit": 31.0}))
+
+    def test_far_figure_wins_when_ours_is_the_odd_one_out(self):
+        from core_analysis.services import kalash_fundamentals as kf
+        # NICA 2025/26 Q4: ours 23.9m between 386bn quarters, Kalash 388bn.
+        self.assertTrue(kf._fits_neighbours(388e6, 23.9e3, [386e6, 389e6]))
+        self.assertFalse(kf._fits_neighbours(23.9e3, 388e6, [386e6, 389e6]))
+        self.assertFalse(kf._fits_neighbours(388e6, 23.9e3, [None, 0]))
+
+
+class OrderFlowTests(SimpleTestCase):
+    """Order Flow board: bars, smart-money structure, trade plan and the API."""
+
+    def test_trades_become_bars_from_eleven_with_pre_open_in_the_first(self):
+        from core_analysis.services import order_flow as of
+        rows = [(10 * 60 + 46, 10, 100.0), (11 * 60 + 5, 5, 102.0), (11 * 60 + 20, 7, 99.0), (11 * 60 + 29, 1, 101.0)]
+        self.assertEqual(of.bars(rows, 15), [[0, 100.0, 102.0, 100.0, 102.0, 15], [1, 99.0, 101.0, 99.0, 101.0, 8]])
+
+    def test_break_above_a_swing_high_is_bos_with_the_last_down_candle_as_order_block(self):
+        from core_analysis.services import order_flow as of
+        # [i, open, high, low, close, vol]: rise to a swing high (12), pull back, break it.
+        closes = [10, 11, 12, 11, 10.5, 10.2, 11, 12.5, 13]
+        bs, prev = [], 10
+        for i, c in enumerate(closes):
+            bs.append([i, prev, max(prev, c) + 0.1, min(prev, c) - 0.1, c, 100])
+            prev = c
+        st = of.structure(bs)
+        kinds = [(e["kind"], e["dir"]) for e in st["events"]]
+        self.assertIn(("BOS", 1), kinds)
+        self.assertEqual(st["ob"]["dir"], 1)
+        self.assertLess(bs[st["ob"]["i"]][4], bs[st["ob"]["i"]][1])      # a down candle
+
+    def test_trade_plan_stops_below_the_zone_and_targets_the_next_pivots(self):
+        from core_analysis.services import order_flow as of
+        piv = of._pivots(110.0, 100.0, 105.0)     # P 105, R1 110, R2 115, R3 120
+        plan = of.trade_plan(1, 106.0, (104.0, 105.0), piv)
+        self.assertAlmostEqual(plan["stop"], 103.79, places=2)
+        self.assertEqual(plan["targets"], [110.0, 115.0])
+        self.assertEqual(plan["rr"], round((115 - 106) / (106 - 103.792), 1))
+        self.assertEqual(of.trade_plan(1, 130.0, (128.0, 129.0), piv)["targets"], [])   # past R3
+
+    def test_api_returns_the_board_and_a_stock(self):
+        from core_analysis.services import order_flow as of
+        with patch.object(of, "board", return_value={"ok": True, "tf": 30}) as b:
+            r = self.client.get(reverse("order_flow_api"), {"tf": "30"})
+        self.assertEqual(r.json(), {"ok": True, "tf": 30})
+        self.assertEqual(b.call_args.kwargs["tf"], 30)
+        with patch.object(of, "detail", return_value=None):
+            r = self.client.get(reverse("order_flow_stock_api"), {"symbol": "NOPE", "date": "2026-12-21"})
+        self.assertEqual(r.status_code, 404)
+
+
+class ProposedDividendPageTests(TestCase):
+    """/dividends/: par per instrument, cash yield at the latest close, book-close status."""
+
+    def _price(self, n, sym, close, day):
+        from django.utils import timezone as djtz
+        from core_analysis.models import NepseDailyStockPrice
+        NepseDailyStockPrice.objects.create(
+            api_id=n, business_date=day, security_id=sym, symbol=sym, security_name=sym,
+            open_price=close, high_price=close, low_price=close, close_price=close, previous_close=close,
+            average_traded_price=close, total_traded_quantity=1, total_traded_value=close, total_trades=1,
+            market_capitalization=0, fifty_two_week_high=close, fifty_two_week_low=close,
+            last_updated_time=djtz.now())
+
+    def _div(self, n, sym, bonus, cash, **kw):
+        from core_analysis.models import ProposedDividend
+        return ProposedDividend.objects.create(
+            source_id=n, symbol=sym, company_name=sym, fiscal_year="2082/2083",
+            bonus_percent=bonus, cash_percent=cash, total_percent=(bonus or 0) + (cash or 0),
+            announcement_date=date(2026, 12, 20), **kw)
+
+    def test_rows_use_par_and_latest_close(self):
+        from core_analysis.dividend_views import dividend_rows
+        from core_analysis.models import CompanyProfile
+        CompanyProfile.objects.create(symbol="FUND1", security_name="Fund", sector_name="Mutual Fund")
+        CompanyProfile.objects.create(symbol="BANKA", security_name="Bank", sector_name="Commercial Banks")
+        today = date(2026, 12, 23)
+        self._price(1, "BANKA", Decimal("400"), today)
+        self._price(2, "FUND1", Decimal("10"), today)
+        self._price(3, "HATHY", Decimal("500"), today)
+        self._div(1, "BANKA", Decimal("10"), Decimal("20"), bookclose_date=today + timedelta(days=3))
+        self._div(2, "FUND1", None, Decimal("10"), bookclose_date=today + timedelta(days=20))
+        self._div(3, "HATHY", None, Decimal("10"), bookclose_date=today - timedelta(days=1))
+        self._div(4, "GONE", None, Decimal("5"))
+        rows = {r["symbol"]: r for r in dividend_rows(today=today)[0]}
+
+        bank = rows["BANKA"]                       # Rs 100 par: 20% cash = Rs 20 on Rs 400
+        self.assertEqual((bank["cash_rs"], bank["cash_yield"]), (20.0, 5.0))
+        self.assertEqual(bank["ex_bonus"], round(400 / 1.1, 2))
+        self.assertEqual((bank["kind"], bank["status"], bank["days"]), ("both", "soon", 3))
+        fund = rows["FUND1"]                       # units are Rs 10: 10% = Re 1 on Rs 10
+        self.assertEqual((fund["par"], fund["cash_yield"], fund["status"]), (10.0, 10.0, "upcoming"))
+        self.assertEqual((rows["HATHY"]["par"], rows["HATHY"]["cash_yield"], rows["HATHY"]["status"]),
+                         (50.0, 1.0, "closed"))
+        gone = rows["GONE"]                        # no price, no book-close date
+        self.assertEqual((gone["price"], gone["cash_yield"], gone["status"]), (None, None, "awaiting"))
+
+    def test_page_renders(self):
+        self._div(1, "BANKA", Decimal("10"), Decimal("20"))
+        r = self.client.get(reverse("proposed_dividends"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'id="dvData"')
+        self.assertContains(r, "2082/2083")
+
+
+class KsDeriveTests(SimpleTestCase):
+    """Bank KS derived from BS + IS when the KS block is not filed yet."""
+
+    def test_period_arithmetic(self):
+        from core_analysis.services import ks_derive as k
+        from core_analysis.services.morningstar import _period_key
+        self.assertEqual(k._shift("2026/27", 1, 1), ("2025/26", 4))
+        self.assertEqual(k._shift("2026/27", 1, 4), ("2025/26", 1))
+        self.assertEqual(k._shift("2026/27", 3, 2), ("2026/27", 1))
+        self.assertEqual(k.kfi_period("2026/27", 1), "2083-06")
+        self.assertEqual(k.kfi_period("2025/26", 4), "2083-03")
+        self.assertGreater(_period_key(("2026/27", 1)), _period_key(("2025/26", 4)))
+
+    def test_derive_matches_filed_formulas(self):
+        """JBBL 2026/27 Q1, whose filed KS reads EPS 18.2139, BVPS 173.5923, shares 43957.86."""
+        from unittest import mock
+
+        from core_analysis.services import ks_derive as k
+        bs = {"db_bs_101_total_assets": 79987796.67, "db_bs_300_shareholders_equity": 7630745.39,
+              "db_bs_310_paid_up_capital": 4395785.886}
+        is_ = {"db_is_401_interest_income": 1272985.361, "db_is_403_net_interest_income": 631807.59,
+               "db_is_450_profit_loss_for_the_period": 200161.451,
+               "db_is_461_net_profit_loss_as_per_profit_or_loss": 200161.451}
+        st = {("JBBL", "2026/27", 1, "BS"): bs, ("JBBL", "2026/27", 1, "IS"): is_}
+        for fy, q in (("2025/26", 1), ("2025/26", 2), ("2025/26", 3), ("2025/26", 4)):
+            st[("JBBL", fy, q, "BS")] = dict(bs, db_bs_101_total_assets=75e6)
+        st[("JBBL", "2025/26", 4, "IS")] = {"db_is_450_profit_loss_for_the_period": 1.0e6}
+        st[("JBBL", "2025/26", 1, "IS")] = {"db_is_450_profit_loss_for_the_period": 0.2e6}
+        carried = {"JBBL": (("2025/26", 4), {"db_ks_522_npl_to_total_loan": 0.07,
+                                             "db_ks_521_capital_fund_to_rwa": 0.14,
+                                             "db_ks_509_eps_annualized": 99.0})}
+        with mock.patch.object(k, "_load", return_value=st), \
+                mock.patch.object(k, "_latest_ks", return_value=carried):
+            got = k.derive("Development Banks", ["JBBL"], "2026/27", 1)
+        ks, note = got["JBBL"]
+        pick = lambda frag: next(v for c, v in ks.items() if frag in c)
+        self.assertAlmostEqual(pick("eps_annualized"), 18.2139, places=3)
+        self.assertAlmostEqual(pick("book_value_per_share"), 173.5923, places=3)
+        self.assertAlmostEqual(pick("outstanding_shares"), 43957.86, places=1)
+        self.assertAlmostEqual(pick("return_on_equity"), (200161.451 + 1.0e6 - 0.2e6) / 7630745.39, places=6)
+        self.assertEqual(pick("npl_to_total"), 0.07)
+        # A carried EPS must never overwrite the derived one.
+        self.assertNotIn("db_ks_509_eps_annualized", ks)
+        self.assertIn("carried from the 2025/26 Q4 filing", note)
+
+    def test_other_sectors_untouched(self):
+        from core_analysis.services import ks_derive as k
+        self.assertEqual(k.derive("Hydro Power", ["X"], "2026/27", 1), {})
+
+
+class FundaKeyStatsQuarterGuardTests(SimpleTestCase):
+    """KeyStats dated after both statements are a mislabel (NRM 2026/27 'Q4', Dec 2026)."""
+
+    def _st(self, ks):
+        stmt = [{"Year": "2025/26", "Quarter": 4}, {"Year": "2026/27", "Quarter": 1}]
+        return {"keyStats": ks, "balanceSheet": stmt, "incomeStatement": stmt}
+
+    def test_uses_matching_quarter_when_present(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        ks = [{"Year": "2026/27", "Quarter": 1, "NetIncome": 1}, {"Year": "2026/27", "Quarter": 4, "NetIncome": 2}]
+        self.assertEqual(_latest_ks_entry(self._st(ks))["NetIncome"], 1)
+
+    def test_relabels_when_only_the_mislabelled_entry_exists(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        e = _latest_ks_entry(self._st([{"Year": "2026/27", "Quarter": 4, "NetIncome": 2}]))
+        self.assertEqual((e["Year"], e["Quarter"], e["NetIncome"]), ("2026/27", 1, 2))
+
+    def test_normal_payload_untouched(self):
+        from core_analysis.services.funda_financials import _latest_ks_entry
+        ks = [{"Year": "2025/26", "Quarter": 4}, {"Year": "2026/27", "Quarter": 1, "NetIncome": 3}]
+        self.assertEqual(_latest_ks_entry(self._st(ks))["NetIncome"], 3)

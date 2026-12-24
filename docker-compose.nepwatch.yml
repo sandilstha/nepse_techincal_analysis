@@ -1,0 +1,36 @@
+# Public site: https://nepwatch.sandilstha.com.np
+#
+#   docker compose -f docker-compose.nepwatch.yml up -d --build
+#
+# Runs only the Django app (gunicorn + WhiteNoise) and points it at the MySQL
+# server on this PC (the live nepse_database the sync jobs write to), reached
+# from the container as host.docker.internal. Settings come from .env; the
+# lines under `environment` override the few that differ inside a container.
+#
+# The Cloudflare tunnel (Windows service "cloudflared") forwards the public
+# hostname to http://localhost:8000 on this PC; set that route in the Cloudflare
+# Zero Trust dashboard under the tunnel's Public Hostnames.
+
+name: nepwatch
+
+services:
+  web:
+    build: .
+    image: nepwatch-web
+    container_name: nepwatch-web
+    env_file: .env
+    environment:
+      DB_HOST: host.docker.internal   # 127.0.0.1 in .env means the container itself
+      RUN_MIGRATIONS: "0"             # live DB is migrated from the host, never here
+      WEB_CONCURRENCY: "1"            # in-process cache/lock must stay shared
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped

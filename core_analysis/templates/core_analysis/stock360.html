@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="{% static 'core_analysis/css/fundamentals-desk.css' %}?v={{ asset_version|default:1 }}">
   {# Shared mobile layer, loaded LAST so its @media overrides win. #}
   {# Every rule inside is gated behind a max-width query: desktop untouched. #}
+  <link rel="stylesheet" href="{% static 'core_analysis/css/nrb-monthly.css' %}?v={{ asset_version|default:1 }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version|default:1 }}">
 </head>
 <body>
@@ -361,6 +362,17 @@
 
       <!-- ⑦ FLOORSHEET (hydrated) — concentration, per-broker accumulation and
            the seller→buyer flow map, all for the selected window. -->
+      {% if nrb_bank %}
+      {# NRB MONTHLY: banks & finance companies only, from NRB's monthly bank-wise statistics. #}
+      <div class="grid-stack-item" gs-id="nrb" gs-x="0" gs-y="34" gs-w="12" gs-h="14" gs-min-w="4" gs-min-h="5">
+        <div class="grid-stack-item-content"><section id="nrb" class="panel card">
+        <div class="phead card-header"><h2>NRB Monthly · bank statistics</h2>
+          <a class="link" href="{% url 'fundamental_analysis' %}?tab=nrb">All banks ↗</a></div>
+        <div class="pbody"><div id="nrbCard" data-symbol="{{ symbol }}"><div class="loading">Loading NRB data…</div></div></div>
+      </section></div>
+      </div>
+      {% endif %}
+
       <div class="grid-stack-item" gs-id="flow" gs-x="0" gs-y="34" gs-w="12" gs-h="12" gs-min-w="4" gs-min-h="5">
         <div class="grid-stack-item-content"><section id="flow" class="panel card">
         <div class="phead card-header"><h2>Floorsheet · Broker Conviction</h2>
@@ -432,6 +444,7 @@
   };
 </script>
 <script defer src="{% static 'core_analysis/js/fundamentals.js' %}?v={{ asset_version|default:1 }}"></script>
+{% if nrb_bank %}<script defer src="{% static 'core_analysis/js/nrb-monthly.js' %}?v={{ asset_version|default:1 }}"></script>{% endif %}
 <script defer src="{% static 'core_analysis/js/responsive.js' %}?v={{ asset_version|default:1 }}"></script>
 </body>
 </html>

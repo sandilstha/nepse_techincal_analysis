@@ -342,6 +342,31 @@
     .fm-down { color: #e25563; }
     .fm-empty { padding: 30px 14px; text-align: center; opacity: .6; }
 
+    /* Source marks: Kalash Stock figures (dot) and refused Kalash figures (ring). */
+    .fm-table .fm-src {
+      display: block; font-size: 9px; font-weight: 700; letter-spacing: .02em;
+      color: var(--kalash, #00a888); white-space: nowrap;
+    }
+    .fm-table td.fm-k::before, .fm-table td.fm-kx::before, .fm-srcnote .fm-key {
+      content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+      box-sizing: border-box; vertical-align: middle;
+    }
+    /* In the cell's left padding, level with the figure: takes no width, so long
+       figures are not cut. */
+    .fm-table td.fm-k, .fm-table td.fm-kx { position: relative; }
+    .fm-table td.fm-k::before, .fm-table td.fm-kx::before { position: absolute; left: 3px; top: 12px; }
+    .fm-table[data-den="roomy"] td.fm-k::before, .fm-table[data-den="roomy"] td.fm-kx::before { left: 6px; top: 14px; }
+    .fm-table td.fm-k::before, .fm-srcnote .fm-key-k { background: var(--kalash, #00a888); }
+    .fm-table td.fm-kx::before, .fm-srcnote .fm-key-x { border: 1.5px solid var(--kalash-x, #d28e05); }
+    .fm-table td.fm-kx { cursor: help; }
+    .fm-srcnote {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+      margin: 0 0 8px; font-size: 11.5px; opacity: .8; flex: 0 0 auto;
+    }
+    .fm-srcnote .fm-key-x { margin-left: 10px; }
+    .fm-srcnote .fm-srcrest { margin-left: 10px; opacity: .75; }
+    [data-theme="light"] .fm-table, [data-theme="light"] .fm-srcnote { --kalash: #00896f; --kalash-x: #b06f00; }
+
     /* ── Growth & Value model (Morningstar-style sector scoring) ────────── */
     .gv-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 26px 0 12px; }
     .gv-head h3 { margin: 0; font-size: 15px; }
@@ -417,3 +442,4 @@
 #bd-table td.up { color: var(--up, #22c55e); } #bd-table td.down { color: var(--down, #ef4444); }
 .dsx-tag.bd-pos { background: var(--up-soft, rgba(34,197,94,.15)); color: var(--up, #22c55e); }
 .dsx-tag.bd-neg { background: var(--down-soft, rgba(239,68,68,.15)); color: var(--down, #ef4444); }
+

@@ -1,0 +1,112 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Proposed Dividends · bonus and cash by company</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mi-theme');
+        if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/tokens.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/stock360.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/dividends.css' %}?v={{ asset_version }}">
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <a class="brand" href="{% url 'market_insights' %}" title="Back to Market Insights"><span class="dot">D</span>Proposed&nbsp;Dividends</a>
+    <a class="icon-btn home-btn" href="{% url 'market_insights' %}">← Home</a>
+    <a class="icon-btn" href="{% url 'stock360' %}" style="margin-left:auto">Stock 360</a>
+  </div>
+</header>
+
+<div class="wrap dv" id="dividends"
+     data-stock-url="{% url 'stock360' %}" data-soon="{{ soon_days }}">
+  <section class="dv-cards" id="dvCards" aria-label="Summary for the chosen fiscal year"></section>
+
+  <section class="panel card">
+    <div class="phead card-header">
+      <h2>Board-proposed bonus and cash dividends</h2>
+      <span class="desk-score sc-neu" id="dvCount">–</span>
+      <span class="oc-note">
+        {% if price_as_of %}priced at the {{ price_as_of|date:"Y-m-d" }} close{% endif %}
+        {% if synced_at %} · from ShareSansar, synced {{ synced_at|date:"Y-m-d H:i" }}{% endif %}
+      </span>
+      {% if request.user.is_staff %}
+      <form method="post" action="{% url 'trigger_proposed_dividend_sync' %}" class="dv-sync">
+        {% csrf_token %}<button type="submit" class="icon-btn" title="Fetch the two newest fiscal years from ShareSansar now">Refresh</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <div class="dv-filters" role="search">
+      <label><span>Fiscal year</span>
+        <select id="dvYear">
+          <option value="">All years</option>
+          {% for y in years %}<option value="{{ y }}"{% if forloop.first %} selected{% endif %}>{{ y }}</option>{% endfor %}
+        </select></label>
+      <label><span>Sector</span>
+        <select id="dvSector">
+          <option value="">All sectors</option>
+          {% for s in sectors %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select></label>
+      <label><span>Type</span>
+        <select id="dvKind">
+          <option value="">Any</option>
+          <option value="cash">Cash only</option>
+          <option value="bonus">Bonus only</option>
+          <option value="both">Bonus + cash</option>
+        </select></label>
+      <label><span>Book close</span>
+        <select id="dvStatus">
+          <option value="">Any</option>
+          <option value="open">Not yet closed</option>
+          <option value="soon">Within {{ soon_days }} days</option>
+          <option value="awaiting">Date not announced</option>
+          <option value="closed">Closed</option>
+        </select></label>
+      <label class="dv-find"><span>Company</span>
+        <input type="search" id="dvFind" placeholder="Symbol or name" autocomplete="off"></label>
+    </div>
+
+    <div class="dv-scroll">
+      <table class="dv-table" id="dvTable">
+        <thead><tr>
+          <th data-k="symbol" scope="col">Company</th>
+          <th data-k="sector" scope="col">Sector</th>
+          <th data-k="fy" scope="col">FY</th>
+          <th data-k="bonus" class="n" scope="col">Bonus</th>
+          <th data-k="cash" class="n" scope="col">Cash</th>
+          <th data-k="total" class="n" scope="col">Total</th>
+          <th data-k="price" class="n" scope="col">Price</th>
+          <th data-k="cash_yield" class="n" scope="col" title="Cash dividend (cash % × par) ÷ price">Cash yield</th>
+          <th data-k="ex_bonus" class="n" scope="col" title="Price ÷ (1 + bonus %), what NEPSE adjusts the price to after book close">Ex-bonus price</th>
+          <th data-k="announced" scope="col">Announced</th>
+          <th data-k="bookclose" scope="col">Book close</th>
+        </tr></thead>
+        <tbody id="dvBody"></tbody>
+      </table>
+      <p class="dv-empty" id="dvEmpty" hidden>No announcements match these filters.</p>
+    </div>
+    <p class="dv-foot">
+      Percentages are of par: Rs 100 for most companies, Rs 10 for mutual fund units and SHL, Rs 50 for HATHY, so 10% cash is Rs 10 a share.
+      Cash yield uses the latest close; the ex-bonus price is a guide, not NEPSE's official adjusted price.
+    </p>
+  </section>
+</div>
+
+{{ rows|json_script:"dvData" }}
+<script src="{% static 'core_analysis/js/dividends.js' %}?v={{ asset_version }}"></script>
+</body>
+</html>

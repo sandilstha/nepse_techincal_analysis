@@ -73,6 +73,23 @@ _UPDATE_FIELDS = [
 ]
 
 
+# ShareSansar's ticker -> the platform's ticker for the same scheme. The
+# profile/holdings feed (funda.aurasrp / npstocks) and NEPSE use the right-hand
+# codes; without this map a fund's NAV history and its holdings sit under two
+# symbols and never join. NICEOF is the old code of the listed NICEF.
+SYMBOL_ALIASES = {
+    "ELIS": "NICELIS",     # NIC ASIA Equity Linked Investment Scheme (open-end)
+    "MSIP": "MSY",         # Machhapuchchhre SIP Yojana (open-end)
+    "NMBSBF": "NMBSBFE",   # NMB Saral Bachat Fund - E (open-end)
+    "NICEOF": "NICEF",     # NIC ASIA Equity Opportunity Fund
+}
+
+
+def canonical_symbol(symbol):
+    sym = (symbol or "").strip().upper()
+    return SYMBOL_ALIASES.get(sym, sym)
+
+
 def _dec(value):
     """Decimal, or None. The feed ships numbers as strings and blanks as null."""
     if value in (None, "", "-"):
@@ -100,7 +117,7 @@ def parse_row(row):
     unusable. Every other field is allowed to be absent: matured funds have no
     market price, and closed-end funds publish no daily NAV.
     """
-    symbol = (row.get("symbol") or "").strip().upper()
+    symbol = canonical_symbol(row.get("symbol"))
     period = (row.get("monthly_date") or "").strip()
     if not symbol or not period:
         return None
@@ -207,7 +224,7 @@ def latest_for(symbol):
     Ordered by ``synced_at`` rather than by ``nav_period``: the period label is
     a Nepali month name, which does not sort chronologically as text.
     """
-    sym = (symbol or "").strip().upper()
+    sym = canonical_symbol(symbol)
     if not sym:
         return None
     return MutualFundNav.objects.filter(symbol=sym).order_by("-synced_at", "-id").first()

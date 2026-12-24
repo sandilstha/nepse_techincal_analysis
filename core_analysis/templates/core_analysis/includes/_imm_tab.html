@@ -2,7 +2,7 @@
       <div class="card card-body mb-4 border-0 shadow-sm rounded-3 p-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <h5 class="mb-0" style="font-size: 14px; font-weight: 700; color: var(--ink-1);">IMM Scoring Parameters</h5>
-          <span class="metrics-card-label text-secondary">Latest row: <strong>{{ imm_data_upload_date|default:"N/A" }}</strong> | Unadjusted fallback</span>
+          <span class="metrics-card-label text-secondary">Latest row: <strong>{{ imm_data_upload_date|default:"N/A" }}</strong> | Bonus/rights-adjusted</span>
         </div>
         <div class="sop-note"><strong>SOP:</strong> Search and select the exact company symbol, choose a complete date range, then execute scoring. Review score class, volume greed, relative strength, ATR%, and BUY/SELL events before acting.</div>
         <form method="GET" action="." id="immForm">

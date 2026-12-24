@@ -230,3 +230,17 @@ def market_insights_api(request):
         return JsonResponse(
             {"ok": False, "error": "Unable to load market data right now."}, status=500
         )
+
+
+@require_GET
+def index_contributors_api(request):
+    """Every stock's points in today's NEPSE move (our own calculation), for "View all"."""
+    from core_analysis.services import index_contributors as ic
+    try:
+        data = ic.contributors()
+    except Exception:  # pragma: no cover - defensive
+        logger.exception("Index contributors build failed")
+        data = None
+    if not data:
+        return JsonResponse({"ok": False, "reason": "Contributors are not ready yet (share counts still syncing)."})
+    return JsonResponse(dict(data, ok=True))

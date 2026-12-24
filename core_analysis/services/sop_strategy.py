@@ -75,6 +75,29 @@ def market_regime_series(index_df):
 
 
 # ── Per-indicator signal generation ──────────────────────────────────────────
+def _trend_diff(df, indicator, p):
+    """Fast-minus-slow spread for the two crossover indicators (EMA, MACD)."""
+    close = df["close_price_adj"]
+    if indicator == "ema":
+        return ta.ema(close, length=p["ema_fast"]) - ta.ema(close, length=p["ema_slow"])
+    macd = ta.macd(close, fast=p["macd_fast"], slow=p["macd_slow"], signal=p["macd_signal"])
+    return macd.filter(like="MACD_").iloc[:, 0] - macd.filter(like="MACDs_").iloc[:, 0]
+
+
+def _window_start(df, trade_from):
+    """Index of the first bar on/after `trade_from` (0 when not given).
+
+    Callers load extra history before the user's From date so slow indicators
+    (EMA 50, MACD 45/20, the 40-day breakout) are warm on the first traded bar;
+    indicators are computed on the whole frame, trading starts here.
+    """
+    if trade_from is None or trade_from == "":
+        return 0
+    ts = pd.Timestamp(trade_from)
+    hit = np.flatnonzero(df["business_date"].to_numpy() >= np.datetime64(ts))
+    return int(hit[0]) if hit.size else len(df)
+
+
 def _signals(df, indicator, p):
     """Return (buy, sell, entry_label, exit_label) boolean Series for `indicator`.
 
@@ -92,19 +115,14 @@ def _signals(df, indicator, p):
         return buy, sell, "Breakout + vol", "Break prior low"
 
     if indicator == "ema":
-        fast = ta.ema(close, length=p["ema_fast"])
-        slow = ta.ema(close, length=p["ema_slow"])
-        diff = fast - slow
+        diff = _trend_diff(df, "ema", p)
         prev = diff.shift(1)
         buy = (prev <= 0) & (diff > 0)                         # fast crosses above slow
         sell = (prev >= 0) & (diff < 0)                        # fast crosses below slow
         return buy, sell, "EMA fast↑slow", "EMA fast↓slow"
 
     if indicator == "macd":
-        macd = ta.macd(close, fast=p["macd_fast"], slow=p["macd_slow"], signal=p["macd_signal"])
-        line = macd.filter(like="MACD_").iloc[:, 0]
-        signal = macd.filter(like="MACDs_").iloc[:, 0]
-        diff = line - signal
+        diff = _trend_diff(df, "macd", p)
         prev = diff.shift(1)
         buy = (prev <= 0) & (diff > 0)                         # MACD crosses above signal
         sell = (prev >= 0) & (diff < 0)                        # MACD crosses below signal
@@ -158,6 +176,7 @@ def run_sop_simulation(
     use_regime_filter: bool = True,
     cost_bps: float = 80.0,
     regime_df=None,
+    trade_from=None,
     **overrides,
 ):
     """Run one SOP indicator on one symbol. Returns (metrics, trades_df, equity_df).
@@ -165,6 +184,8 @@ def run_sop_simulation(
     `data_source` is a DataFrame with the `*_price_adj`/`volume` schema (from
     `_build_standard_dataframe`). `regime_df` is the NEPSE-Index regime frame
     (`market_regime_series`); when omitted the regime gate is skipped.
+    `trade_from`: first date to trade. Bars before it are warm-up history only:
+    indicators are computed on them, but no trades, equity or metrics.
     """
     indicator = (indicator or "rsi").lower()
     if indicator not in INDICATOR_DEFAULTS:
@@ -201,6 +222,18 @@ def run_sop_simulation(
                     pd.DataFrame(), pd.DataFrame())
 
     buy, sell, entry_label, exit_label = _signals(df, indicator, p)
+    # Live-signal state uses the crossover latch: this single-indicator backtest
+    # only enters on a fresh cross, so the live read must mean the same thing.
+    live_state = _indicator_state(df, indicator, p, level=False)
+
+    start = _window_start(df, trade_from)
+    if start >= len(df) - 1:
+        return ({"error": "No price data inside the selected date range."}, pd.DataFrame(), pd.DataFrame())
+    if start:
+        df = df.iloc[start:].reset_index(drop=True)
+        buy = buy.iloc[start:].reset_index(drop=True)
+        sell = sell.iloc[start:].reset_index(drop=True)
+        live_state = live_state[start:]
 
     # Regime per bar, aligned to this symbol's dates (default Sideways = permissive).
     if use_regime_filter and regime_df is not None and not regime_df.empty:
@@ -219,6 +252,7 @@ def run_sop_simulation(
     entry_idx = None
     trades = []
     blocked_by_regime = 0
+    was_blocked = False
 
     for i in range(1, len(df)):
         dt = df.loc[i, "business_date"]
@@ -256,10 +290,15 @@ def run_sop_simulation(
             entry_date = None
             entry_idx = None
 
-        # Enter on a buy signal, but never in a bear regime.
+        # Enter on a buy signal, but never in a bear regime. A blocked setup is
+        # counted once, not on every bar it stays blocked.
+        blocked_now = position == 0 and bool(buy.iloc[sig]) and is_bear
+        if blocked_now and not was_blocked:
+            blocked_by_regime += 1
+        was_blocked = blocked_now
         if position == 0 and bool(buy.iloc[sig]):
             if is_bear:
-                blocked_by_regime += 1
+                pass
             else:
                 buy_cost = exec_price * (1 + cost_frac / 2.0)
                 shares = int(cash // buy_cost)
@@ -301,16 +340,25 @@ def run_sop_simulation(
                        indicator, use_regime_filter, regime, cost_bps, blocked_by_regime)
     # Same live BUY/HOLD/SELL/WAIT read as the confluence model, expressed as a
     # single-indicator vote so both tabs answer "what do I do today".
-    _st = np.asarray(_indicator_state(df, indicator, p)).reshape(1, -1)
+    _st = np.asarray(live_state).reshape(1, -1)
     metrics["signal"] = _current_signal(df, [indicator], _st, _st[0],
                                         _st[0].astype(bool), regime, 1, trades)
     return metrics, trades_df, equity_df
 
 
 # ── Combined confluence strategy ─────────────────────────────────────────────
-def _indicator_state(df, indicator, p):
-    """Per-bar long/flat state (1/0) for one indicator, from its own entry/exit
-    crosses — 'is this indicator currently in a long?' Used for confluence votes."""
+def _indicator_state(df, indicator, p, level=True):
+    """Per-bar long/flat state (1/0) for one indicator — 'is this indicator
+    currently in a long?' Used for confluence votes.
+
+    EMA and MACD vote on their LEVEL (fast above slow) when `level` is set: a
+    trend already in progress counts as long. Latching on crosses instead left
+    them flat until a fresh down-then-up cross, sometimes for months. The other
+    indicators keep their entry/exit latch (breakout in, breakdown out).
+    """
+    if level and indicator in ("ema", "macd"):
+        diff = _trend_diff(df, indicator, p)
+        return (diff > 0).fillna(False).astype(int).to_numpy()
     buy, sell, _, _ = _signals(df, indicator, p)
     buy = buy.fillna(False).to_numpy()
     sell = sell.fillna(False).to_numpy()
@@ -336,11 +384,13 @@ def run_sop_combined_simulation(
     regime_df=None,
     regime_mode: str = "strict",
     bear_min_agree: int = None,
+    trade_from=None,
 ):
     """Confluence strategy: go long when at least `min_agree` of the chosen
     indicators are simultaneously in a long state; exit when fewer agree (or the
     regime turns bear). Long-only, next-open fills, all-in — same conventions as
     run_sop_simulation. Returns (metrics, trades_df, equity_df).
+    `trade_from`: first date to trade; earlier bars are indicator warm-up only.
     """
     if indicators is None:
         indicators = list(INDICATOR_DEFAULTS.keys())
@@ -350,7 +400,8 @@ def run_sop_combined_simulation(
     # Confluence floor: at least 3 indicators must agree before any BUY. One or
     # two firing is noise; the 2003-2026 index study put min_agree=3 at the top
     # (Sharpe 1.30). Still clamped down if fewer than 3 indicators are selected.
-    min_agree = max(min(3, len(indicators)), min(int(min_agree), len(indicators)))
+    requested_agree = int(min_agree)
+    min_agree = max(min(3, len(indicators)), min(requested_agree, len(indicators)))
 
     if not isinstance(data_source, pd.DataFrame):
         return ({"error": "SOP engine expects a prepared DataFrame."}, pd.DataFrame(), pd.DataFrame())
@@ -378,6 +429,12 @@ def run_sop_combined_simulation(
 
     # Confluence votes per bar.
     states = np.vstack([_indicator_state(df, i, INDICATOR_DEFAULTS[i]) for i in indicators])
+    start = _window_start(df, trade_from)
+    if start >= len(df) - 1:
+        return ({"error": "No price data inside the selected date range."}, pd.DataFrame(), pd.DataFrame())
+    if start:
+        df = df.iloc[start:].reset_index(drop=True)
+        states = states[:, start:]
     votes = states.sum(axis=0)
     desired_long = votes >= min_agree
 
@@ -413,6 +470,7 @@ def run_sop_combined_simulation(
     entry_idx = None
     trades = []
     blocked_by_regime = 0
+    was_blocked = False
 
     for i in range(1, len(df)):
         exec_price = df.loc[i, "open_price_adj"]
@@ -450,9 +508,13 @@ def run_sop_combined_simulation(
             })
             position = 0; entry_price = 0.0; entry_date = None; entry_idx = None
 
+        blocked_now = position == 0 and bool(desired_long[sig]) and is_bear
+        if blocked_now and not was_blocked:          # count a blocked setup once
+            blocked_by_regime += 1
+        was_blocked = blocked_now
         if position == 0 and desired_long[sig]:
             if is_bear:
-                blocked_by_regime += 1
+                pass
             else:
                 buy_cost = exec_price * (1 + cost_frac / 2.0)
                 shares = int(cash // buy_cost)
@@ -487,6 +549,12 @@ def run_sop_combined_simulation(
                        indicator_label=label)
     metrics["combined_indicators"] = [INDICATOR_LABELS[i] for i in indicators]
     metrics["min_agree"] = min_agree
+    metrics["min_agree_requested"] = requested_agree
+    metrics["min_agree_note"] = (
+        f"You asked for {requested_agree} of {len(indicators)}; "
+        + ("the floor is 3, so 3 are required." if requested_agree < min_agree
+           else f"only {len(indicators)} indicators are in use, so {min_agree} are required.")
+    ) if requested_agree != min_agree else ""
     metrics["n_indicators"] = len(indicators)
     metrics["regime_mode"] = regime_mode
     metrics["bear_min_agree"] = bear_min_agree
@@ -503,6 +571,7 @@ def run_sop_combined_simulation(
 #   HOLD  - confluence still met and already long -> stay in
 #   SELL  - was long but confluence lost, or the regime turned bear -> exit
 #   WAIT  - flat and confluence not met -> stand aside
+#   NO BUY - (pure signal only) flat and the indicators do not agree
 # The backtest answers "would this have worked"; this answers "what do I do
 # today", which is the only output a trader can act on.
 _ACTION_META = {
@@ -510,6 +579,7 @@ _ACTION_META = {
     "HOLD": {"colour": "#2563eb", "tone": "positive"},
     "SELL": {"colour": "#dc2626", "tone": "negative"},
     "WAIT": {"colour": "#94a3b8", "tone": "neutral"},
+    "NO BUY": {"colour": "#94a3b8", "tone": "neutral"},
 }
 
 
@@ -566,13 +636,18 @@ def _current_signal(df, indicators, states, votes, desired_long, regime, min_agr
         "state": "LONG" if states[n][i] else "flat",
     } for n, ind in enumerate(indicators)]
 
-    # PURE SIGNAL — the indicators' own verdict, binary, regime ignored.
-    # Requested explicitly: a directional call with no hedging. BUY when the
-    # confluence threshold is met on the raw votes, SELL when it is not. The
+    # PURE SIGNAL — the indicators' own verdict, regime ignored. BUY when the
+    # confluence threshold is met on the raw votes; below it, SELL if holding,
+    # NO BUY if flat. The
     # regime-aware `action` above stays available as risk context, but it no
     # longer masks what the indicators are actually saying.
-    pure = "BUY" if int(votes[i]) >= min_agree else "SELL"
-    pure_meta = _ACTION_META["BUY"] if pure == "BUY" else _ACTION_META["SELL"]
+    # Below threshold it is SELL only if there is something to sell; when flat
+    # it is NO BUY, so a stock you do not hold never shows a SELL.
+    if int(votes[i]) >= min_agree:
+        pure = "BUY"
+    else:
+        pure = "SELL" if in_position else "NO BUY"
+    pure_meta = _ACTION_META[pure]
 
     meta = _ACTION_META[action]
     return {

@@ -23,6 +23,8 @@ from .views import (
     crud_delete_handler,
     trigger_daily_api_sync_view,
     trigger_floorsheet_sync_view,
+    trigger_market_cap_sync_view,
+    trigger_market_depth_sync_view,
     trigger_proposed_dividend_sync_view,
     trigger_mutual_fund_nav_sync_view,
     symbol_autocomplete_view,
@@ -31,9 +33,21 @@ from .views import (
     seasonal_sop_view,
     market_cycle_sop_view,
 )
+from .seasonal_views import seasonal_export
+from .grading_views import sector_grading_api
+from .nrb_views import nrb_bank_api, nrb_ranking_api
+from .order_flow_views import order_flow_api, order_flow_stock_api, order_flow_view
+from .dividend_views import proposed_dividends_view
+from .quant_views import quant_corr_api, quant_forecast_api, quant_forecast_excel, quant_desk_view, quant_profile_api, quant_screen_api
+from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
+                          hydro_research_edit_api, hydro_series_api)
+from .auction_views import debenture_auction_api
+from .live_floorsheet_views import bulk_kitta_api, live_floorsheet_api, market_radar_api
+from .checklist_views import checklist_sop_view, checklist_track_api, daily_checklist_api
 from .insights_views import (
     market_insights_view,
     market_insights_api,
+    index_contributors_api,
     subindex_comparison_api,
     sector_turnover_api,
 )
@@ -47,9 +61,11 @@ from .broker_views import (
     stock_wise_api,
     net_holding_api,
     depth_dates_api, depth_overview_api, depth_frames_api, market_depth_sop_view,
-    broker_concentration_api,
+    concentrated_flow_api,
     hotstocks_api,
     broker_flow_radar_api,
+    market_summary_api,
+    broker_profile_api,
     broker_flow_map_api,
     accumulation_api,
     accumulation_ask_api,
@@ -72,6 +88,7 @@ from .analytics_views import site_stats_view
 from .nepse_data_views import (
     nepse_data_view,
     nepse_data_api,
+    nepse_data_export,
     nepse_data_symbols_api,
 )
 from .fundamental_views import (
@@ -90,6 +107,7 @@ from .mutual_fund_views import (
     mf_financials_page, mf_fund_list_api, mf_assets_api, mf_sector_api,
     mf_company_holdings_api, mf_financials_api, mf_sync_api,
     mf_dashboard, mf_nav_api, mf_import_api,
+    mf_flows_page, mf_flows_company_api, mf_flows_fund_api, mf_flows_trail_api,
 )
 from .stock360_views import (
     stock360_view, stock360_ai_api, stock360_funda_api, stock360_funda_sync,
@@ -104,6 +122,7 @@ urlpatterns = [
     path('', market_insights_view, name='market_insights'),
     path('insights/', market_insights_view),
     path('insights/api/', market_insights_api, name='market_insights_api'),
+    path('insights/contributors/', index_contributors_api, name='index_contributors_api'),
     path('insights/subindices/', subindex_comparison_api, name='subindex_comparison_api'),
     path('insights/sector-turnover/', sector_turnover_api, name='sector_turnover_api'),
 
@@ -122,6 +141,25 @@ urlpatterns = [
     # More specific than the catch-all below, so both must come first.
     path('stock/sop/', stock360_sop_view, name='stock360_sop'),
     path('bonds/', bond_desk_view, name='bond_desk'),
+    # Statistics desk: return / risk / correlation from our own adjusted prices
+    path('order-flow/', order_flow_view, name='order_flow'),
+    path('dividends/', proposed_dividends_view, name='proposed_dividends'),
+    path('order-flow/api/', order_flow_api, name='order_flow_api'),
+    path('order-flow/api/stock/', order_flow_stock_api, name='order_flow_stock_api'),
+    path('statistics/', quant_desk_view, name='quant_desk'),
+    path('statistics/api/screen/', quant_screen_api, name='quant_screen_api'),
+    path('statistics/api/profile/', quant_profile_api, name='quant_profile_api'),
+    path('statistics/api/correlation/', quant_corr_api, name='quant_corr_api'),
+    path('statistics/api/forecast/', quant_forecast_api, name='quant_forecast_api'),
+    path('statistics/api/forecast.xlsx', quant_forecast_excel, name='quant_forecast_excel'),
+    path('nrb/api/bank/', nrb_bank_api, name='nrb_bank_api'),
+    path('nrb/api/ranking/', nrb_ranking_api, name='nrb_ranking_api'),
+    path('hydro/', hydro_desk_view, name='hydro_desk'),
+    path('hydro/api/', hydro_api, name='hydro_api'),
+    path('hydro/api/series/', hydro_series_api, name='hydro_series_api'),
+    path('hydro/api/grid/', hydro_grid_api, name='hydro_grid_api'),
+    path('hydro/api/research/<str:symbol>/', hydro_research_edit_api, name='hydro_research_edit_api'),
+    path('hydro/api/disruption/<int:pk>/', hydro_disruption_cause_api, name='hydro_disruption_cause_api'),
     path('stock/<str:symbol>/valuation/', stock_valuation_view, name='stock_valuation'),
     path('stock/<str:symbol>/', stock360_view, name='stock360_symbol'),
 
@@ -139,6 +177,11 @@ urlpatterns = [
     path('fundamentals/matrix/', fundamental_matrix_api, name='fundamental_matrix_api'),
     path('fundamentals/model/', fundamental_model_api, name='fundamental_model_api'),
     path('fundamentals/morningstar/', morningstar_scan_api, name='morningstar_scan_api'),
+    path('fundamentals/grading/', sector_grading_api, name='sector_grading_api'),
+    path('fundamentals/checklist/', daily_checklist_api, name='daily_checklist_api'),
+    path('fundamentals/auction/', debenture_auction_api, name='debenture_auction_api'),
+    path('fundamentals/checklist/sop/', checklist_sop_view, name='checklist_sop'),
+    path('fundamentals/checklist/track/', checklist_track_api, name='checklist_track_api'),
     path('fundamentals/morningstar/sop/', morningstar_sop_view, name='morningstar_sop'),
     path('fundamentals/sop/', fundamental_sop_view, name='fundamental_sop'),
     # Industry Analysis — sector-wide statement comparison (cross-sectional,
@@ -170,12 +213,15 @@ urlpatterns = [
     path('floorsheet/', floorsheet_view, name='floorsheet'),
     path('floorsheet/sop/', floorsheet_sop_view, name='floorsheet_sop'),
     path('floorsheet/api/meta/', broker_meta_api, name='broker_meta_api'),
+    path('floorsheet/api/live/', live_floorsheet_api, name='live_floorsheet_api'),
+    path('floorsheet/api/bulk-kitta/', bulk_kitta_api, name='bulk_kitta_api'),
+    path('floorsheet/api/radar/', market_radar_api, name='market_radar_api'),
     path('floorsheet/api/favorites/', broker_favorites_api, name='broker_favorites_api'),
     path('floorsheet/api/persistence/', broker_persistence_api, name='broker_persistence_api'),
     path('floorsheet/api/signals/', broker_signals_api, name='broker_signals_api'),
     path('floorsheet/api/stockwise/', stock_wise_api, name='stock_wise_api'),
     path('floorsheet/api/netholding/', net_holding_api, name='net_holding_api'),
-    path('floorsheet/api/concentration/', broker_concentration_api, name='broker_concentration_api'),
+    path('floorsheet/api/concentrated/', concentrated_flow_api, name='concentrated_flow_api'),
     path('floorsheet/api/hotstocks/', hotstocks_api, name='hotstocks_api'),
     # Market Depth tab — TMS top-5 replay (market_depth_snapshots).
     path('floorsheet/api/depth/dates/', depth_dates_api, name='depth_dates_api'),
@@ -183,6 +229,8 @@ urlpatterns = [
     path('floorsheet/api/depth/frames/', depth_frames_api, name='depth_frames_api'),
     path('floorsheet/depth/sop/', market_depth_sop_view, name='market_depth_sop'),
     path('floorsheet/api/flow-radar/', broker_flow_radar_api, name='broker_flow_radar_api'),
+    path('floorsheet/api/summary/', market_summary_api, name='market_summary_api'),
+    path('floorsheet/api/profile/', broker_profile_api, name='broker_profile_api'),
     path('floorsheet/api/flow-map/', broker_flow_map_api, name='broker_flow_map_api'),
     path('floorsheet/api/accumulation/', accumulation_api, name='accumulation_api'),
     # Grounded natural-language Q&A over the current A/D scan. POST + login:
@@ -206,6 +254,7 @@ urlpatterns = [
     path('stage/sop/', stage_sop_view, name='stage_sop'),
     # Methodology SOP for the Seasonal Return desk's Accumulation / Distribution strategy.
     path('seasonal/sop/', seasonal_sop_view, name='seasonal_sop'),
+    path('seasonal/export/', seasonal_export, name='seasonal_export'),
     # SOP for NEPSE macro market-cycle stage classification (Weinstein 4-stage, whole index).
     path('market-cycle/sop/', market_cycle_sop_view, name='market_cycle_sop'),
     # AJAX: run one tab's calculation and return only its results partial.
@@ -218,6 +267,8 @@ urlpatterns = [
     path('dashboard/life-indicators/delete/<int:pk>/', life_indicator_delete, name='life_indicator_delete'),
     path('dashboard/sync/', trigger_daily_api_sync_view, name='trigger_daily_sync'),
     path('dashboard/sync-floorsheet/', trigger_floorsheet_sync_view, name='trigger_floorsheet_sync'),
+    path('dashboard/sync-market-cap/', trigger_market_cap_sync_view, name='trigger_market_cap_sync'),
+    path('dashboard/sync-market-depth/', trigger_market_depth_sync_view, name='trigger_market_depth_sync'),
     path('dashboard/sync-proposed-dividend/', trigger_proposed_dividend_sync_view, name='trigger_proposed_dividend_sync'),
     path('dashboard/sync-mutual-fund-nav/', trigger_mutual_fund_nav_sync_view, name='trigger_mutual_fund_nav_sync'),
 
@@ -237,11 +288,15 @@ urlpatterns = [
     path('mutual-fund/desk/sector/', mf_sector_page, name='mf_sector_page'),
     path('mutual-fund/desk/holdings/', mf_holdings_page, name='mf_holdings_page'),
     path('mutual-fund/desk/financials/', mf_financials_page, name='mf_financials_page'),
+    path('mutual-fund/desk/flows/', mf_flows_page, name='mf_flows_page'),
     path('mutual-fund/api/fund-list/', mf_fund_list_api, name='mf_fund_list_api'),
     path('mutual-fund/api/assets/', mf_assets_api, name='mf_assets_api'),
     path('mutual-fund/api/sector/', mf_sector_api, name='mf_sector_api'),
     path('mutual-fund/api/company-holdings/', mf_company_holdings_api, name='mf_company_holdings_api'),
     path('mutual-fund/api/financials/', mf_financials_api, name='mf_financials_api'),
+    path('mutual-fund/api/flows/company/', mf_flows_company_api, name='mf_flows_company_api'),
+    path('mutual-fund/api/flows/fund/', mf_flows_fund_api, name='mf_flows_fund_api'),
+    path('mutual-fund/api/flows/trail/', mf_flows_trail_api, name='mf_flows_trail_api'),
     path('mutual-fund/api/sync/', mf_sync_api, name='mf_sync_api'),
     path('dashboard/sync-calculate/', trigger_sync_and_calculate, name='trigger_sync_and_calculate'),
     # NEW — lightweight autocomplete endpoint for symbol search boxes
@@ -254,7 +309,8 @@ urlpatterns = [
     path('nepse-data/', nepse_data_view, name='nepse_data'),
     path('nepse-data/symbols/', nepse_data_symbols_api, name='nepse_data_symbols'),
     path('nepse-data/api/<slug:slug>/', nepse_data_api, name='nepse_data_api'),
-    # Keep last: a bare <slug> would otherwise swallow the two routes above.
+    path('nepse-data/export/<slug:slug>/', nepse_data_export, name='nepse_data_export'),
+    # Keep last: a bare <slug> would otherwise swallow the routes above.
     path('nepse-data/<slug:slug>/', nepse_data_view, name='nepse_data_report'),
 
     # TradingView UDF datafeed (no trailing slashes — UDF spec). Feeds the

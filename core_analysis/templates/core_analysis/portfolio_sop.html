@@ -495,7 +495,7 @@ VaR₉₅(h sessions) = 1.645 · σ_daily · √h          h = 5 (1W) or 20 (1M)
         <table class="sop-table">
           <thead><tr><th>Column</th><th>Methodology</th></tr></thead>
           <tbody>
-            <tr><td><b>Vol</b></td><td>Annualised volatility = stdev(daily close-to-close returns, ~1yr window, min 20 obs) × √246 × 100. Daily frequency is used here (unlike beta) because volatility doesn't suffer the thin-trading cross-correlation bias and daily gives 5× the sample.</td></tr>
+            <tr><td><b>Vol</b></td><td>Annualised volatility = stdev(daily close-to-close returns, ~1yr window, min 20 obs) × √246 × 100. Returns are <b>adjusted for bonus and rights shares</b>: each day's move is close ÷ NEPSE's previous close, which NEPSE re-bases on the ex-date, so a bonus is not booked as a crash. The same adjusted series feeds beta, VaR, drawdown, performance ratios and return attribution. Daily frequency is used here (unlike beta) because volatility doesn't suffer the thin-trading cross-correlation bias and daily gives 5× the sample.</td></tr>
             <tr><td><b>Beta</b></td><td>Weekly-return OLS beta vs the NEPSE Index — full methodology in <a href="#beta">§4</a>. Green ≤ 1 (defensive), red &gt; 1 (aggressive).</td></tr>
             <tr><td><b>Liq.</b></td><td>Days-to-liquidate = kitta ÷ (selected participation × one-year average daily volume) — full methodology in <a href="#liquidity">§12</a>. Participation can be 10%, 20% or 25%. Risk labels: ≤1d Low · ≤5d Moderate · &gt;5d High · no volume = Very High.</td></tr>
           </tbody>

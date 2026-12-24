@@ -324,7 +324,17 @@ def fundamental_data_api(request):
                 selected = p
                 break
     if selected is None:
-        selected = period_list[0]
+        # Open on the newest period that has Key Stats: the source publishes a
+        # new quarter's statements before its key stats, and a period without
+        # them renders with no headline or KPI cards. Newer periods stay pickable.
+        with_ks = set(
+            base.filter(fs_type="KS").order_by()
+            .values_list("fiscal_year_ad", "quarter").distinct()
+        )
+        selected = next(
+            (p for p in period_list if (p["fy"], p["quarter"]) in with_ks),
+            period_list[0],
+        )
 
     period_qs = base.filter(
         fiscal_year_ad=selected["fy"], quarter=selected["quarter"]
@@ -491,7 +501,8 @@ def fundamental_matrix_api(request):
         base = base.filter(data_source=data_version)
 
     raw = base.values(
-        "fiscal_year_ad", "quarter", "item_code", "item_name", "sorting_code", "unit", "amount"
+        "fiscal_year_ad", "quarter", "item_code", "item_name", "sorting_code", "unit", "amount",
+        "remarks",
     )
 
     # Columns: newest fiscal periods first, capped at `limit`.
@@ -522,13 +533,34 @@ def fundamental_matrix_api(request):
                 "values": {},
             }
             items[code] = it
-        it["values"][f"{r['fiscal_year_ad']}|{r['quarter']}"] = (
-            float(r["amount"]) if r["amount"] is not None else None
-        )
+        key = f"{r['fiscal_year_ad']}|{r['quarter']}"
+        it["values"][key] = float(r["amount"]) if r["amount"] is not None else None
+        if r["remarks"] == KALASH_REMARK:
+            it.setdefault("kalash", []).append(key)
+
+    # Kalash Stock figures we refused (ours kept): Kalash's number and why.
+    from core_analysis.models import KalashChange
+    for c in KalashChange.objects.filter(ticker=sym, fs_type=fs_type, status="rejected").values(
+            "fiscal_year_ad", "quarter", "item_code", "new_amount", "reason"):
+        key = f"{c['fiscal_year_ad']}|{c['quarter']}"
+        it = items.get(c["item_code"])
+        if it is not None and (c["fiscal_year_ad"], c["quarter"]) in period_set:
+            it.setdefault("refused", {})[key] = {"value": float(c["new_amount"]), "reason": c["reason"]}
+
+    # ...and the lines where Kalash publishes the same figure as ours.
+    if fs_type in ("BS", "IS"):
+        _kalash_agreement(sym, fs_type, items, period_set)
 
     rows = sorted(items.values(), key=lambda x: (_sort_code_key(x["_sort"]), x["code"]))
     for r in rows:
         r.pop("_sort", None)
+
+    # How much of each column Kalash backs (taken from it, or the same on it).
+    for col in columns:
+        filled = [r for r in rows if r["values"].get(col["key"]) is not None]
+        col["lines"] = len(filled)
+        col["kalash_lines"] = sum(1 for r in filled if col["key"] in r.get("kalash", ()))
+        col["kalash_same"] = sum(1 for r in filled if col["key"] in r.get("same", ()))
 
     return JsonResponse(
         {
@@ -541,6 +573,34 @@ def fundamental_matrix_api(request):
             "rows": rows,
         }
     )
+
+
+KALASH_REMARK = "Kalash Stock"   # services/kalash_fundamentals.REMARK
+
+
+def _kalash_agreement(sym, fs_type, items, period_set):
+    """Mark matrix cells whose figure Kalash Stock publishes too (``row["same"]``)."""
+    import json as _json
+
+    from core_analysis.models import KalashStatement
+    from core_analysis.services import kalash_fundamentals as kf
+
+    stmts = [s for s in KalashStatement.objects.filter(ticker=sym, fs_type=fs_type)
+             if (s.fiscal_year_ad, s.quarter) in period_set]
+    if not stmts:
+        return
+    mapping = kf.load_mapping() or {}
+    sector = kf._sectors([sym]).get(sym)
+    lines = (mapping.get(sector) or {}).get(fs_type) or {}
+    for s in stmts:
+        key = f"{s.fiscal_year_ad}|{s.quarter}"
+        for kkey, line in kf._keys(_json.loads(s.items)):
+            it = items.get(lines.get(kkey))
+            if it is None or line["value"] is None or key in it.get("kalash", ()):
+                continue
+            ours = it["values"].get(key)
+            if ours is not None and abs(ours - line["value"]) <= 1:
+                it.setdefault("same", []).append(key)
 
 
 # ── Growth & Value scoring model (Morningstar-style), sector-wide ────────────

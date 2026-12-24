@@ -10,10 +10,10 @@ which the Stock 360 overview cards read.
 
 import time
 
-import requests
 from django.core.management.base import BaseCommand
 
-from core_analysis.services.funda_financials import sync_symbol, _BASE, _UA
+from core_analysis.models import FinancialStatement, MutualFundNav
+from core_analysis.services.funda_financials import sector_symbols, sync_symbol
 
 
 class Command(BaseCommand):
@@ -48,10 +48,20 @@ class Command(BaseCommand):
         self.stdout.write(f"\nSynced {ok}/{len(symbols)} symbols.")
 
     def _all_symbols(self):
-        try:
-            r = requests.get(f"{_BASE}/api/companies", headers={"User-Agent": _UA}, timeout=15)
-            r.raise_for_status()
-            return [c["symbol"] for c in r.json().get("results", []) if c.get("symbol")]
-        except Exception as exc:
-            self.stderr.write(f"Could not list companies: {exc}")
-            return []
+        # The source's unfiltered list returns Commercial Banks only (19 of ~280),
+        # so walk it sector by sector.
+        sectors = (
+            FinancialStatement.objects.order_by()
+            .values_list("sector", flat=True).distinct()
+        )
+        symbols = set()
+        for sector in sectors:
+            found = sector_symbols(sector)
+            if found is None:
+                self.stderr.write(f"Could not list companies for {sector}.")
+            else:
+                symbols.update(found)
+        # Closed-end schemes filed under an equity sector (LSH12, RSY2, SAEF2)
+        # have no statements to pull; anything with a NAV row is a fund.
+        symbols -= set(MutualFundNav.objects.values_list("symbol", flat=True).distinct())
+        return sorted(symbols)

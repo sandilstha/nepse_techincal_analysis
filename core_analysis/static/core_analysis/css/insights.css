@@ -369,7 +369,9 @@ body {
 
 /* ── Sector Index Comparison card ─────────────────────────────────────── */
 .mi-chart-compare { min-height: 460px; }
-.mi-range { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+/* flex-wrap + max-width: on a phone the 7-button Sector Turnover row wraps instead
+   of pushing the page wider than the screen (which made Android zoom the page out). */
+.mi-range { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .mi-range-btn {
   font: inherit; font-size: var(--fs-xs); font-weight: 600;
   color: var(--ink-2); background: transparent;
@@ -738,3 +740,33 @@ body:not(.mi-feed-delayed) .mi-stale-hint { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .mi-empty.mi-loading::after { animation: none; opacity: .6; }
 }
+
+/* Phones: the Sector Turnover chart turns into horizontal bars (insights.js sizes
+   it to one row per sector), so let its box grow to that height. */
+@media (max-width: 560px) {
+  .mi-sector-compare-row .mi-sector-card .mi-chart { height: auto; min-height: 260px; }
+}
+
+/* Index Contributors: "View all" list (index-contributors.js) */
+.mi-contrib-all-btn { margin-left: auto; border: 1px solid var(--line); background: var(--surface-2, transparent); color: var(--ink-1);
+  border-radius: 8px; padding: 4px 12px; font-weight: 700; font-size: var(--fs-xs); cursor: pointer; }
+.mi-contrib-all-btn:hover { border-color: var(--accent); color: var(--accent); }
+.mi-contrib-all { margin-top: var(--sp-4); border-top: 1px solid var(--line); padding-top: var(--sp-3); }
+.mi-ca-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: var(--sp-2); }
+.mi-ca-bar input, .mi-ca-bar select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px;
+  background: var(--surface, transparent); color: var(--ink-1); font-size: var(--fs-sm); }
+.mi-ca-note { margin-left: auto; color: var(--ink-3); font-size: var(--fs-xs); }
+.mi-ca-body { max-height: 560px; overflow: auto; }
+.mi-ca-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mi-ca-table th { position: sticky; top: 0; background: var(--surface, #fff); text-align: left; padding: 7px 8px;
+  border-bottom: 2px solid var(--line); cursor: pointer; white-space: nowrap; font-size: var(--fs-xs); }
+.mi-ca-table th.on { color: var(--accent); }
+.mi-ca-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mi-ca-table td small { display: block; color: var(--ink-3); font-size: .8em; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+.mi-ca-table .num { text-align: right; }
+.mi-ca-table .up { color: var(--up); }
+.mi-ca-table .down { color: var(--down); }
+.mi-ca-n, .mi-ca-sec { color: var(--ink-3); }
+.mi-ca-barcell { width: 22%; min-width: 120px; }
+.mi-ca-foot { color: var(--ink-3); font-size: var(--fs-xs); margin-top: var(--sp-2); }
+.mi-ca-barcell .mi-contrib-track { display: block; }

@@ -1,0 +1,38 @@
+/* NRB monthly bank statistics: Stock 360 card + Fundamentals "Banks (NRB)" tab. */
+.nrb-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.nrb-kpi { border: 1px solid var(--line, #2a3142); border-radius: var(--radius-sm, 8px); padding: 9px 11px; background: var(--surface-2, transparent); }
+.nrb-kpi .k { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3, #8a93a6); }
+.nrb-kpi .v { font-size: 1.12rem; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; color: var(--ink-1, inherit); }
+.nrb-kpi .s { font-size: .7rem; color: var(--ink-3, #8a93a6); margin-top: 2px; }
+.nrb-up { color: var(--up, #16a34a); }
+.nrb-down { color: var(--down, #dc2626); }
+.nrb-muted { color: var(--ink-3, #8a93a6); }
+
+.nrb-sub { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+           color: var(--ink-3, #8a93a6); margin: 14px 0 6px; }
+.nrb-wrap { overflow: auto; max-height: 460px; border: 1px solid var(--line, #2a3142); border-radius: var(--radius-sm, 8px); }
+.nrb-table { width: 100%; border-collapse: collapse; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.nrb-table th, .nrb-table td { padding: 6px 9px; border-bottom: 1px solid var(--line, #2a3142); text-align: right; white-space: nowrap; }
+.nrb-table th { position: sticky; top: 0; background: var(--surface, #151a24); color: var(--ink-2, #b6bdcc);
+                font-weight: 700; font-size: .7rem; cursor: pointer; user-select: none; }
+.nrb-table th:first-child, .nrb-table td:first-child, .nrb-table .l { text-align: left; }
+.nrb-table th.sorted::after { content: attr(data-dir); margin-left: 3px; color: var(--accent, #3b82f6); }
+.nrb-table tbody tr:hover { background: var(--surface-2, rgba(127,127,127,.06)); }
+.nrb-table a { color: var(--accent, #3b82f6); text-decoration: none; font-weight: 700; }
+
+.nrb-bars { display: flex; align-items: flex-end; gap: 3px; height: 70px; margin: 4px 0 2px; }
+.nrb-bar { flex: 1; min-width: 6px; background: var(--up, #16a34a); opacity: .8; border-radius: 2px 2px 0 0; position: relative; }
+.nrb-bar.neg { background: var(--down, #dc2626); }
+.nrb-bar:hover { opacity: 1; }
+.nrb-barlbl { display: flex; gap: 3px; font-size: .58rem; color: var(--ink-3, #8a93a6); }
+.nrb-barlbl span { flex: 1; min-width: 6px; text-align: center; overflow: hidden; }
+
+.nrb-mix { display: grid; grid-template-columns: 150px 1fr 70px; gap: 4px 10px; align-items: center; font-size: .76rem; }
+.nrb-mix .track { height: 8px; background: var(--surface-2, rgba(127,127,127,.12)); border-radius: 4px; overflow: hidden; }
+.nrb-mix .fill { height: 100%; background: var(--accent, #3b82f6); }
+.nrb-mix .pct { text-align: right; font-variant-numeric: tabular-nums; }
+
+.nrb-note { font-size: .72rem; color: var(--ink-3, #8a93a6); margin-top: 10px; line-height: 1.5; }
+.nrb-empty { padding: 14px; color: var(--ink-3, #8a93a6); font-size: .82rem; }
+.nrb-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 900px) { .nrb-two { grid-template-columns: 1fr; } }

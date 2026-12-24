@@ -39,6 +39,12 @@ class CompanyProfile(models.Model):
     security_name = models.CharField(max_length=255, help_text="Maps to company_name")
     sector_name = models.CharField(max_length=100, null=True, blank=True, help_text="Maps to sector")
     status = models.CharField(max_length=50, default="Active")
+    # Filled by sync_company_details (Hathway Stock companies page); NULL until synced.
+    nepse_code = models.IntegerField(null=True, blank=True, db_index=True,
+                                     help_text="NEPSE security id (official daily-price feed wins over the page)")
+    is_trading = models.BooleanField(null=True, blank=True, help_text="Currently trading on NEPSE (Yes/No)")
+    listing_date = models.DateField(null=True, blank=True, help_text="Listing date on NEPSE (AD)")
+    details_synced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'nepse_company_profiles'
@@ -822,6 +828,13 @@ class FundaFundamentalSnapshot(models.Model):
     period = models.CharField(max_length=20, help_text="e.g. '2024/25 Q4'")
     fiscal_year_ad = models.CharField(max_length=10, blank=True, default="")
     quarter = models.PositiveSmallIntegerField(default=0)
+    # ``period`` above dates the KeyStats the Stock 360 cards show. The source
+    # publishes a new quarter's statements first, so the newest data actually
+    # saved can be later than that; the sync panel reports this one.
+    latest_period = models.CharField(
+        max_length=20, blank=True, default="", db_default="",
+        help_text="Newest quarter saved to FinancialStatement, any statement",
+    )
 
     ks = models.JSONField(default=dict, help_text="Canonical keystats: eps, pe, roe, …")
     trend = models.JSONField(default=list, help_text="Annual revenue / net-income points")
@@ -1389,3 +1402,640 @@ class MarketDepthSnapshot(models.Model):
 
     def __str__(self):
         return f"{self.symbol} @ {self.captured_at:%Y-%m-%d %H:%M:%S}"
+
+
+class HydroPlant(models.Model):
+    """A power plant (>1 MW) in DoED's Royalty Management System register.
+
+    Source: http://36.253.137.33/rmsdoed/Core/Home/PlantIndex. ``doed_id`` is
+    DoED's own plant id (the same id the energy page takes as ``PlantId``).
+    ``symbol`` is the matched NEPSE listing of the promoter company, blank for
+    NEA-owned and unlisted promoters. Dates are Bikram Sambat strings as DoED
+    publishes them (``2060/05/07``).
+    """
+    doed_id = models.IntegerField(primary_key=True)
+    license_no = models.CharField(max_length=20, blank=True, default="")
+    name = models.CharField(max_length=255)
+    company_doed_id = models.IntegerField(null=True, blank=True)
+    company_name = models.CharField(max_length=255, blank=True, default="")
+    symbol = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    address = models.CharField(max_length=255, blank=True, default="")
+    river = models.CharField(max_length=120, blank=True, default="")
+    capacity_kw = models.FloatField(null=True, blank=True)
+    issue_date_bs = models.CharField(max_length=10, blank=True, default="")
+    cod_bs = models.CharField(max_length=10, blank=True, default="")
+    validity_bs = models.CharField(max_length=10, blank=True, default="")
+    # Location, from the plant's DoED detail page. DoED's own lat/lon fields
+    # are often blank, in DMS ranges, or placeholders outside Nepal, so
+    # loc_source records what the map uses: "doed" (parsed and inside the
+    # plant's district), "naxa" (Nepal Hydropower Portal table,
+    # DoED-derived), "manual" (hand-checked, MANUAL_COORDS in
+    # services/doed_hydro.py), "district" (district centre, approximate) or "".
+    district = models.CharField(max_length=60, blank=True, default="")
+    province = models.CharField(max_length=40, blank=True, default="")
+    municipality = models.CharField(max_length=120, blank=True, default="")
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    loc_source = models.CharField(max_length=10, blank=True, default="")
+    coords_raw = models.CharField(max_length=255, blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_plants"
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.capacity_kw or 0:.0f} kW)"
+
+
+class HydroEnergyMonth(models.Model):
+    """One plant-month of energy sold to NEA, from DoED's Energy Generation page.
+
+    ``revenue`` is DoED's "Amount paid by NEA" — the plant's energy sales for the
+    month. ``royalty`` / ``royalty_chargeable`` gives the effective energy-royalty
+    rate (2% in the first 15 years after COD, 10% after).
+    """
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="months")
+    fiscal_year = models.CharField(max_length=8)          # "082/83"
+    # Actual BS month of the energy. DoED labels each row one month early
+    # (FY 082/83 runs 2082/3 .. 2083/2 for Shrawan 2082 .. Ashadh 2083), so the
+    # sync stores label + 1 here and keeps DoED's own label in doed_label.
+    bs_year = models.IntegerField()
+    bs_month = models.IntegerField()
+    doed_label = models.CharField(max_length=8, blank=True, default="")
+    metered_kwh = models.FloatField(null=True, blank=True)
+    additional_kwh = models.FloatField(null=True, blank=True)
+    total_kwh = models.FloatField(null=True, blank=True)
+    rate = models.FloatField(null=True, blank=True)
+    revenue = models.FloatField(null=True, blank=True)
+    royalty_chargeable = models.FloatField(null=True, blank=True)
+    royalty = models.FloatField(null=True, blank=True)
+    remarks = models.CharField(max_length=255, blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_energy_months"
+        unique_together = ("plant", "bs_year", "bs_month")
+        ordering = ["plant_id", "bs_year", "bs_month"]
+
+
+class HydroRoyaltyYear(models.Model):
+    """A plant's royalty account for one fiscal year (DoED RoyaltyReceivedPlantWise).
+
+    due is the balance still unpaid (previous balance + receivable -
+    received). Royalty is ~2% of sales, so a company that leaves a completed
+    year's royalty unpaid is usually short of cash (SOHL, FY 082/83).
+    """
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="royalty_years")
+    fiscal_year = models.CharField(max_length=8)
+    prev_balance = models.FloatField(null=True, blank=True)
+    receivable = models.FloatField(null=True, blank=True)
+    received = models.FloatField(null=True, blank=True)
+    due = models.FloatField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "doed_hydro_royalty_years"
+        unique_together = ("plant", "fiscal_year")
+
+
+class PromoterLockIn(models.Model):
+    """Promoter / MF lock-in periods per listed company (one row per symbol).
+
+    Source: analytics.hathwaystock.com.np/companies/lock-ins/ (sync_lockins).
+    When a promoter lock-in ends, a large block of shares may become sellable,
+    so an expiry within ~90 days is a supply-overhang warning. BS dates are
+    kept as text exactly as published; NULL means "-" (none / not published).
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    listed_date = models.DateField(null=True, blank=True)
+    listed_date_bs = models.CharField(max_length=10, blank=True, default="")
+    ltp = models.FloatField(null=True, blank=True)
+    shares_outstanding = models.BigIntegerField(null=True, blank=True)
+    shares_floated = models.BigIntegerField(null=True, blank=True)
+    promoter_shares = models.BigIntegerField(null=True, blank=True)
+    promoter_lockin_till = models.DateField(null=True, blank=True, db_index=True)
+    promoter_lockin_till_bs = models.CharField(max_length=10, blank=True, default="")
+    locked_shares = models.BigIntegerField(null=True, blank=True)  # source "-1" = unknown -> NULL
+    mf_lockin_till = models.DateField(null=True, blank=True, db_index=True)
+    mf_lockin_till_bs = models.CharField(max_length=10, blank=True, default="")
+    source = models.CharField(max_length=40, default="hathwaystock")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "promoter_lockins"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} lock-in till {self.promoter_lockin_till or '-'}"
+
+
+class HydroCompanyResearch(models.Model):
+    """Analyst view of one listed hydropower company (one row per symbol).
+
+    Source: a published Google Sheet, "Core Database" tab (sync_hydro_research,
+    daily 09:00). Capacity is the company's *direct* MW, not part-owned subsidiaries.
+    Text fields are kept exactly as written in the sheet.
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    company = models.CharField(max_length=255, blank=True, default="")
+    review_priority = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    risk_tags = models.CharField(max_length=255, blank=True, default="")
+    capacity_mw = models.FloatField(null=True, blank=True)
+    project_stage = models.CharField(max_length=40, blank=True, default="")
+    contracted_gwh = models.FloatField(null=True, blank=True)
+    energy_basis = models.CharField(max_length=60, blank=True, default="")
+    mcap_per_gwh = models.FloatField(null=True, blank=True)
+    mcap_per_mw = models.FloatField(null=True, blank=True)
+    issuer_rating = models.CharField(max_length=40, blank=True, default="")
+    rating_band = models.CharField(max_length=40, blank=True, default="")
+    rating_agency = models.CharField(max_length=40, blank=True, default="")
+    rating_date = models.DateField(null=True, blank=True)
+    rating_date_raw = models.CharField(max_length=20, blank=True, default="")
+    direct_projects = models.TextField(blank=True, default="")
+    investments = models.TextField(blank=True, default="")
+    construction_progress = models.TextField(blank=True, default="")
+    watchouts = models.TextField(blank=True, default="")
+    promoters = models.TextField(blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_company_research"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.capacity_mw or 0:g} MW ({self.review_priority or '-'})"
+
+
+class LiveFloorsheetTrade(models.Model):
+    """One trade from the in-house live floorsheet feed, captured during market hours.
+
+    Source: the NEPSE UI app on the office LAN (``LIVE_FLOORSHEET_URL``, default
+    http://192.168.1.29:5173/api/live-floorsheet/), which answers only 11:00-15:00 NPT.
+    Polled every minute by sync_live_floorsheet. Keyed on the exchange contract id, so
+    re-polling never duplicates. The official end-of-day floorsheet (NepseFloorsheet)
+    remains the record of truth; this table is the intraday view. ``raw`` keeps the
+    feed's row as received.
+    """
+    contract_id = models.CharField(max_length=40, unique=True)
+    business_date = models.DateField(db_index=True)
+    trade_time = models.DateTimeField(null=True, blank=True, db_index=True)
+    symbol = models.CharField(max_length=30, db_index=True)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    quantity = models.BigIntegerField(null=True, blank=True)
+    amount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    buyer = models.IntegerField(null=True, blank=True)
+    seller = models.IntegerField(null=True, blank=True)
+    raw = models.JSONField(default=dict, blank=True)
+    captured_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "live_floorsheet_trades"
+        ordering = ["-trade_time", "-contract_id"]
+        indexes = [models.Index(fields=["business_date", "symbol"])]
+
+    def __str__(self):
+        return f"{self.symbol} {self.quantity}@{self.rate} ({self.contract_id})"
+
+
+class HydroDisruption(models.Model):
+    """A plant-month whose energy sales fell sharply against the same month a year earlier.
+
+    Detected from DoED monthly data (detect_hydro_disruptions, after every DoED sync): a month
+    down by ``DROP_FLAG_PCT`` or more, or zero after a producing month. Kept as a permanent
+    record with the revenue lost; ``cause`` (flood, landslide, maintenance, grid curtailment
+    ...) is filled in by hand on the Hydropower desk and survives re-detection.
+    """
+    KIND_CHOICES = [("stopped", "Stopped (zero generation)"), ("drop", "Big drop")]
+    plant = models.ForeignKey(HydroPlant, on_delete=models.CASCADE, related_name="disruptions")
+    bs_year = models.IntegerField()
+    bs_month = models.IntegerField()
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    gwh = models.FloatField()
+    prev_gwh = models.FloatField()
+    yoy_pct = models.FloatField()
+    revenue_m = models.FloatField(null=True, blank=True)
+    prev_revenue_m = models.FloatField(null=True, blank=True)
+    revenue_loss_m = models.FloatField(null=True, blank=True, help_text="Last year's sales minus this month's, Rs million")
+    cause = models.CharField(max_length=255, blank=True, default="")
+    detected_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_disruptions"
+        unique_together = ("plant", "bs_year", "bs_month")
+        ordering = ["-bs_year", "-bs_month", "plant_id"]
+
+    def __str__(self):
+        return f"{self.plant_id} {self.bs_year}/{self.bs_month:02d} {self.kind} {self.yoy_pct:.0f}%"
+
+
+class HydroResearchEdit(models.Model):
+    """Our own edits to one company's analyst-research row, kept apart from the synced sheet.
+
+    The daily sync rewrites hydro_company_research from the Google Sheet, so edits made on
+    the Hydropower desk live here instead: ``overrides`` maps a field name to our value and
+    wins over the sheet's value when the row is shown; ``my_notes`` is free text. Removing a
+    key from ``overrides`` ("reset to sheet") shows the sheet's value again.
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    overrides = models.JSONField(default=dict, blank=True)
+    my_notes = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "hydro_research_edits"
+
+    def __str__(self):
+        return f"{self.symbol}: {len(self.overrides)} edited field(s)"
+
+
+class NeaEnergyDay(models.Model):
+    """NEA homepage "Energy Details" panel, one row per day it was read (sync_nea_energy, daily).
+
+    ``published_on`` is the date the panel was read; NEA's figures describe the day before.
+    Energy in MWh, peaks in MW. NULL = not shown on the page that day.
+    """
+    published_on = models.DateField(unique=True)
+    nea_mwh = models.FloatField(null=True, blank=True)
+    nea_subsidiary_mwh = models.FloatField(null=True, blank=True)
+    ipp_mwh = models.FloatField(null=True, blank=True)
+    import_mwh = models.FloatField(null=True, blank=True)
+    export_mwh = models.FloatField(null=True, blank=True)
+    interruption_mwh = models.FloatField(null=True, blank=True)
+    total_demand_mwh = models.FloatField(null=True, blank=True)
+    national_demand_mwh = models.FloatField(null=True, blank=True)
+    total_peak_mw = models.FloatField(null=True, blank=True)
+    national_peak_mw = models.FloatField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nea_energy_days"
+        ordering = ["-published_on"]
+
+    def __str__(self):
+        return f"NEA energy {self.published_on}"
+
+
+class DebentureAuction(models.Model):
+    """A debenture auction we plan to bid in (e.g. the NEA Retirement Fund sale).
+
+    Lots (debentures on offer) and fund budgets hang off it. Prices and YTM are
+    never stored: the Debenture Auction tab recomputes them from the latest
+    NEPSE close every time, so the sheet cannot go stale.
+    """
+    name = models.CharField(max_length=120, unique=True)
+    auction_date = models.DateField(null=True, blank=True)
+    target_ytm_low = models.FloatField(default=6.0, help_text="First target YTM %, for the bid-price column")
+    target_ytm_high = models.FloatField(default=7.0, help_text="Second target YTM %")
+    buy_target = models.CharField(max_length=120, blank=True, default="", help_text="e.g. 'around 12-15 crore'")
+    source_file = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "debenture_auctions"
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.name
+
+
+class DebentureAuctionLot(models.Model):
+    """One debenture offered in an auction: units on offer, terms, and our planned bid."""
+    auction = models.ForeignKey(DebentureAuction, on_delete=models.CASCADE, related_name="lots")
+    symbol = models.CharField(max_length=30)
+    units = models.BigIntegerField(null=True, blank=True)
+    coupon_pct = models.FloatField(null=True, blank=True)
+    maturity_date = models.DateField(null=True, blank=True)
+    frequency = models.PositiveSmallIntegerField(default=2, help_text="Coupons per year")
+    par_value = models.FloatField(default=1000.0)
+    bid_rate = models.FloatField(null=True, blank=True, help_text="Our planned bid price per unit")
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "debenture_auction_lots"
+        ordering = ["auction", "position", "symbol"]
+        constraints = [models.UniqueConstraint(fields=["auction", "symbol"], name="uniq_auction_lot_symbol")]
+
+    def __str__(self):
+        return f"{self.auction_id}:{self.symbol}"
+
+
+class DebentureAuctionFund(models.Model):
+    """Budget one fund puts into an auction (e.g. SFF Rs 4 crore)."""
+    auction = models.ForeignKey(DebentureAuction, on_delete=models.CASCADE, related_name="funds")
+    fund = models.CharField(max_length=60)
+    budget = models.FloatField()
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "debenture_auction_funds"
+        ordering = ["auction", "position"]
+
+    def __str__(self):
+        return f"{self.fund} {self.budget:,.0f}"
+
+
+class ChecklistPick(models.Model):
+    """One Daily Checklist pick (Selected or Top 5) on one session — the track record.
+
+    Written by daily_checklist.save_snapshot (daily task + whenever the tab rebuilds) and by
+    backfill_checklist (source="backfill": past sessions re-run with today's P/E and lock-in
+    data, so an estimate). Forward returns are computed on read from daily prices.
+    """
+    session = models.DateField(db_index=True)
+    symbol = models.CharField(max_length=20)
+    best_rank = models.PositiveSmallIntegerField(null=True, blank=True)   # 1-5 = Top pick
+    verdict = models.CharField(max_length=10)                             # Selected
+    strength = models.FloatField(null=True, blank=True)
+    score = models.PositiveSmallIntegerField()
+    close = models.FloatField()
+    sector = models.CharField(max_length=100, blank=True, default="")
+    source = models.CharField(max_length=10, default="live")              # live / backfill
+    created_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "daily_checklist_picks"
+        unique_together = ("session", "symbol")
+        ordering = ["-session", "best_rank", "symbol"]
+
+    def __str__(self):
+        return f"{self.session} {self.symbol} {'Top ' + str(self.best_rank) if self.best_rank else self.verdict}"
+
+
+class ListedShares(models.Model):
+    """Listed share count per equity, from NEPSE's security details (via our NEPSE-API).
+
+    NEPSE's index is market-cap weighted: market cap = listed shares x price. With these
+    counts and the live prices we compute each stock's index points ourselves
+    (services/index_contributors.py). Refreshed weekly by sync_listed_shares (bonus and
+    right shares change the count).
+    """
+    symbol = models.CharField(max_length=20, primary_key=True)
+    security_id = models.IntegerField(null=True, blank=True)
+    security_name = models.CharField(max_length=255, blank=True, default="")
+    sector = models.CharField(max_length=100, blank=True, default="")
+    instrument = models.CharField(max_length=10, blank=True, default="")      # EQ, MF, ...
+    listed_shares = models.BigIntegerField()
+    public_shares = models.BigIntegerField(null=True, blank=True)
+    promoter_shares = models.BigIntegerField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nepse_listed_shares"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.listed_shares:,}"
+
+
+class NrbInstitution(models.Model):
+    """A bank / financial institution as NRB names it in its monthly statistics.
+
+    NRB's bank-wise sheets use their own short codes ("Kumari", "Global",
+    "Citizen"); this maps each to its NEPSE symbol, matched by full name from the
+    file's own name list (sheet C16). ``symbol`` is blank for institutions that
+    are not listed (e.g. RBB).
+    """
+    nrb_code = models.CharField(max_length=40, primary_key=True)
+    full_name = models.CharField(max_length=255, blank=True, default="")
+    group = models.CharField(max_length=40, blank=True, default="",
+                             help_text="Commercial Bank / Development Bank / Finance Company / ...")
+    symbol = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_institution"
+        ordering = ["nrb_code"]
+
+    def __str__(self):
+        return f"{self.nrb_code} -> {self.symbol or '-'}"
+
+
+class NrbBfiMonthly(models.Model):
+    """One line item of one institution for one month, from NRB's
+    "Banking and Financial Statistics, Monthly" workbook.
+
+    sheet: BS = statement of assets & liabilities (C8), PL = profit & loss (C9,
+    fiscal-year-to-date), LOAN = loans by sector / product / collateral (C10).
+    ``item`` is the line's path ("Liabilities / DEPOSITS / Savings"), stable across
+    months even when NRB renumbers lines. Values are Rs million, as published.
+    """
+    period = models.CharField(max_length=7, db_index=True, help_text="BS year-month, e.g. 2083-07")
+    sheet = models.CharField(max_length=4)
+    nrb_code = models.CharField(max_length=40, db_index=True)
+    item = models.CharField(max_length=255)
+    position = models.IntegerField(default=0)
+    value = models.DecimalField(max_digits=20, decimal_places=4, null=True)
+
+    class Meta:
+        db_table = "nrb_bfi_monthly"
+        unique_together = (("period", "sheet", "nrb_code", "item"),)
+        indexes = [models.Index(fields=["nrb_code", "sheet", "period"])]
+
+    def __str__(self):
+        return f"{self.period} {self.nrb_code} {self.sheet} {self.item}"
+
+
+class NrbMonthlyFile(models.Model):
+    """Each monthly workbook loaded, so a sync only downloads new months."""
+    period = models.CharField(max_length=7, primary_key=True)
+    label = models.CharField(max_length=80, blank=True, default="", help_text="e.g. 2083-07(Mid Nov, 2026)")
+    url = models.URLField(max_length=500)
+    rows = models.IntegerField(default=0)
+    institutions = models.IntegerField(default=0)
+    loaded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_monthly_file"
+        ordering = ["-period"]
+
+
+class NrbKfi(models.Model):
+    """NRB quarterly "Key Financial Indicators" of commercial banks, one metric per row.
+
+    Source: https://www.nrb.org.np/category/key-financial-indicators/?department=bsd
+    (one PDF per quarter). Metrics: capital (core_capital, car, ccar), liquidity
+    (cd_ratio, net_liquidity, slr), base_rate, spread, npl, net_npl, priority-sector
+    shares. Percentages as published; amounts in Rs million. ``period`` is the BS
+    year-month of the quarter end (Ashwin = -06, Poush = -09, Chaitra = -12, Ashadh = -03),
+    so it lines up with NrbBfiMonthly. ``nrb_code`` is blank for banks that have since
+    merged away and no longer appear in the monthly statistics.
+    """
+    period = models.CharField(max_length=7, db_index=True)
+    bank_name = models.CharField(max_length=160)
+    nrb_code = models.CharField(max_length=40, blank=True, default="", db_index=True)
+    metric = models.CharField(max_length=40)
+    value = models.DecimalField(max_digits=20, decimal_places=4, null=True)
+
+    class Meta:
+        db_table = "nrb_kfi"
+        unique_together = (("period", "bank_name", "metric"),)
+
+
+class NrbKfiFile(models.Model):
+    """Each quarterly KFI file loaded."""
+    period = models.CharField(max_length=7, primary_key=True)
+    label = models.CharField(max_length=120, blank=True, default="")
+    url = models.URLField(max_length=500)
+    banks = models.IntegerField(default=0)
+    metrics = models.CharField(max_length=400, blank=True, default="")
+    loaded_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "nrb_kfi_file"
+        ordering = ["-period"]
+
+
+class AdjustedPrice(models.Model):
+    """Bonus/rights-adjusted daily prices, computed HERE (services/price_adjust).
+
+    Replaces the upstream ``nepse_todayprice_adj`` feed, which froze on
+    2026-07-10 when its host went offline. Built from NEPSE's own daily rows:
+    on an ex-date NEPSE's ``previous_close`` is the adjusted prior close, so
+    ``previous_close / prior close`` is the factor for every earlier bar. The
+    latest session is the anchor (adjusted == traded price); ``factor`` is the
+    cumulative multiplier applied to this row's raw prices.
+    """
+    symbol = models.CharField(max_length=20, db_index=True)
+    business_date = models.DateField(db_index=True)
+    open_price = models.DecimalField(max_digits=12, decimal_places=2)
+    high_price = models.DecimalField(max_digits=12, decimal_places=2)
+    low_price = models.DecimalField(max_digits=12, decimal_places=2)
+    close_price = models.DecimalField(max_digits=12, decimal_places=2)
+    open_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    high_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    low_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    close_price_adj = models.DecimalField(max_digits=12, decimal_places=2)
+    factor = models.DecimalField(max_digits=16, decimal_places=10)
+    volume = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = "price_adjusted"
+        unique_together = ("symbol", "business_date")
+        ordering = ["symbol", "business_date"]
+
+
+class PriceAdjustmentEvent(models.Model):
+    """One corporate-action price adjustment (ex-date) found in NEPSE's data,
+    labelled from the dividend history where a bonus record matches."""
+    symbol = models.CharField(max_length=20, db_index=True)
+    ex_date = models.DateField(db_index=True)
+    factor = models.DecimalField(max_digits=12, decimal_places=8,
+                                 help_text="previous_close(ex) / close(day before)")
+    prior_close = models.DecimalField(max_digits=12, decimal_places=2)
+    adjusted_prior_close = models.DecimalField(max_digits=12, decimal_places=2)
+    reason = models.CharField(max_length=60, blank=True, default="",
+                              help_text='"Bonus 10%" or "Rights / other"')
+    bonus_percent = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+    # True when a dividend record exists near the ex-date but its bonus % does
+    # not explain the factor — worth a look.
+    flagged = models.BooleanField(default=False)
+    found_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "price_adjustment_event"
+        unique_together = ("symbol", "ex_date")
+        ordering = ["-ex_date", "symbol"]
+
+
+class ComputedResult(models.Model):
+    """A finished calculation kept for fast reading (services/saved_results)."""
+    key = models.CharField(max_length=150, unique=True, help_text='e.g. "screen|1Y", "forecast|NABIL", "accumulation|1m"')
+    stamp = models.CharField(max_length=32, help_text="Hash of code version + source data; a different hash means out of date")
+    data_date = models.DateField(null=True, blank=True, help_text="Newest session in the result")
+    payload = models.TextField(help_text="The result as JSON")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "computed_result"
+        ordering = ["key"]
+
+
+class NrbRate(models.Model):
+    """One interest rate NRB publishes (services/nrb_rates), e.g. "91 Days" in Treasury bills."""
+    rate_id = models.IntegerField(primary_key=True, help_text="NRB's own id for the rate")
+    rate_type = models.CharField(max_length=30, help_text="SHORT_TERM_RATE / POLICY_RATE / LENDING_RATE")
+    section = models.CharField(max_length=30, db_index=True)
+    name = models.CharField(max_length=120)
+    position = models.IntegerField(default=0)
+    checked_at = models.DateTimeField(null=True, blank=True, help_text="Last successful check with NRB")
+
+    class Meta:
+        db_table = "nrb_rate"
+        ordering = ["position"]
+
+    def __str__(self):
+        return f"{self.section}: {self.name}"
+
+
+class NrbRateValue(models.Model):
+    """One published reading, in percent. 0 = NRB listed the date with no rate (no auction / not reported).
+
+    ``seq`` separates different values NRB lists for the same date, in NRB's order (the last one is
+    the current one). Exact repeats are stored once.
+    """
+    rate = models.ForeignKey(NrbRate, on_delete=models.CASCADE, related_name="values")
+    date = models.DateField(db_index=True)
+    seq = models.PositiveSmallIntegerField(default=0)
+    value = models.DecimalField(max_digits=9, decimal_places=4)
+    loaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "nrb_rate_value"
+        unique_together = (("rate", "date", "seq"),)
+        ordering = ["rate", "date", "seq"]
+
+
+class KalashStatement(models.Model):
+    """One statement for one quarter exactly as Kalash Stock publishes it.
+
+    Filled by ``sync_kalash`` (services/kalash_fundamentals.py). ``items`` is the
+    JSON list of lines in Kalash's own order: [{"name", "level", "bold", "value"}],
+    values in Rs. '000 like fundamentals_financialstatdbs. fs_type is BS, IS or
+    KF (key financials, kept for reference only). The BS and IS lines are copied
+    into fundamentals_financialstatdbs ahead of the funda.aurasrp figures; every
+    change is logged in KalashChange.
+    """
+    ticker = models.CharField(max_length=20, db_index=True)
+    fs_type = models.CharField(max_length=4)
+    fiscal_year_ad = models.CharField(max_length=10)      # '2026/27'
+    quarter = models.PositiveSmallIntegerField()
+    items = models.TextField()
+    fetched_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "kalash_statement"
+        unique_together = (("ticker", "fs_type", "fiscal_year_ad", "quarter"),)
+        ordering = ["ticker", "fs_type", "fiscal_year_ad", "quarter"]
+
+    def __str__(self):
+        return f"{self.ticker} {self.fs_type} {self.fiscal_year_ad} Q{self.quarter}"
+
+
+class KalashChange(models.Model):
+    """Each figure Kalash changed (or was refused for) in fundamentals_financialstatdbs.
+
+    ``old_amount`` is the figure before Kalash's first change (NULL when Kalash
+    added a line we did not have), so ``sync_kalash --undo`` can put it back.
+    status: applied / rejected (reason says which check failed; ours was kept).
+    """
+    ticker = models.CharField(max_length=20, db_index=True)
+    fs_type = models.CharField(max_length=4)
+    fiscal_year_ad = models.CharField(max_length=10)
+    quarter = models.PositiveSmallIntegerField()
+    item_code = models.CharField(max_length=80)
+    kalash_item = models.CharField(max_length=255, blank=True, default="")
+    old_amount = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True)
+    new_amount = models.DecimalField(max_digits=20, decimal_places=4)
+    status = models.CharField(max_length=10, default="applied")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    changed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "kalash_change"
+        unique_together = (("ticker", "fs_type", "fiscal_year_ad", "quarter", "item_code"),)
+        ordering = ["ticker", "fiscal_year_ad", "quarter", "fs_type", "item_code"]

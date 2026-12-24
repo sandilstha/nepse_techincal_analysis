@@ -1,0 +1,221 @@
+{# Statistics desk SOP. Figures and limits quoted here come from services/quant_stats.py; change both together. #}
+<div class="qd-sop">
+  <p class="qd-read">This is the standard operating procedure for the Statistics tab: where the data comes from, how each figure is calculated, how to use each page, and when not to trust a number. The figures describe the past. They do not predict returns.</p>
+  <ul class="qd-toc">
+    <li><a href="#sop-1">1. Data</a></li><li><a href="#sop-2">2. Period and interval</a></li><li><a href="#sop-3">3. Beta</a></li>
+    <li><a href="#sop-4">4. Statistics</a></li><li><a href="#sop-5">5. Other measures</a></li><li><a href="#sop-6">6. How to use each page</a></li>
+    <li><a href="#sop-7">7. Checks before you rely on a figure</a></li><li><a href="#sop-8">8. Limits</a></li><li><a href="#sop-9">9. Forecast</a></li>
+  </ul>
+
+  <h2 id="sop-1">1. Data</h2>
+  <ol>
+    <li><b>Stock and fund prices</b> are daily closes from our own adjusted price table, starting in November 2022. They are adjusted for bonus and rights shares. Cash dividends are not added.</li>
+    <li><b>Index values</b> are daily closes of NEPSE and the sector indices. This tab uses them from January 2010.</li>
+    <li><b>Updating.</b> New prices arrive with the sync after the market closes, at about 15:15. The sync then calculates the screener and saves it in the database, so the page only reads it. A stock’s forecast is calculated and saved the first time someone opens it. If a price changes, the saved result is dropped and calculated again.</li>
+    <li><b>Securities covered.</b> The screener lists ordinary shares, mutual funds and indices that traded in the last 30 days. Debentures, preference shares and promoter shares are left out.</li>
+    <li><b>Cleaning.</b> NEPSE's widest daily limit is 15%, so a larger one-day move is a data or corporate-action break, not a real return. It is left out of the risk figures and the symbol is tagged “check”.</li>
+  </ol>
+
+  <h2 id="sop-2">2. Period and interval</h2>
+  <p><b>Period</b> is how far back to look: 1, 2 or 3 years, or all history. <b>Interval</b> is the length of each return inside that period: one day, one week or one month.</p>
+  <p class="qd-f">return for an interval = last close of this interval ÷ last close of the previous interval − 1</p>
+  <div class="qd-scroll"><table class="qd-table"><thead><tr><th scope="col">Interval</th><th scope="col">Closing price used</th><th scope="col">Fewest returns needed</th><th scope="col">Suggested period</th><th scope="col">Best for</th></tr></thead><tbody>
+    <tr><td>Daily</td><td>Every session</td><td>60</td><td>1 to 2 years</td><td>Short-term risk; stocks that trade every day</td></tr>
+    <tr><td>Weekly</td><td>Last close of each week, Monday to Sunday</td><td>26</td><td>2 to 3 years</td><td>Normal use: the main beta on this site</td></tr>
+    <tr><td>Monthly (EN)</td><td>Last close of each English month</td><td>18</td><td>3 years or all</td><td>Long-term holding</td></tr>
+    <tr><td>Monthly (BS)</td><td>Last close of each Nepali month, by the exact BS calendar</td><td>18</td><td>3 years or all</td><td>Comparing with fiscal-year and quarterly results</td></tr>
+  </tbody></table></div>
+  <p>A month still in progress is left out, because a few days are not a monthly return. This is why 1 year shows no monthly figures: it holds only 11 or 12 full months. A week in progress is included, so weekly figures can shift slightly until Friday.</p>
+
+  <h2 id="sop-3">3. Beta</h2>
+  <p>Beta shows how much a stock has moved, on average, for each 1% move in NEPSE. The formula is the same for daily, weekly and monthly beta. Only the returns that go into it change.</p>
+  <p class="qd-f">beta = covariance(stock returns, NEPSE returns) ÷ variance(NEPSE returns)</p>
+
+  <h3>Steps</h3>
+  <ol>
+    <li>Take the stock's adjusted closes and the NEPSE closes for the chosen period.</li>
+    <li>Keep the last close of each day, week or month.</li>
+    <li>Match the two lists. If the stock did not trade in an interval, skip that interval for both and measure the next return of both over the same longer gap.</li>
+    <li>Calculate each return, then the average return of the stock and of NEPSE.</li>
+    <li>Subtract the averages from the returns. Multiply the two differences in each row, add them up and divide by the number of returns minus 1. This is the covariance.</li>
+    <li>Square the NEPSE differences, add them up and divide by the number of returns minus 1. This is the variance of NEPSE.</li>
+    <li>Divide covariance by variance.</li>
+  </ol>
+
+  <h3>Worked example (made-up returns, five weeks)</h3>
+  <div class="qd-scroll"><table class="qd-table qd-n"><thead><tr><th scope="col">Week</th><th scope="col">NEPSE %</th><th scope="col">Stock %</th><th scope="col">NEPSE − average</th><th scope="col">Stock − average</th><th scope="col">Product</th><th scope="col">NEPSE diff. squared</th></tr></thead><tbody>
+    <tr><td>1</td><td>2.0</td><td>3.0</td><td>1.4</td><td>2.0</td><td>2.80</td><td>1.96</td></tr>
+    <tr><td>2</td><td>-1.0</td><td>-1.0</td><td>-1.6</td><td>-2.0</td><td>3.20</td><td>2.56</td></tr>
+    <tr><td>3</td><td>3.0</td><td>4.0</td><td>2.4</td><td>3.0</td><td>7.20</td><td>5.76</td></tr>
+    <tr><td>4</td><td>-2.0</td><td>-3.0</td><td>-2.6</td><td>-4.0</td><td>10.40</td><td>6.76</td></tr>
+    <tr><td>5</td><td>1.0</td><td>2.0</td><td>0.4</td><td>1.0</td><td>0.40</td><td>0.16</td></tr>
+    <tr><td>Average / total</td><td>0.6</td><td>1.0</td><td></td><td></td><td>24.00</td><td>17.20</td></tr>
+  </tbody></table></div>
+  <p>Covariance = 24.00 ÷ 4 = 6.00. Variance of NEPSE = 17.20 ÷ 4 = 4.30. Beta = 6.00 ÷ 4.30 = <b>1.40</b>. In these weeks the stock moved about 1.4% for each 1% move in NEPSE.</p>
+  <p>To check a real beta, open any stock under Stock / index detail. Its beta table lists the covariance and the NEPSE variance for all four intervals, so you can divide them yourself. Those two figures are in decimals (1% = 0.01).</p>
+
+  <h3>Reading beta</h3>
+  <div class="qd-scroll"><table class="qd-table"><thead><tr><th scope="col">Beta</th><th scope="col">Meaning</th></tr></thead><tbody>
+    <tr><td>Above 1</td><td>Moved more than NEPSE. At 1.3, a 10% market fall went with a fall of about 13% on average.</td></tr>
+    <tr><td>About 1</td><td>Moved in line with NEPSE.</td></tr>
+    <tr><td>0 to 1</td><td>Moved less than NEPSE.</td></tr>
+    <tr><td>Below 0</td><td>Tended to move the opposite way. This is rare here and often a sign of too little data.</td></tr>
+  </tbody></table></div>
+
+  <h3>How far to trust it</h3>
+  <ul>
+    <li><b>Standard error and likely range.</b> Beta is an estimate. The likely range is beta minus and plus two standard errors. If the range includes 1, you cannot say the stock is more or less sensitive than the market. Standard error = √[(1 − R²) × stock variance ÷ NEPSE variance ÷ (returns − 2)].</li>
+    <li><b>R²</b> is the share of the stock's moves that NEPSE explains, and equals correlation squared. Below about 20%, beta says little about the stock.</li>
+  </ul>
+
+  <h3>Why the three betas differ</h3>
+  <ul>
+    <li><b>Daily</b> has the most returns. It often comes out too low for stocks that trade thinly or react a day late, because the stock's move lands on a different day from NEPSE's.</li>
+    <li><b>Weekly</b> gives late moves time to show up and still has enough returns. Use it as the main figure. It is also the beta under “Vs NEPSE” and in alpha.</li>
+    <li><b>Monthly</b> has the least noise per return but very few returns: 35 in three years. One unusual month can move it a lot, so always check its likely range.</li>
+    <li><b>Monthly EN and BS</b> cut the same prices at different dates. If the two disagree widely, the monthly beta is not reliable.</li>
+  </ul>
+
+  <h2 id="sop-4">4. Statistics (daily, weekly, monthly)</h2>
+  <p>Open Screener, choose Statistics, then choose the interval. Every figure is for one interval, not one year. Max drawdown is the exception: it always uses daily closes.</p>
+  <div class="qd-scroll"><table class="qd-table"><thead><tr><th scope="col">Measure</th><th scope="col">What it tells you</th><th scope="col">How it is calculated</th></tr></thead><tbody>
+    <tr><td>Mean</td><td>The average return per interval.</td><td>sum of returns ÷ number of returns</td></tr>
+    <tr><td>Std dev</td><td>How far a typical return is from the mean. Higher means less predictable.</td><td>√ variance</td></tr>
+    <tr><td>Variance</td><td>The same spread, squared. It is used inside beta and is hard to read on its own.</td><td>sum of (return − mean)² ÷ (number of returns − 1), in decimals</td></tr>
+    <tr><td>CV</td><td>Risk taken for each unit of average return. Lower is better when the mean is positive. Ignore it when the mean is negative or close to zero.</td><td>standard deviation ÷ mean</td></tr>
+    <tr><td>Skew</td><td>Above 0: the biggest moves were mostly up. Below 0: mostly down.</td><td>sample skewness of returns</td></tr>
+    <tr><td>Kurtosis</td><td>How common extreme moves are. A normal curve is 0; above 0 means more extreme moves.</td><td>sample excess kurtosis (kurtosis − 3)</td></tr>
+    <tr><td>Downside</td><td>The size of the losses only. Gains count as zero.</td><td>√ average of (negative returns)², over all returns</td></tr>
+    <tr><td>VaR 95%</td><td>1 interval in 20 was this bad or worse. Shown as a negative return.</td><td>5th percentile of returns</td></tr>
+    <tr><td>VaR 99%</td><td>1 interval in 100 was this bad or worse. Left blank below 100 returns.</td><td>1st percentile of returns</td></tr>
+    <tr><td>Max drawdown</td><td>The deepest fall from a peak in the period.</td><td>lowest value of close ÷ highest earlier close − 1</td></tr>
+    <tr><td>N</td><td>How many returns were used. More is better.</td><td>count</td></tr>
+  </tbody></table></div>
+
+  <h2 id="sop-5">5. Other measures</h2>
+  <div class="qd-scroll"><table class="qd-table"><thead><tr><th scope="col">Measure</th><th scope="col">What it tells you</th><th scope="col">How it is calculated</th></tr></thead><tbody>
+    <tr><td>Return</td><td>How much the price changed over the period.</td><td>last close ÷ first close − 1</td></tr>
+    <tr><td>Per year</td><td>The same return as a steady yearly rate. Needs about a year of history.</td><td>(1 + return)^(365.25 ÷ days) − 1</td></tr>
+    <tr><td>1D to 3Y</td><td>Return up to the latest session, whatever period is chosen.</td><td>latest close ÷ last close on or before the start date − 1</td></tr>
+    <tr><td>52w position</td><td>0% is the 52-week low close and 100% is the high.</td><td>(close − low) ÷ (high − low)</td></tr>
+    <tr><td>Volatility</td><td>Daily standard deviation as a yearly rate.</td><td>daily standard deviation × √(sessions per year, counted from NEPSE)</td></tr>
+    <tr><td>CVaR 95%</td><td>The average loss on the worst 1 day in 20.</td><td>average of daily returns at or below VaR 95%</td></tr>
+    <tr><td>Sharpe</td><td>Reward per unit of risk. Below 0 means it did worse than a 6% risk-free return.</td><td>(yearly return − 6%) ÷ yearly volatility, weekly returns</td></tr>
+    <tr><td>Sortino</td><td>Like Sharpe, but only downside moves count as risk.</td><td>(yearly return − 6%) ÷ downside deviation, weekly returns</td></tr>
+    <tr><td>Calmar</td><td>Yearly return compared with the worst fall.</td><td>yearly return ÷ max drawdown</td></tr>
+    <tr><td>Up days</td><td>Share of sessions that closed higher.</td><td>days with a positive return ÷ all days</td></tr>
+    <tr><td>Correlation</td><td>How closely two securities move together, from −1 to 1.</td><td>covariance ÷ (standard deviation of one × the other), weekly returns</td></tr>
+    <tr><td>Alpha</td><td>Yearly return beyond what beta would explain.</td><td>return − [6% + weekly beta × (NEPSE return − 6%)]</td></tr>
+    <tr><td>Tracking error</td><td>How far its returns stray from NEPSE's.</td><td>standard deviation of (its return − NEPSE's), weekly, as a yearly rate</td></tr>
+    <tr><td>Info ratio</td><td>Extra return over NEPSE for each unit of tracking error.</td><td>(its yearly return − NEPSE's) ÷ tracking error</td></tr>
+    <tr><td>Up / down capture</td><td>Share of NEPSE's average rise and fall it took part in. High up with low down is the best mix.</td><td>its average return in NEPSE's up (or down) weeks ÷ NEPSE's average in those weeks</td></tr>
+    <tr><td>Days traded</td><td>Share of NEPSE sessions in which it traded. A low figure makes daily beta unreliable.</td><td>days with a close ÷ NEPSE sessions</td></tr>
+  </tbody></table></div>
+
+  <h2 id="sop-6">6. How to use each page</h2>
+  <h3>Screener</h3>
+  <ol>
+    <li>Choose the period at the top right.</li>
+    <li>Choose a group, such as Hydro Power, or type a symbol.</li>
+    <li>Choose the columns: Returns, Risk, Vs NEPSE, Beta or Statistics. Under Statistics, also choose the interval.</li>
+    <li>Click a heading to sort. Click it again to reverse the order.</li>
+    <li>Tick “Full history only” to remove stocks listed after the period began.</li>
+    <li>Download CSV saves all columns for the rows you can see. Its statistics columns use the interval last chosen.</li>
+  </ol>
+  <h3>Stock / index detail</h3>
+  <ol>
+    <li>Click a symbol in the screener, or type one and press Show.</li>
+    <li>Read the summary first, then compare the stock with its sector index and NEPSE.</li>
+    <li>In “Beta against NEPSE”, read the weekly beta, its likely range and R².</li>
+    <li>“Statistics by return interval” puts daily, weekly and monthly figures side by side.</li>
+  </ol>
+  <h3>Correlation</h3>
+  <ol>
+    <li>Add 2 to 15 stocks or indices, or press Sector indices.</li>
+    <li>Darker blue means the pair moved together more closely. Holdings with low correlation spread risk better.</li>
+  </ol>
+
+  <h2 id="sop-7">7. Checks before you rely on a figure</h2>
+  <ol>
+    <li>The “As of” date under the screener is the latest session.</li>
+    <li>The symbol is not tagged “short” (listed after the period began) or “check” (a move beyond the 15% limit).</li>
+    <li>The number of returns is well above the minimum. For beta, aim for 100 weekly or 36 monthly returns.</li>
+    <li>For beta, R² is above about 20% and the likely range is narrow enough for your decision.</li>
+    <li>You compare stocks only over the same period and the same interval.</li>
+  </ol>
+
+  <h2 id="sop-8">8. Limits</h2>
+  <ul>
+    <li>Cash dividends are not included, so stocks that pay high dividends did better than shown.</li>
+    <li>Stock history starts in November 2022, so “All” gives about four years for stocks.</li>
+    <li>VaR describes past losses. It is not a limit on future ones.</li>
+    <li>Other sites can show different figures because they use a different period, price adjustment, interval or sign for VaR.</li>
+    <li>A dash (–) means there is too little data. It does not mean zero.</li>
+  </ul>
+
+  <h2 id="sop-9">9. Forecast</h2>
+  <p>The Forecast tab simulates thousands of possible price paths for one stock with seven models. It answers “what range of prices is plausible?”, not “what will the price be?”.</p>
+
+  <h3>Method</h3>
+  <ol>
+    <li>Take the adjusted closes on every NEPSE session. If the stock did not trade, carry the last close forward, so one step is always one session.</li>
+    <li>Calculate daily log returns: ln(today's close ÷ yesterday's close). Log returns add up over time, so a price path is the starting price × e^(sum of returns).</li>
+    <li>Subtract the average return and fit each model to what is left. This separates risk, which can be measured, from growth, which mostly cannot.</li>
+    <li>Simulate 10,000 or 20,000 paths per model for 252 sessions and cut any daily move beyond the limit (15% for stocks, 6% for indices) back to the limit.</li>
+    <li>Sort the simulated prices. P5 is the price that 5% of paths end below, P50 is the median, and P95 is the price that 95% end below.</li>
+  </ol>
+  <p>One month is 21 sessions, three months 63, six months 126 and twelve months 252. NEPSE has had about 228 sessions a year, so 252 sessions is nearer 13 months on the calendar. The same stock, settings and data always give the same result, because the random numbers start from a fixed seed.</p>
+
+  <h3>Assumed growth</h3>
+  <p>A few years of prices cannot show a stock's true growth rate: for a typical share the estimate is uncertain by 20 to 40 points a year either way. {% if forecast_check %}In our backtest, carrying past growth forward made forecasts clearly worse, and assuming none worked best.{% endif %} “None” is therefore the default. “Cautious” uses a small part of past growth, depending on how well it is measured. “Same as the past” uses all of it. With no growth, the chance of a rise is close to 50% by design, so read the range and the downside instead.</p>
+
+  <h3>The seven models</h3>
+  {% for m in forecast_models %}
+  <h3>{{ forloop.counter }}. {{ m.name }}</h3>
+  <p>{{ m.concept }}</p>
+  <p class="qd-f">{{ m.text }}</p>
+  <div class="qd-scroll"><table class="qd-table"><tbody>
+    <tr><td>How it works</td><td>{{ m.how }}</td></tr><tr><td>Data needed</td><td>{{ m.data }}</td></tr>
+    <tr><td>Assumptions</td><td>{{ m.assume }}</td></tr><tr><td>Strengths</td><td>{{ m.good }}</td></tr>
+    <tr><td>Weaknesses</td><td>{{ m.bad }}</td></tr><tr><td>Suitable for</td><td>{{ m.use }}</td></tr>
+  </tbody></table></div>
+  {% endfor %}
+  <p>In the formulas, m is the assumed daily growth, z and w are random normal draws, and v is the daily variance.</p>
+
+  <h3>How the models are tested</h3>
+  <ol>
+    <li>Go back to a past date and hide everything after it. Fit all seven models to at least 400 earlier sessions.</li>
+    <li>Forecast 21, 63, 126 and 252 sessions ahead and compare with what happened.</li>
+    <li>Move 21 sessions forward and repeat, for every share with at least 500 sessions that traded on 90% of them.</li>
+  </ol>
+  <div class="qd-scroll"><table class="qd-table"><thead><tr><th scope="col">Measure</th><th scope="col">What it tells you</th></tr></thead><tbody>
+    <tr><td>Score against GBM</td><td>Quality of the whole range, not only its middle (pinball loss over the seven percentiles). It rewards ranges that are narrow and still contain the result. Models are ranked on this.</td></tr>
+    <tr><td>MAE</td><td>Average size of the miss of the median price, in % of the starting price.</td></tr>
+    <tr><td>RMSE</td><td>Like MAE, but large misses count more.</td></tr>
+    <tr><td>Direction right</td><td>How often the median was on the correct side of the starting price. Medians within 0.2% of the start are left out. Compare it with the share of cases in which prices simply fell.</td></tr>
+    <tr><td>Inside P5–P95</td><td>Should be close to 90%. Higher means the range was too wide; lower means too narrow.</td></tr>
+  </tbody></table></div>
+  {% if forecast_check %}
+  <p>The test used {{ forecast_check.stocks }} stocks and forecast dates from {{ forecast_check.first }} to {{ forecast_check.made }}. Choosing each stock's own past winner did {{ forecast_check.own_vs_common }}% worse than using one model for all, so the page recommends one model for every stock.</p>
+  {% endif %}
+
+  <h3>Steps on the page</h3>
+  <ol>
+    <li>Type a stock and, if you wish, a target price and a lower price. Press Run.</li>
+    <li>Choose the horizon. Start with the model marked “best score”.</li>
+    <li>Read the 90% range and the typical drawdown before the median.</li>
+    <li>Look at the model comparison. If the models disagree widely, trust none of them closely.</li>
+    <li>Check “Were the models right in the past?” and the exchange limits table.</li>
+    <li>Download Excel saves every model, horizon, percentile and backtest figure.</li>
+  </ol>
+
+  <h3>Simulation and real trading are different</h3>
+  <ul>
+    <li>The daily limit is applied to every simulated day. In the market, a stock locked at the limit may have no buyers or no sellers at that price.</li>
+    <li>Simulated prices assume you can trade at any of them. For a stock with little value traded, you may not.</li>
+    <li>Until April 2026 the daily limit was 10%, so past returns hold few larger moves and the models may understate single-day risk.</li>
+    <li>Future bonus and rights issues lower the market price. Compare it with these figures only after adjusting. Cash dividends are not included.</li>
+    <li>The test period covers about two years and one market phase, mostly falling prices. Twelve-month results rest on very few independent periods.</li>
+    <li>The results are not price targets or investment advice.</li>
+  </ul>
+</div>

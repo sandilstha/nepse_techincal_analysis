@@ -123,6 +123,12 @@ def run_rrg_indices_simulation(
             "RS_Momentum": round(float(latest["RS_Momentum"]), 2),
             "ratio_delta": metrics["rs_ratio_delta"],
             "momentum_delta": metrics["rs_momentum_delta"],
+            "heading_deg": metrics.get("heading_deg"),
+            "heading_dx": metrics.get("heading_dx"),
+            "heading_dy": metrics.get("heading_dy"),
+            "heading_speed": metrics.get("heading_speed"),
+            "read": metrics.get("read", ""),
+            "read_tone": metrics.get("read_tone", ""),
             "Quadrant": str(latest["Quadrant"]),
             "data_points": metrics["data_points"],
             "source_bars": metrics["source_bars"],
@@ -147,7 +153,20 @@ def run_rrg_indices_simulation(
         return {"error": "No NEPSE indices had enough data for the selected RRG lookback."}, [], [], skipped
 
     quadrant_counts = Counter(point["Quadrant"] for point in points)
+    # Rotation board: indices grouped by quadrant in the clockwise reading order
+    # of an RRG (Improving -> Leading -> Weakening -> Lagging), strongest
+    # relative strength first within each group.
+    board = [
+        {"quadrant": q, "points": sorted((p for p in points if p["Quadrant"] == q),
+                                         key=lambda p: -p["RS_Ratio"])}
+        for q in ("Leading", "Improving", "Weakening", "Lagging")
+    ]
+    # Fresh rotations: entered the current quadrant within the last 3 sessions.
+    fresh = sorted((p for p in points if p["rotated_from"] and p["bars_in_quadrant"] <= 3),
+                   key=lambda p: p["bars_in_quadrant"])
     metrics = {
+        "board": board,
+        "fresh": fresh,
         "benchmark_symbol": benchmark,
         "indices_scanned": len(ordered_symbols) + sum(1 for s in skipped if s["symbol"] not in ordered_symbols),
         "indices_plotted": len(points),

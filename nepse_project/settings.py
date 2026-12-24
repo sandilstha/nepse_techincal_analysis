@@ -85,7 +85,7 @@ SECRET_KEY = _env_or_dev_default(
 _allowed_hosts_raw = os.environ.get('DJANGO_ALLOWED_HOSTS')
 if not _allowed_hosts_raw:
     if DEBUG:
-        _allowed_hosts_raw = '127.0.0.1,localhost,192.168.1.31,nepstockswatch.sandilstha.com.np'
+        _allowed_hosts_raw = '127.0.0.1,localhost,192.168.1.25,nepwatch.sandilstha.com.np'
     else:
         raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must be set when DJANGO_DEBUG=0.")
 
@@ -109,7 +109,13 @@ X_FRAME_OPTIONS = 'DENY'
 # Note: unlike ALLOWED_HOSTS, each origin must include the scheme (https://).
 _csrf_origins_raw = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS')
 if not _csrf_origins_raw:
-    _csrf_origins_raw = 'https://nepstockswatch.sandilstha.com.np'
+    # Both public subdomains front this app through Cloudflare. Keep them BOTH
+    # in the fallback so a deployment that forgets to set the env var still
+    # trusts every live hostname (a missing one 403s every POST, e.g. sign-up).
+    _csrf_origins_raw = (
+        'https://nepstockswatch.sandilstha.com.np,'
+        'https://nepwatch.sandilstha.com.np'
+    )
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -416,3 +422,7 @@ OPENROUTER_API_KEY = os.environ.get('OPENROUTER_API_KEY', '').strip()
 OPENROUTER_MODEL = os.environ.get(
     'OPENROUTER_MODEL', 'nvidia/nemotron-3-super-120b-a12b:free'
 ).strip()
+
+# Daily Checklist "Send to WhatsApp" button: default recipient (Nepal mobile, e.g. 98XXXXXXXX).
+# Personal data, so it lives in .env only; the button still lets you type any number.
+CHECKLIST_WHATSAPP = os.environ.get('CHECKLIST_WHATSAPP', '').strip()

@@ -19,6 +19,9 @@
             </div>
           </div>
           <div class="small text-muted mb-3">Combining: {% for lbl in sopc_backtest_metrics.combined_indicators %}<span class="badge bg-dark border me-1">{{ lbl }}</span>{% endfor %}</div>
+          {% if sopc_backtest_metrics.min_agree_note %}
+          <div class="small mb-3" style="color:#eab308;">&#9888; {{ sopc_backtest_metrics.min_agree_note }}</div>
+          {% endif %}
 
           {% comment %}
           Live BUY / HOLD / SELL / WAIT. The metric cards below are a historical

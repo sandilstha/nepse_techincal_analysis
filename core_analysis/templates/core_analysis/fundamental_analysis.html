@@ -11,7 +11,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" media="print" onload="this.media='all'"
         href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/nrb-monthly.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
 <body>
 <div class="mi-shell">
@@ -39,14 +41,19 @@
   {% include "core_analysis/includes/_primary_nav.html" with active_section='fundamentals' %}
 
   {% comment %}
-    Two desks, both CROSS-SECTIONAL. The single-company view lives on Stock 360
+    Cross-sectional desks only. The single-company view lives on Stock 360
     and stays there — /fundamentals/<SYMBOL>/ redirects to it, so old links work.
   {% endcomment %}
   <div class="dsx-tabs" role="tablist">
     <button class="dsx-tab active" data-tab="industry" role="tab">Industry Analysis</button>
     <button class="dsx-tab" data-tab="smart" role="tab">Smart Stock Score</button>
     <button class="dsx-tab" data-tab="morningstar" role="tab">Morning Star</button>
+    <button class="dsx-tab" data-tab="grading" role="tab">Sector Grading</button>
+    <button class="dsx-tab" data-tab="hydro" role="tab">Hydropower</button>
+    <button class="dsx-tab" data-tab="nrb" role="tab">Banks (NRB)</button>
+    <button class="dsx-tab" data-tab="checklist" role="tab">Daily Checklist</button>
     {% if bonds %}<button class="dsx-tab" data-tab="bonds" role="tab">Bonds &amp; Debentures</button>{% endif %}
+    <button class="dsx-tab" data-tab="auction" role="tab">Latest YTM</button>
   </div>
 
   <!-- ── Industry Analysis ─────────────────────────────────────────────── -->
@@ -147,8 +154,320 @@
     </div>
   </section>
 
+  <!-- ── Sector Grading (Quality + Valuation, the desk's Excel workbooks) ── -->
+  <section class="dsx-panel" id="panel-grading">
+    <div class="dsx-controls">
+      <div class="dsx-field">Sector
+        <select id="sg-sector" class="dsx-select dsx-sector"></select>
+      </div>
+      <div class="dsx-field">Grade
+        <select id="sg-grade" class="dsx-select">
+          <option value="">All</option>
+          <option>A+</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option>
+        </select>
+      </div>
+      <div class="dsx-field">Size
+        <select id="sg-size" class="dsx-select">
+          <option value="">All</option><option>Large</option><option>Mid</option><option>Small</option>
+        </select>
+      </div>
+      <button type="button" id="sg-refresh" class="dsx-analyze">Refresh</button>
+      <button type="button" id="sg-csv" class="dsx-csv" disabled
+              title="Download the ranked grading table with every metric and score">Download CSV</button>
+    </div>
+    <div class="dsx-kpis" id="sg-kpis"></div>
+    <div class="dsx-card">
+      <div class="dsx-card-head neutral dsx-ad-head">
+        <span>SECTOR GRADING — QUALITY + VALUATION (1 = BEST, 5 = WORST)</span>
+        <span class="dsx-ad-sub"><span id="sg-sub"></span></span>
+      </div>
+      <div class="dsx-table-wrap"><table class="dsx-table dsx-ad-table" id="sg-table"></table></div>
+      <div class="dsx-ad-note" id="sg-note"></div>
+    </div>
+  </section>
+
+  <!-- ── Banks (NRB): every bank's monthly figures from NRB's own statistics ── -->
+  <section class="dsx-panel" id="panel-nrb"><div id="nrb-rank-host"></div></section>
+
+  <!-- ── Hydropower (DoED royalty register: plants, monthly energy sales, map) ── -->
+  <section class="dsx-panel" id="panel-hydro">
+      <div class="dsx-controls">
+        <div class="dsx-field">View
+          <div class="dsx-seg" id="hd-view" data-group="hd-view" title="Table of companies, table of all plants, or the map">
+            <button type="button" class="dsx-pill active" data-val="companies">Listed companies</button>
+            <button type="button" class="dsx-pill" data-val="plants">All plants</button>
+            <button type="button" class="dsx-pill" data-val="disruptions" title="Recorded months where a plant's output fell 40%+ (or to zero) vs a year earlier, with revenue lost">⚠ Disruptions</button>
+            <button type="button" class="dsx-pill" data-val="research" title="Analyst sheet: priority, risk tags, credit rating, projects, watchouts, promoters">📋 Analyst research</button>
+            <button type="button" class="dsx-pill hd-map-pill" data-val="map">🗺 Map — plants &amp; rivers</button>
+          </div>
+        </div>
+        <div class="dsx-field">Search
+          <input id="hd-search" class="dsx-select hd-search" type="search" placeholder="Symbol, company, plant or river">
+        </div>
+        <div class="dsx-field">Show
+          <select id="hd-filter" class="dsx-select">
+            <option value="">All</option>
+            <option value="flag">Royalty step-up / license warnings</option>
+            <option value="up">Generation up YoY</option>
+            <option value="down">Generation down YoY</option>
+          </select>
+        </div>
+        <button type="button" id="hd-refresh" class="dsx-analyze">Refresh</button>
+        <a id="hd-csv" class="dsx-csv hd-csv" href="{% url 'hydro_api' %}?format=csv"
+           title="Download the listed-company table">Download CSV</a>
+      </div>
+
+      <div class="dsx-kpis" id="hd-kpis"></div>
+      <div class="hd-nea" id="hd-nea" hidden></div>
+      <form id="hd-csrf" hidden>{% csrf_token %}</form>
+
+      <div class="dsx-card hd-detail" id="hd-detail" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="hd-detail-title">—</span>
+          <span class="dsx-ad-sub"><button type="button" class="hd-close" id="hd-close" aria-label="Close detail">✕</button></span>
+        </div>
+        <div class="hd-chart-wrap">
+          <div class="hd-legend">
+            <span><i class="hd-sw hd-sw-wet"></i>Wet months (GWh)</span>
+            <span><i class="hd-sw hd-sw-dry"></i>Dry months, Poush–Chaitra</span>
+            <span><i class="hd-sw hd-sw-prev"></i>Same month last year</span>
+          </div>
+          <div id="hd-chart" class="hd-chart"></div>
+        </div>
+        <div class="dsx-table-wrap hd-month-wrap"><table class="dsx-table" id="hd-months"></table></div>
+      </div>
+
+      <div class="dsx-card hd-map-card" id="hd-map-card" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span>HYDROPOWER PLANTS OF NEPAL — SIZED BY CAPACITY, ON RIVERS &amp; TERRAIN</span>
+          <span class="dsx-ad-sub"><span id="hd-map-sub"></span></span>
+        </div>
+        <div class="hd-map-layout">
+          <div id="hd-map" class="hd-map" role="region" aria-label="Map of hydropower plants in Nepal"></div>
+          <aside class="hd-rivers">
+            <div class="hd-rivers-head">Rivers by installed capacity</div>
+            <div id="hd-rivers" class="hd-rivers-list"></div>
+          </aside>
+        </div>
+        <div class="dsx-ad-note">
+          Circle size = capacity. <b>Green</b> = NEPSE-listed company, <b>blue</b> = NEA, <b>purple</b> = other promoters.
+          A <b>solid</b> circle uses the coordinates DoED publishes or, where DoED's are blank or wrong, the DoED-derived
+          coordinates from the Nepal Hydropower Portal (Niti Foundation / NAXA); a <b>dashed</b> circle has neither and is placed
+          at its district's centre, so it is approximate.
+          Rivers come from the Esri World Hydro overlay; switch base maps (light, terrain, satellite) at the top right.
+          Click a river on the right to show only its plants. Search and the Show filter apply to the map too.
+          <b>Transmission lines</b> (layer menu, top right) are coloured by voltage — <b style="color:#dc2626">400 kV</b>,
+          <b style="color:#f97316">220 kV</b>, <b style="color:#eab308">132 kV</b>, <b style="color:#64748b">66 kV and below</b>;
+          <b>Substations</b> are small white dots (hover for name and voltage). A plant far from a strong line, or behind a
+          crowded substation (e.g. Dhungesangu for the Tamor basin), may not be able to sell all its power.
+          Grid data &copy; OpenStreetMap contributors (ODbL), refreshed weekly — it is volunteer-mapped, so some lines may be missing.
+        </div>
+      </div>
+
+      <div class="dsx-card" id="hd-table-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="hd-table-title">LISTED HYDRO COMPANIES — TRAILING 12 MONTHS OF ENERGY SALES</span>
+          <span class="dsx-ad-sub"><span id="hd-sub"></span></span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="hd-table">
+          <tbody><tr><td class="dsx-empty">Loading DoED data…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note" id="hd-note">
+          <b>Source:</b> Department of Electricity Development, Royalty Management System
+          (<a href="http://36.253.137.33/rmsdoed/Core/Home" target="_blank" rel="noopener">rmsdoed</a>) — plants above 1 MW.
+          <b>Generation</b> is energy sold to NEA; <b>Revenue</b> is the energy-sales base DoED charges royalty on
+          (its "amount paid by NEA" column is broken for some plants).
+          <b>Load factor</b> = 12-month generation ÷ (capacity × 8,760 h), shown only with a full 12 months.
+          <b>YoY</b> compares each month with the same month a year earlier (needs 10+ matching months).
+          <b>Royalty</b>: 2% of energy revenue for the first 15 years after COD, then 10% — the step-up cuts net revenue by about 8%.
+          <b>License left</b>: years until the generation license expires and the plant is handed to the government.
+          <b>Royalty paid</b>: share of the last completed fiscal year's royalty actually paid to DoED (over 100% = older arrears cleared).
+          Royalty is only ~2% of sales, so a company that leaves more than half a completed year unpaid (and at least Rs 1 M)
+          is flagged <b>Royalty arrears</b> — usually a sign of cash strain, e.g. NEA paying it late.
+          DoED posts months with a lag of about three months, and BS→AD dates are approximate (± a few days).
+          Click a row for the monthly chart. Grades come from the Sector Grading tab.
+        </div>
+        <div class="dsx-ad-note" id="hd-note-disruptions" hidden>
+          <b>Disruption record</b> — every plant-month whose energy sales fell <b>40% or more</b> against the same month a year
+          earlier, or dropped to <b>zero</b> after a producing month (DoED data, per plant; base at least 0.05 GWh).
+          <b>Revenue lost</b> = last year's sales for that month minus this month's (Rs million) — an estimate of the income missed.
+          Typical causes: <b>flood / landslide</b> (e.g. Ashoj 2081 floods → Kartik 2081), headworks or tunnel damage,
+          maintenance shutdown, or <b>grid curtailment</b> (NEA cannot take the power). <b>Cause</b> can be typed in (✎, signed in)
+          and is kept permanently. Updated after every DoED sync (weekly, Monday). Click a row for that plant's monthly chart.
+        </div>
+        <div class="dsx-ad-note" id="hd-note-research" hidden>
+          <b>Source:</b> hydropower analyst Google Sheet ("Core Database" tab), stored in our database and
+          refreshed every day at 09:00 (task "NEPSE Hydro Research Sync", <code>sync_hydro_research</code>; sync date shown top right). <b>MW</b> is the company's <i>direct</i> capacity from the sheet; <b>DoED MW</b> is the capacity
+          in DoED's register for comparison — a big gap usually means subsidiaries or a plant not yet in the register.
+          <b>Rating</b> = latest issuer credit rating (ICRA / CARE / INFOMERICS). Click a row for the full notes:
+          projects, investments, construction progress, watchouts and promoters. Click a heading to sort.
+          <b>✎ Edit</b> (signed in) changes any field or adds <b>My notes</b>; your edits are kept separately and survive the
+          daily sheet sync. Edited values show a <b>✎</b> — hover to see the sheet's original; <b>Reset</b> returns to the sheet.
+          Search matches any text, e.g. <i>ICRA</i>, <i>debt</i>, <i>flood</i>.
+        </div>
+      </div>
+    </section>
+
+  <!-- ── Daily checklist (Selected / Watch from our own data) ───────────── -->
+  <section class="dsx-panel" id="panel-checklist">
+      <div class="dsx-controls">
+        <div class="dsx-field">Show
+          <div class="dsx-seg" id="ck-view" data-group="ck-view">
+            <button type="button" class="dsx-pill active" data-val="best">★ Top 5 picks</button>
+            <button type="button" class="dsx-pill" data-val="Selected">Selected (all 7)</button>
+            <button type="button" class="dsx-pill" data-val="Watch">Watch (6 of 7)</button>
+            <button type="button" class="dsx-pill" data-val="all">All stocks</button>
+            <button type="button" class="dsx-pill" data-val="track">📈 Track record</button>
+          </div>
+        </div>
+        <div class="dsx-field">Sector
+          <select id="ck-sector" class="dsx-select"><option value="">All sectors</option></select>
+        </div>
+        <div class="dsx-field">Search
+          <input id="ck-search" class="dsx-select hd-search" type="search" placeholder="Symbol or company">
+        </div>
+        <button type="button" id="ck-refresh" class="dsx-analyze">Refresh</button>
+        <a id="ck-csv" class="dsx-csv hd-csv" href="{% url 'daily_checklist_api' %}?format=csv"
+           title="Download every stock with all checks">Download CSV</a>
+        <div class="dsx-field">WhatsApp
+          <span class="ck-wa-row">
+            <input id="ck-wa" class="dsx-select ck-wa" type="tel" inputmode="numeric" placeholder="98XXXXXXXX"
+                   title="Nepal mobile number; WhatsApp opens with the Top 5 message ready — press send there">
+            <button type="button" id="ck-wa-send" class="dsx-csv ck-wa-btn">Send Top 5</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="ck-banner" id="ck-banner" hidden></div>
+      <div class="dsx-kpis" id="ck-kpis"></div>
+
+      <div class="dsx-card" id="ck-table-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="ck-title">TOP 5 PICKS</span>
+          <span class="dsx-ad-sub">
+            <span id="ck-sub"></span>
+            <a class="dsx-ad-sop" href="{% url 'checklist_sop' %}" target="_blank" rel="noopener"
+               title="How to use the Daily Checklist — short SOP">SOP</a>
+          </span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="ck-table">
+          <tbody><tr><td class="dsx-empty">Loading checklist…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note" id="ck-note">
+          Seven checks per ordinary listed stock (mutual funds, debentures and promoter shares left out).
+          <b>★ Top 5 picks</b> = the five strongest of the Selected stocks — start here.
+          <b>Selected</b> = all 7 checks passed; <b>Watch</b> = 6 of 7 passed, liquidity among them.
+          <b>Strength</b> (0–100) ranks the Selected stocks against each other: the average of their rank on
+          smart-money buying, 5-day return, turnover and P/E discount to the sector median.
+          <b>Trend</b>: close above its 20-session average. <b>Momentum</b>: 5-session return above 0.
+          <b>Smart money</b>: shares bought by the top-3 buying brokers minus shares sold by the top-3 selling
+          brokers ≥ 10% of all shares traded over the last 5 sessions (floorsheet).
+          <b>Liquidity</b>: average turnover ≥ Rs 1 crore over 20 sessions. <b>Clean book</b>: broker concentration
+          (HHI over 5 sessions) is not "high" — the same band as the Broker Flow desk.
+          <b>Valuation</b>: P/E above 0 and at most 1.2 × the sector's median P/E (from Sector Grading).
+          <b>No lock-in</b>: no promoter lock-in ending within 90 days (synced weekly).
+          Prices are adjusted with NEPSE's own previous close, so a bonus ex-date is not read as a fall.
+          Not yet included from the evening report: the 1-month outlook model and the "fake wall" market-depth check.
+          A short list to research — not a buy signal. Click a column to sort; hover ✓ / ✗ for the numbers.
+        </div>
+      </div>
+
+      <div class="dsx-card" id="ck-track-card" hidden>
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span>TRACK RECORD — HOW PAST PICKS DID</span>
+          <span class="dsx-ad-sub"><span id="ck-track-sub"></span></span>
+        </div>
+        <div id="ck-track"><div class="dsx-empty">Loading track record…</div></div>
+        <div class="dsx-ad-note">
+          Every trading day the Selected stocks (and the Top 5 among them) are saved. Their return is then measured
+          5, 10 and 20 sessions later from that day's close, adjusted for bonus shares, and compared with the NEPSE index
+          over the same days. <b>vs NEPSE</b> = pick return minus index return; <b>Beat NEPSE</b> = share of picks that did better
+          than the index. Equal weight, no costs or taxes. Sessions marked <i>estimate</i> were re-run afterwards with today's
+          P/E and lock-in data (backfill), so they are a rough guide; live sessions are recorded on the day.
+        </div>
+      </div>
+  </section>
+
   {% if bonds %}
   <!-- ── Bonds & Debentures (valuation sheet, grouped by issuer) ───────── -->
+  <!-- ── Latest YTM: live debenture YTM + auction bid sheet ───────────── -->
+  <section class="dsx-panel" id="panel-auction">
+      <div class="dsx-controls">
+        <div class="dsx-field">List
+          <select id="da-list" class="dsx-select" title="A stored auction, or every listed debenture">
+            <option value="">Loading…</option>
+          </select>
+        </div>
+        <div class="dsx-field">Current interest rate (%)
+          <input id="da-rate" class="dsx-select da-target" type="number" step="0.05"
+                 title="Rate to value every debenture against. Starts at the government bond benchmark; type a fixed-deposit or other rate to compare.">
+        </div>
+        <div class="dsx-field">Show
+          <select id="da-show" class="dsx-select">
+            <option value="">All debentures</option>
+            <option value="under">Undervalued only</option>
+            <option value="over">Overvalued only</option>
+            <option value="live">Not matured</option>
+            <option value="bids">Only with our bid</option>
+            <option value="coupon">Coupon buy window open (≤ 15 days)</option>
+          </select>
+        </div>
+        <div class="dsx-field">Search
+          <input id="da-search" class="dsx-select hd-search" type="search" placeholder="Debenture symbol">
+        </div>
+        <button type="button" id="da-refresh" class="dsx-analyze">Refresh</button>
+        <a id="da-csv" class="dsx-csv hd-csv" href="{% url 'debenture_auction_api' %}?format=csv" title="Download the bid sheet">Download CSV</a>
+        <button type="button" id="da-reset" class="dsx-csv hd-csv" title="Forget bid and unit edits made on this page">Reset my edits</button>
+      </div>
+
+      <div class="dsx-kpis" id="da-kpis"></div>
+
+      <div class="dsx-card">
+        <div class="dsx-card-head neutral dsx-ad-head">
+          <span id="da-title">LATEST YTM</span>
+          <span class="dsx-ad-sub"><span id="da-sub"></span></span>
+        </div>
+        <div class="dsx-table-wrap"><table class="dsx-table" id="da-table">
+          <tbody><tr><td class="dsx-empty">Loading debentures…</td></tr></tbody>
+        </table></div>
+        <div class="dsx-ad-note da-rule">
+          <b>Overvalued or undervalued — compare the YTM with the current interest rate.</b>
+          <b>Fair price</b> = what the remaining coupons and principal are worth at the current interest rate.
+          <b>Undervalued</b> (green): LTP below the fair price, so the debenture yields <i>more</i> than the rate — cheap.
+          <b>Overvalued</b> (red): LTP above the fair price, so it yields <i>less</i> than the rate — expensive.
+          <b>Fair</b>: YTM within ±0.25% of the rate. <b>Spread</b> = YTM minus the rate in basis points (100 bp = 1%).
+          The rate starts at the bond register's government-bond benchmark (date shown above); type a fixed-deposit rate
+          or your required return to compare against that instead — everything re-values instantly.
+          A bank debenture normally yields somewhat above the government rate because of credit risk.
+        </div>
+        <div class="dsx-ad-note">
+          <b>List</b>: all listed debentures (bond register) or a stored auction — lots, fund budgets and planned bids come from the
+          auction workbook (<code>python manage.py import_debenture_auction "file.xlsx"</code>). <b>LTP</b> is the latest NEPSE close,
+          so the sheet is always current. Hover an LTP for its trade date.
+          <b>Cash flows</b>: coupons of par × coupon ÷ 2 on about 14 January and 16 July (end of Poush / Ashadh),
+          then par plus interest for the extra days at maturity — the same schedule as the workbook.
+          <b>YTM</b> = yearly yield if bought at that price and held to maturity (internal rate of return; NEPSE debentures trade flat,
+          so the price already includes accrued interest). Hover a YTM for the workbook's simpler yield.
+          <b>Our bid</b> and <b>Units to buy</b> can be typed in; the YTM, cost and budget update at once and are remembered in this browser
+          (Reset my edits goes back to the workbook's bids).
+          <b>Matured</b> lots have been repaid — drop them;
+          <b>matures soon</b> (≤ 30 days) shows a huge annualised yield on a tiny gain.
+        </div>
+        <div class="dsx-ad-note da-rule">
+          <b>Nepal coupon rule — buy by the last eligible day, get the full 6 months' interest.</b>
+          Debentures here trade <i>flat</i> (no accrued interest is added to the price), so whoever is on the register on the
+          <b>book-closure date</b> receives the <b>whole</b> half-year coupon, even if bought only a few days earlier;
+          the seller gets nothing for the months held. Example: 10% coupon, Rs 1,000 unit → Rs 50 per unit (before tax)
+          for a buy on the last eligible day. Buy one day late and the coupon goes to the seller.
+          <b>Next coupon</b> shows the payment date, the amount and the <b>last buy day</b>: green = window open (≤ 15 days left),
+          grey "ex" = too late, that coupon is no longer counted in the YTM.
+          The last buy day is an <b>estimate</b> — book closure assumed 7 days before the payment date (about 14 Jan / 16 Jul),
+          then 2 trading days back for T+2 settlement. Always confirm the issuer's book-closure notice.
+          It is not free money: the price usually falls by about the coupon after book closure, and the YTM already includes this.
+        </div>
+      </div>
+  </section>
+
   <section class="dsx-panel" id="panel-bonds">
     <div class="dsx-controls">
       <div class="dsx-field">Issuer
@@ -177,10 +496,21 @@
       </div>
       <div class="dsx-table-wrap">
         <table class="dsx-table" id="bd-table">
-          <thead><tr>
-            <th>Issuer</th><th>Bond</th><th class="num">Coupon</th><th>Maturity</th><th class="num">Yrs</th>
-            <th class="num">Size (Rs bn)</th><th class="num">Price</th><th class="num">YTM</th><th class="num">Spread (bp)</th>
-            <th class="num">Fair value</th><th class="num">Gap</th><th>Call</th><th class="num">Mod. dur.</th>
+          <thead><tr class="bd-head">
+            <th data-t="text">Issuer</th><th data-t="text">Bond</th><th class="num" data-t="num">Coupon</th>
+            <th data-t="date">Maturity</th><th class="num" data-t="num">Yrs</th>
+            <th class="num" data-t="num">Size (Rs bn)</th><th class="num" data-t="num">Price</th><th class="num" data-t="num">YTM</th>
+            <th class="num" data-t="num">Spread (bp)</th><th class="num" data-t="num">Fair value</th><th class="num" data-t="num">Gap</th>
+            <th data-t="text">Call</th><th class="num" data-t="num">Mod. dur.</th>
+          </tr>
+          <tr class="bd-filters">
+            <th><input type="search" placeholder="NABIL"></th><th><input type="search" placeholder="name"></th>
+            <th><input type="search" placeholder="&gt;10"></th><th><input type="search" placeholder="&lt;2030"></th>
+            <th><input type="search" placeholder="1-5"></th><th><input type="search" placeholder="&gt;1"></th>
+            <th><input type="search" placeholder="&lt;1000"></th><th><input type="search" placeholder="&gt;9"></th>
+            <th><input type="search" placeholder="&gt;0"></th><th><input type="search" placeholder=""></th>
+            <th><input type="search" placeholder="&lt;0"></th><th><input type="search" placeholder="Under"></th>
+            <th><input type="search" placeholder="&lt;3"></th>
           </tr></thead>
           <tbody>
           {% for g in bonds.groups %}
@@ -192,17 +522,17 @@
             <tr class="bd-row" data-issuer="{{ g.symbol|default:'-' }}" data-call="{{ b.valuation }}">
               <td>{{ g.symbol|default:"—" }}</td>
               <td><b>{{ b.symbol }}</b><div class="dsx-ad-sub">{{ b.security_name }}</div></td>
-              <td class="num">{{ b.coupon_pct|floatformat:2 }}%</td>
-              <td>{{ b.maturity_date|date:"Y-m-d" }}</td>
-              <td class="num">{{ b.years_to_maturity|floatformat:2 }}</td>
-              <td class="num">{{ b.issue_size_bn|floatformat:2|default:"—" }}</td>
-              <td class="num">{{ b.price|floatformat:2|default:"—" }}{% if b.price_quality and b.price_quality != "Adequate" %}<div class="dsx-ad-sub">{{ b.price_quality }}</div>{% endif %}</td>
-              <td class="num">{% if b.ytm_pct is not None %}{{ b.ytm_pct|floatformat:3 }}%{% else %}—{% endif %}</td>
-              <td class="num">{% if b.spread_bp is not None %}{{ b.spread_bp }}{% else %}—{% endif %}</td>
-              <td class="num">{{ b.fair_value|floatformat:2|default:"—" }}</td>
-              <td class="num {% if b.valuation_tone == 'pos' %}up{% elif b.valuation_tone == 'neg' %}down{% endif %}">{% if b.variance_pct is not None %}{% if b.variance_pct >= 0 %}+{% endif %}{{ b.variance_pct|floatformat:2 }}%{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.coupon_pct|default_if_none:''|stringformat:'s' }}">{{ b.coupon_pct|floatformat:2 }}%</td>
+              <td data-v="{{ b.maturity_date|date:'Y-m-d' }}">{{ b.maturity_date|date:"Y-m-d" }}</td>
+              <td class="num" data-v="{{ b.years_to_maturity|default_if_none:''|stringformat:'s' }}">{{ b.years_to_maturity|floatformat:2 }}</td>
+              <td class="num" data-v="{{ b.issue_size_bn|default_if_none:''|stringformat:'s' }}">{{ b.issue_size_bn|floatformat:2|default:"—" }}</td>
+              <td class="num" data-v="{{ b.price|default_if_none:''|stringformat:'s' }}">{{ b.price|floatformat:2|default:"—" }}{% if b.price_quality and b.price_quality != "Adequate" %}<div class="dsx-ad-sub">{{ b.price_quality }}</div>{% endif %}</td>
+              <td class="num" data-v="{{ b.ytm_pct|default_if_none:''|stringformat:'s' }}">{% if b.ytm_pct is not None %}{{ b.ytm_pct|floatformat:3 }}%{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.spread_bp|default_if_none:''|stringformat:'s' }}">{% if b.spread_bp is not None %}{{ b.spread_bp }}{% else %}—{% endif %}</td>
+              <td class="num" data-v="{{ b.fair_value|default_if_none:''|stringformat:'s' }}">{{ b.fair_value|floatformat:2|default:"—" }}</td>
+              <td data-v="{{ b.variance_pct|default_if_none:''|stringformat:'s' }}" class="num {% if b.valuation_tone == 'pos' %}up{% elif b.valuation_tone == 'neg' %}down{% endif %}">{% if b.variance_pct is not None %}{% if b.variance_pct >= 0 %}+{% endif %}{{ b.variance_pct|floatformat:2 }}%{% else %}—{% endif %}</td>
               <td><span class="dsx-tag bd-{{ b.valuation_tone }}">{{ b.valuation|default:"—" }}</span></td>
-              <td class="num">{{ b.modified_duration|floatformat:2|default:"—" }}</td>
+              <td class="num" data-v="{{ b.modified_duration|default_if_none:''|stringformat:'s' }}">{{ b.modified_duration|floatformat:2|default:"—" }}</td>
             </tr>
             {% endfor %}
           {% endfor %}
@@ -214,6 +544,9 @@
         benchmark rate in basis points. Fair value discounts the cash flows at the benchmark plus tolerance;
         Gap is price versus fair value. Undervalued means the YTM beats the benchmark by more than the tolerance,
         Overvalued means it falls short. Refresh the sheet with <code>manage.py load_bond_valuations</code>.
+        <b>Headings:</b> click to sort (again to reverse, a third time to go back to grouping by company);
+        type in the box under a heading to filter — text such as <code>NABIL</code>, or for numbers
+        <code>&gt;10</code>, <code>&lt;5</code>, <code>9-11</code>; for Maturity <code>&lt;2030</code> or <code>2031</code>.
       </div>
     </div>
   </section>
@@ -224,6 +557,21 @@
 <script>
   window.MS_CONFIG = { scanUrl: "{% url 'morningstar_scan_api' %}" };
   window.CS_CONFIG = { scanUrl: "{% url 'canslim_scan_api' %}" };
+  window.SG_CONFIG = { url: "{% url 'sector_grading_api' %}", stockUrl: "/stock/" };
+  window.HD_CONFIG = {
+    api: "{% url 'hydro_api' %}",
+    series: "{% url 'hydro_series_api' %}",
+    grid: "{% url 'hydro_grid_api' %}",
+    researchEdit: "/hydro/api/research/",
+    disruptionEdit: "/hydro/api/disruption/",
+    canEdit: {% if user.is_authenticated %}true{% else %}false{% endif %},
+    loginUrl: "{% url 'login' %}?next={{ request.get_full_path|urlencode }}",
+    stockUrl: "/stock/",
+    districts: "{% static 'core_analysis/geo/nepal_districts.geojson' %}",
+    provinces: "{% static 'core_analysis/geo/nepal_provinces.geojson' %}"
+  };
+  window.DA_CONFIG = { api: "{% url 'debenture_auction_api' %}" };
+  window.CK_CONFIG = { api: "{% url 'daily_checklist_api' %}", track: "{% url 'checklist_track_api' %}", stockUrl: "/stock/" };
   window.IA_CONFIG = {
     matrixUrl: "{% url 'industry_matrix_api' %}",
     periodsUrl: "{% url 'industry_periods_api' %}"
@@ -232,26 +580,102 @@
 <script defer src="{% static 'core_analysis/js/fundamentals-desk.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/canslim.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/morningstar.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/sector-grading.js' %}?v={{ asset_version }}"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/nrb-monthly.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/daily-checklist.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/debenture-auction.js' %}?v={{ asset_version }}"></script>
 <script>
-  /* Bonds tab: client-side filter by issuer and valuation call. */
+  /* Bonds tab: issuer / valuation dropdowns, a filter box under each heading, click-to-sort headings. */
   document.addEventListener("DOMContentLoaded", function () {
+    var table = document.getElementById("bd-table");
     var iss = document.getElementById("bd-issuer"), call = document.getElementById("bd-call");
-    if (!iss || !call) return;
+    if (!table || !iss || !call) return;
+    var tbody = table.tBodies[0];
+    var original = Array.prototype.slice.call(tbody.rows);          // grouped order, restored on 3rd click
+    var heads = Array.prototype.slice.call(table.querySelectorAll("tr.bd-head th"));
+    var inputs = Array.prototype.slice.call(table.querySelectorAll("tr.bd-filters input"));
+    var sortCol = -1, sortDir = 0;                                  // 0 = grouped, 1 = asc, -1 = desc
+
+    function cellVal(tr, i) {
+      var td = tr.cells[i];
+      if (!td) return "";
+      return td.hasAttribute("data-v") ? td.getAttribute("data-v") : td.textContent.trim();
+    }
+    var OP = /^(>=|<=|>|<|=)\s*(.+)$/, RANGE = /^(-?\d+(?:\.\d+)?)\s*(?:-|to)\s*(-?\d+(?:\.\d+)?)$/;
+    function matches(raw, shown, q, type) {
+      q = q.trim();
+      if (!q) return true;
+      var m = q.match(OP), r = q.match(RANGE);
+      if (type === "num" && (m || r)) {
+        var v = parseFloat(raw);
+        if (isNaN(v)) return false;
+        if (r) { var lo = Math.min(+r[1], +r[2]), hi = Math.max(+r[1], +r[2]); return v >= lo && v <= hi; }
+        var x = parseFloat(m[2]);
+        if (isNaN(x)) return true;
+        return { ">": v > x, "<": v < x, ">=": v >= x, "<=": v <= x, "=": v === x }[m[1]];
+      }
+      if (type === "date" && m) {                                   // compare as text: 2030 < 2030-05-01
+        if (!raw) return false;
+        var k = m[2].trim();
+        return { ">": raw > k && raw.indexOf(k) !== 0, "<": raw < k, ">=": raw >= k, "<=": raw < k || raw.indexOf(k) === 0, "=": raw.indexOf(k) === 0 }[m[1]];
+      }
+      return shown.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+    }
+
     function apply() {
       var i = iss.value, c = call.value, shown = 0;
-      document.querySelectorAll("#bd-table tr.bd-row").forEach(function (tr) {
+      var qs = inputs.map(function (inp) { return inp.value; });
+      var rows = table.querySelectorAll("tr.bd-row");
+      rows.forEach(function (tr) {
         var ok = (!i || tr.dataset.issuer === i) && (!c || tr.dataset.call === c);
+        for (var k = 0; ok && k < qs.length; k++) {
+          if (qs[k]) ok = matches(cellVal(tr, k), tr.cells[k] ? tr.cells[k].textContent.trim() : "", qs[k], heads[k].dataset.t);
+        }
         tr.hidden = !ok; if (ok) shown++;
       });
-      document.querySelectorAll("#bd-table tr.bd-group").forEach(function (tr) {
+      table.querySelectorAll("tr.bd-group").forEach(function (g) {
         var any = false;
-        document.querySelectorAll("#bd-table tr.bd-row").forEach(function (r) {
-          if (!r.hidden && r.dataset.issuer === tr.dataset.issuer) any = true;
-        });
-        tr.hidden = !any;
+        rows.forEach(function (r) { if (!r.hidden && r.dataset.issuer === g.dataset.issuer) any = true; });
+        g.hidden = sortDir !== 0 || !any;                          // no company headers while sorted
       });
       var sub = document.getElementById("bd-sub"); if (sub) sub.textContent = shown + " shown";
     }
+
+    function sortBy(col) {
+      if (col !== sortCol) { sortCol = col; sortDir = heads[col].dataset.t === "text" ? 1 : -1; }
+      else if (sortDir === (heads[col].dataset.t === "text" ? 1 : -1)) sortDir = -sortDir;
+      else { sortDir = 0; sortCol = -1; }
+      heads.forEach(function (h, k) {
+        h.classList.toggle("bd-sorted", k === sortCol);
+        h.setAttribute("data-dir", k === sortCol ? (sortDir > 0 ? "▴" : "▾") : "");
+      });
+      var order;
+      if (sortDir === 0) order = original;
+      else {
+        var type = heads[col].dataset.t;
+        var bonds = original.filter(function (tr) { return tr.classList.contains("bd-row"); });
+        order = bonds.slice().sort(function (a, b) {
+          var x = cellVal(a, col), y = cellVal(b, col);
+          var xe = x === "" || x === "—", ye = y === "" || y === "—";
+          if (xe && ye) return 0;
+          if (xe) return 1;                                        // blanks always last
+          if (ye) return -1;
+          if (type === "num") return (parseFloat(x) - parseFloat(y)) * sortDir;
+          return x.localeCompare(y) * sortDir;
+        }).concat(original.filter(function (tr) { return tr.classList.contains("bd-group"); }));
+      }
+      order.forEach(function (tr) { tbody.appendChild(tr); });
+      apply();
+    }
+
+    heads.forEach(function (h, k) {
+      h.classList.add("bd-sortable");
+      h.title = "Click to sort; click again to reverse; a third time to group by company";
+      h.addEventListener("click", function () { sortBy(k); });
+    });
+    inputs.forEach(function (inp) { inp.addEventListener("input", apply); });
     iss.addEventListener("change", apply); call.addEventListener("change", apply);
   });
 </script>

@@ -60,6 +60,35 @@ market-cycle chart rides along on the `market_cycle` payload.
     .season-mbtn { background: transparent; border: 0; padding: 5px 12px; font-size: 11.5px; font-weight: 600;
       color: var(--ink-3, #94a3b8); cursor: pointer; }
     .season-mbtn.active { background: var(--accent, #4c8dff); color: #fff; }
+    /* Download links reuse the toggle pill look but read as actions. */
+    .season-mtoggle .season-dl-label { padding: 5px 10px 5px 12px; font-size: 11.5px; font-weight: 700;
+      color: var(--ink-3, #94a3b8); letter-spacing: .03em; }
+    a.season-dl { text-decoration: none; display: inline-flex; align-items: center; color: var(--accent, #4c8dff); }
+    a.season-dl + a.season-dl { border-left: 1px solid var(--line, rgba(128,128,128,.3)); }
+    a.season-dl:hover { background: var(--accent, #4c8dff); color: #fff; }
+    /* Next 3 Months card */
+    .fw-warn { font-size: 12.5px; line-height: 1.5; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px; border-left: 3px solid; }
+    .fw-warn-neg { background: rgba(220,38,38,.08); border-color: #dc2626; color: var(--ink-1); }
+    .fw-warn-pos { background: rgba(22,163,74,.08); border-color: #16a34a; color: var(--ink-1); }
+    .fw-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 10px; }
+    @media (max-width: 980px) { .fw-grid { grid-template-columns: 1fr; } }
+    .fw-month { border: 1px solid var(--line, rgba(128,128,128,.2)); border-radius: 10px; padding: 12px 14px;
+      background: var(--bg-raised, rgba(128,128,128,.04)); }
+    .fw-month.fw-now { border-color: var(--accent, #4c8dff); box-shadow: 0 0 0 1px var(--accent, #4c8dff) inset; }
+    .fw-mhead { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 13.5px; color: var(--ink-1); }
+    .fw-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3, #94a3b8); }
+    .fw-big { font-size: 24px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .fw-sub { font-size: 11.5px; color: var(--ink-3, #94a3b8); margin-bottom: 8px; }
+    table.fw-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table.fw-tbl td { padding: 4px 0; border-top: 1px solid var(--line, rgba(128,128,128,.15)); font-variant-numeric: tabular-nums; }
+    table.fw-tbl td:first-child { color: var(--ink-3, #94a3b8); }
+    table.fw-tbl td:last-child { text-align: right; color: var(--ink-1); }
+    .fw-dim { color: var(--ink-3, #94a3b8); font-size: 11px; }
+    .fw-ok { color: #16a34a; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+    .season-idx-pick { border: 0; border-left: 1px solid var(--line, rgba(128,128,128,.3)); background: transparent;
+      color: var(--ink-1, inherit); font-size: 11.5px; font-weight: 600; padding: 4px 6px; max-width: 190px; cursor: pointer; }
+    .season-idx-pick option { color: #0f172a; background: #fff; }
+    .season-idx-pick + a.season-dl { border-left: 1px solid var(--line, rgba(128,128,128,.3)); }
     /* Latest Monthly Return (6 cols) + Best/Worst side-by-side; Latest gets the
        wider column. Each table scrolls horizontally if it can't fit. */
     .season-row2 { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; margin-bottom: 16px; }
@@ -381,6 +410,59 @@ market-cycle chart rides along on the `market_cycle` payload.
     {% endif %}
     {% endwith %}
 
+    {% with fw=seasonal.forward %}
+    {% if fw %}
+    {# Next 3 months for the NEPSE headline. Each month's history is split by #}
+    {# whether NEPSE started it above or below its 200-day average; the half  #}
+    {# matching today's regime is highlighted (services.seasonal_returns.forward_outlook). #}
+    <div class="season-strat fw-card">
+      <div class="strat-head">
+        <div>
+          <h6>Next 3 Months — NEPSE Seasonal Outlook</h6>
+          <span class="strat-sub">Each month's history split by trend regime · as of {{ fw.as_of }} · NEPSE {{ fw.close }} vs 200-day {{ fw.sma200 }} ({{ fw.gap_str }})</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="phase-chip" style="border:1px solid {% if fw.below %}#dc2626{% else %}#16a34a{% endif %}; color:{% if fw.below %}#dc2626{% else %}#16a34a{% endif %}; background:transparent;">{% if fw.below %}Below 200-day{% else %}Above 200-day{% endif %}</span>
+          <div class="season-mtoggle" role="group" aria-label="Month labels">
+            <button type="button" class="season-mbtn active" data-lang="en">English</button>
+            <button type="button" class="season-mbtn" data-lang="np">नेपाली</button>
+          </div>
+        </div>
+      </div>
+      <div class="fw-warn {% if fw.below %}fw-warn-neg{% else %}fw-warn-pos{% endif %}">{{ fw.warning }}</div>
+      <div class="fw-grid">
+        {% for r in fw.rows %}
+        <div class="fw-month{% if r.in_progress %} fw-now{% endif %}">
+          <div class="fw-mhead">
+            <span class="mname" data-en="{{ r.label_en }}" data-np="{{ r.label_np }}">{{ r.label_en }}</span>
+            <span class="fw-tag">{% if r.in_progress %}In progress{% else %}Ahead{% endif %}</span>
+          </div>
+          {% if r.match_ok %}
+          <div class="fw-big" style="color: {{ r.match_med_color }};">{{ r.match_med_str }}</div>
+          <div class="fw-sub">median when {{ r.regime|lower }} · up in <b>{{ r.match_up_str }}</b> of {{ r.match_n }} yrs</div>
+          {% endif %}
+          <table class="fw-tbl">
+            {% if r.in_progress and r.mtd_str %}
+            <tr><td>So far (vs {{ r.base_close }})</td><td style="color: {{ r.mtd_color }}; font-weight:700;">{{ r.mtd_str }}</td></tr>
+            <tr><td>Dip so far</td><td>{{ r.dip_sofar_str }}{% if r.dip_reached %} <span class="fw-ok" title="Already as deep as the typical dip for this regime">✓ typical reached</span>{% endif %}</td></tr>
+            {% endif %}
+            {% if r.match_ok %}
+            <tr><td title="Median of the month's lowest low vs the prior month-end close, regime-matched years">Typical dip</td><td>{{ r.dip_str }}{% if r.dip_level %} <span class="fw-dim">(≈ {{ r.dip_level }})</span>{% endif %}</td></tr>
+            <tr><td title="Where in the month the low printed (early / mid / late third of sessions)">Month low timing</td><td>{{ r.timing }}</td></tr>
+            {% endif %}
+            {% if r.other_ok %}
+            <tr><td>If {% if r.regime_below %}above{% else %}below{% endif %} 200-day</td><td><span style="color: {{ r.other_med_color }};">{{ r.other_med_str }}</span> <span class="fw-dim">· {{ r.other_up_str }} up · {{ r.other_n }} yrs</span></td></tr>
+            {% endif %}
+            <tr><td>All years</td><td><span style="color: {{ r.all_med_color }};">{{ r.all_med_str }}</span> <span class="fw-dim">· {{ r.all_up_str }} up · {{ r.all_n }} yrs</span></td></tr>
+          </table>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="season-note">Calendar (English) months, NEPSE Index only. <b>Regime</b> = whether NEPSE closed the <i>previous</i> month above or below its 200-day average; the in-progress month uses the regime it actually started in, later months use today's. Medians and "% up" are from those matching years; <b>typical dip</b> is the median of the month's lowest low against the prior month-end close. Small samples (13–15 years per regime) — a tendency, not a forecast. Nepali labels follow the desk's month mapping.</div>
+    </div>
+    {% endif %}
+    {% endwith %}
+
     <div class="season-stats">
       <div class="season-stat"><div class="k">Date Coverage<span class="season-help" title="Average month-over-month performance for the NEPSE Index and sub-indices, from your local index history. Green = historically positive month, red = negative.">?</span></div><div class="v">{{ seasonal.coverage }}</div></div>
       <div class="season-stat"><div class="k">Indices Included</div><div class="v">{{ seasonal.indices_count }}</div></div>
@@ -453,6 +535,26 @@ market-cycle chart rides along on the `market_cycle` payload.
           <div class="season-mtoggle" role="group" aria-label="Month labels">
             <button type="button" class="season-mbtn active" data-lang="en">English</button>
             <button type="button" class="season-mbtn" data-lang="np">नेपाली</button>
+          </div>
+          {# Month-to-month download: every index, both metrics, months in #}
+          {# Nepali + English. Plain GET — the payload has no filters. #}
+          <div class="season-mtoggle" role="group" aria-label="Download">
+            <span class="season-dl-label">Download</span>
+            <a class="season-mbtn season-dl" href="{% url 'seasonal_export' %}?format=csv"
+               download title="Download month-to-month seasonal data as CSV (Nepali + English)">CSV</a>
+          </div>
+          {# Raw month-end closes of every index behind the matrix, with #}
+          {# irregularity flags (gaps, extreme moves, thin months) for cleanup. #}
+          <div class="season-mtoggle" role="group" aria-label="Download monthly closes">
+            <span class="season-dl-label">Monthly Closes</span>
+            <select class="season-idx-pick" aria-label="Index for monthly closes download"
+                    title="Pick one index, or All indices">
+              <option value="">All indices</option>
+              {% for c in seasonal.columns %}<option value="{{ c.label }}">{{ c.label }}</option>{% endfor %}
+            </select>
+            <a class="season-mbtn season-dl season-closes-dl" data-format="csv"
+               href="{% url 'seasonal_export' %}?dataset=closes&amp;format=csv"
+               download title="Download every index's month-end close, high, low, sessions, return % and irregularity flags as CSV">CSV</a>
           </div>
         </div>
       </div>
@@ -679,6 +781,21 @@ market-cycle chart rides along on the `market_cycle` payload.
             });
           });
         });
+
+        // Monthly Closes index filter — rewrites the download link so the
+        // CSV link carry ?index=<label> (or no filter for "All indices").
+        var idxPick = pane.querySelector('.season-idx-pick');
+        if (idxPick) {
+          var closesBase = '{% url "seasonal_export" %}';
+          idxPick.addEventListener('change', function () {
+            var v = idxPick.value;
+            Array.prototype.forEach.call(pane.querySelectorAll('.season-closes-dl'), function (a) {
+              var q = 'dataset=closes&format=' + a.getAttribute('data-format');
+              if (v) q += '&index=' + encodeURIComponent(v);
+              a.setAttribute('href', closesBase + '?' + q);
+            });
+          });
+        }
 
       })();
     </script>

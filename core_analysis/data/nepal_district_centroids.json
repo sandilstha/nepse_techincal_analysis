@@ -1,0 +1,387 @@
+{
+ "Achham": {
+  "lat": 29.1126,
+  "lon": 81.2971,
+  "province": "Sudurpashchim"
+ },
+ "Arghakhanchi": {
+  "lat": 27.9085,
+  "lon": 83.0793,
+  "province": "Lumbini"
+ },
+ "Baglung": {
+  "lat": 28.3475,
+  "lon": 83.2505,
+  "province": "Gandaki"
+ },
+ "Baitadi": {
+  "lat": 29.5075,
+  "lon": 80.5715,
+  "province": "Sudurpashchim"
+ },
+ "Bajhang": {
+  "lat": 29.7082,
+  "lon": 81.1787,
+  "province": "Sudurpashchim"
+ },
+ "Bajura": {
+  "lat": 29.5613,
+  "lon": 81.5632,
+  "province": "Sudurpashchim"
+ },
+ "Banke": {
+  "lat": 28.0872,
+  "lon": 81.8223,
+  "province": "Lumbini"
+ },
+ "Bara": {
+  "lat": 27.108,
+  "lon": 85.0706,
+  "province": "Madhesh"
+ },
+ "Bardiya": {
+  "lat": 28.3837,
+  "lon": 81.4015,
+  "province": "Lumbini"
+ },
+ "Bhaktapur": {
+  "lat": 27.6777,
+  "lon": 85.4408,
+  "province": "Bagmati"
+ },
+ "Bhojpur": {
+  "lat": 27.1818,
+  "lon": 87.0679,
+  "province": "Koshi"
+ },
+ "Chitawan": {
+  "lat": 27.5849,
+  "lon": 84.4345,
+  "province": "Bagmati"
+ },
+ "Dadeldhura": {
+  "lat": 29.2231,
+  "lon": 80.4891,
+  "province": "Sudurpashchim"
+ },
+ "Dailekh": {
+  "lat": 28.8814,
+  "lon": 81.6789,
+  "province": "Karnali"
+ },
+ "Dang": {
+  "lat": 27.9641,
+  "lon": 82.4104,
+  "province": "Lumbini"
+ },
+ "Darchula": {
+  "lat": 29.8919,
+  "lon": 80.7919,
+  "province": "Sudurpashchim"
+ },
+ "Dhading": {
+  "lat": 27.9547,
+  "lon": 84.9602,
+  "province": "Bagmati"
+ },
+ "Dhankuta": {
+  "lat": 26.9909,
+  "lon": 87.331,
+  "province": "Koshi"
+ },
+ "Dhanusha": {
+  "lat": 26.8287,
+  "lon": 86.0339,
+  "province": "Madhesh"
+ },
+ "Dolakha": {
+  "lat": 27.7857,
+  "lon": 86.1986,
+  "province": "Bagmati"
+ },
+ "Dolpa": {
+  "lat": 29.1707,
+  "lon": 83.0522,
+  "province": "Karnali"
+ },
+ "Doti": {
+  "lat": 29.1696,
+  "lon": 80.8946,
+  "province": "Sudurpashchim"
+ },
+ "Gorkha": {
+  "lat": 28.3188,
+  "lon": 84.7902,
+  "province": "Gandaki"
+ },
+ "Gulmi": {
+  "lat": 28.0939,
+  "lon": 83.307,
+  "province": "Lumbini"
+ },
+ "Humla": {
+  "lat": 30.0323,
+  "lon": 81.8799,
+  "province": "Karnali"
+ },
+ "Ilam": {
+  "lat": 26.8812,
+  "lon": 87.9016,
+  "province": "Koshi"
+ },
+ "Jajarkot": {
+  "lat": 28.8654,
+  "lon": 82.1679,
+  "province": "Karnali"
+ },
+ "Jhapa": {
+  "lat": 26.5845,
+  "lon": 87.9132,
+  "province": "Koshi"
+ },
+ "Jumla": {
+  "lat": 29.2717,
+  "lon": 82.2173,
+  "province": "Karnali"
+ },
+ "Kabhrepalanchok": {
+  "lat": 27.5354,
+  "lon": 85.6195,
+  "province": "Bagmati"
+ },
+ "Kailali": {
+  "lat": 28.7416,
+  "lon": 80.8792,
+  "province": "Sudurpashchim"
+ },
+ "Kalikot": {
+  "lat": 29.1951,
+  "lon": 81.752,
+  "province": "Karnali"
+ },
+ "Kanchanpur": {
+  "lat": 28.8618,
+  "lon": 80.3218,
+  "province": "Sudurpashchim"
+ },
+ "Kapilbastu": {
+  "lat": 27.6278,
+  "lon": 82.9815,
+  "province": "Lumbini"
+ },
+ "Kaski": {
+  "lat": 28.3549,
+  "lon": 83.9973,
+  "province": "Gandaki"
+ },
+ "Kathmandu": {
+  "lat": 27.7282,
+  "lon": 85.3474,
+  "province": "Bagmati"
+ },
+ "Khotang": {
+  "lat": 27.1681,
+  "lon": 86.787,
+  "province": "Koshi"
+ },
+ "Lalitpur": {
+  "lat": 27.5397,
+  "lon": 85.3427,
+  "province": "Bagmati"
+ },
+ "Lamjung": {
+  "lat": 28.2893,
+  "lon": 84.4301,
+  "province": "Gandaki"
+ },
+ "Mahottari": {
+  "lat": 26.8791,
+  "lon": 85.8199,
+  "province": "Madhesh"
+ },
+ "Makawanpur": {
+  "lat": 27.47,
+  "lon": 85.0792,
+  "province": "Bagmati"
+ },
+ "Manang": {
+  "lat": 28.6729,
+  "lon": 84.2245,
+  "province": "Gandaki"
+ },
+ "Morang": {
+  "lat": 26.6175,
+  "lon": 87.4702,
+  "province": "Koshi"
+ },
+ "Mugu": {
+  "lat": 29.6181,
+  "lon": 82.3706,
+  "province": "Karnali"
+ },
+ "Mustang": {
+  "lat": 28.9813,
+  "lon": 83.8579,
+  "province": "Gandaki"
+ },
+ "Myagdi": {
+  "lat": 28.5531,
+  "lon": 83.46,
+  "province": "Gandaki"
+ },
+ "Nawalparasi East": {
+  "lat": 27.6874,
+  "lon": 84.0622,
+  "province": "Gandaki"
+ },
+ "Nawalparasi West": {
+  "lat": 27.5283,
+  "lon": 83.7387,
+  "province": "Lumbini"
+ },
+ "Nuwakot": {
+  "lat": 27.9151,
+  "lon": 85.2354,
+  "province": "Bagmati"
+ },
+ "Okhaldhunga": {
+  "lat": 27.3295,
+  "lon": 86.4187,
+  "province": "Koshi"
+ },
+ "Palpa": {
+  "lat": 27.8174,
+  "lon": 83.6237,
+  "province": "Lumbini"
+ },
+ "Panchthar": {
+  "lat": 27.115,
+  "lon": 87.7758,
+  "province": "Koshi"
+ },
+ "Parbat": {
+  "lat": 28.2113,
+  "lon": 83.6789,
+  "province": "Gandaki"
+ },
+ "Parsa": {
+  "lat": 27.2397,
+  "lon": 84.7802,
+  "province": "Madhesh"
+ },
+ "Pyuthan": {
+  "lat": 28.1155,
+  "lon": 82.865,
+  "province": "Lumbini"
+ },
+ "Ramechhap": {
+  "lat": 27.5136,
+  "lon": 86.1774,
+  "province": "Bagmati"
+ },
+ "Rasuwa": {
+  "lat": 28.1832,
+  "lon": 85.4159,
+  "province": "Bagmati"
+ },
+ "Rautahat": {
+  "lat": 27.0016,
+  "lon": 85.3023,
+  "province": "Madhesh"
+ },
+ "Rolpa": {
+  "lat": 28.3442,
+  "lon": 82.6281,
+  "province": "Lumbini"
+ },
+ "Rukum East": {
+  "lat": 28.674,
+  "lon": 82.8109,
+  "province": "Lumbini"
+ },
+ "Rukum West": {
+  "lat": 28.7388,
+  "lon": 82.4605,
+  "province": "Karnali"
+ },
+ "Rupandehi": {
+  "lat": 27.5767,
+  "lon": 83.3896,
+  "province": "Lumbini"
+ },
+ "Salyan": {
+  "lat": 28.3965,
+  "lon": 82.1387,
+  "province": "Karnali"
+ },
+ "Sankhuwasabha": {
+  "lat": 27.5821,
+  "lon": 87.2782,
+  "province": "Koshi"
+ },
+ "Saptari": {
+  "lat": 26.5981,
+  "lon": 86.7461,
+  "province": "Madhesh"
+ },
+ "Sarlahi": {
+  "lat": 26.9862,
+  "lon": 85.5653,
+  "province": "Madhesh"
+ },
+ "Sindhuli": {
+  "lat": 27.2015,
+  "lon": 85.9438,
+  "province": "Bagmati"
+ },
+ "Sindhupalchok": {
+  "lat": 27.915,
+  "lon": 85.7396,
+  "province": "Bagmati"
+ },
+ "Siraha": {
+  "lat": 26.7465,
+  "lon": 86.3424,
+  "province": "Madhesh"
+ },
+ "Solukhumbu": {
+  "lat": 27.7105,
+  "lon": 86.7205,
+  "province": "Koshi"
+ },
+ "Sunsari": {
+  "lat": 26.6506,
+  "lon": 87.17,
+  "province": "Koshi"
+ },
+ "Surkhet": {
+  "lat": 28.6412,
+  "lon": 81.5864,
+  "province": "Karnali"
+ },
+ "Syangja": {
+  "lat": 28.0211,
+  "lon": 83.8032,
+  "province": "Gandaki"
+ },
+ "Tanahu": {
+  "lat": 27.9554,
+  "lon": 84.2512,
+  "province": "Gandaki"
+ },
+ "Taplejung": {
+  "lat": 27.5821,
+  "lon": 87.8218,
+  "province": "Koshi"
+ },
+ "Terhathum": {
+  "lat": 27.1544,
+  "lon": 87.549,
+  "province": "Koshi"
+ },
+ "Udayapur": {
+  "lat": 26.9031,
+  "lon": 86.6813,
+  "province": "Koshi"
+ }
+}

@@ -21,7 +21,7 @@ per-day *aggregate*:
     }
 
 Every tab (Broker Favorites, Broker Flow Radar, Stock Wise Details, Hotstocks,
-Net Holding, Broker Concentration) is derived from this structure. Multi-day
+Net Holding) is derived from this structure. Multi-day
 ranges (1W / 1M / 3M)
 are just the element-wise sum of several cached day aggregates, so once a day is
 built it is reused everywhere. Day aggregates are cached long (immutable history)
@@ -77,8 +77,55 @@ _MISSING = object()
 # ─────────────────────────────────────────────────────────────────────────────
 # Local DB read + per-day aggregate
 # ─────────────────────────────────────────────────────────────────────────────
+# Today's broker numbers before the official floorsheet: NEPSE hides brokers while the
+# market is open and publishes them at the close; the live collector then fills them in
+# (live_floorsheet_trades, ~15:05). A live day counts as a floorsheet day once (nearly)
+# every trade has its brokers, until the official end-of-day sync (15:15) brings the
+# same day in — the official rows then win, because day aggregates re-read every
+# DAY_TTL_LATEST seconds and _aggregate_day prefers the official table.
+LIVE_MIN_TRADES = 1000
+LIVE_MAX_MISSING = 0.005           # at most 0.5% of trades still without brokers
+
+
+def live_broker_day():
+    """'YYYY-MM-DD' of the newest live-captured day whose trades carry broker numbers, else None."""
+    cached = cache.get("fs_live_broker_day")
+    if cached is not None:
+        return cached or None
+    day = None
+    try:
+        from django.db.models import Count, Max, Q
+
+        from core_analysis.models import LiveFloorsheetTrade
+
+        newest = LiveFloorsheetTrade.objects.aggregate(m=Max("business_date"))["m"]
+        if newest:
+            c = LiveFloorsheetTrade.objects.filter(business_date=newest).aggregate(
+                n=Count("id"), open=Count("id", filter=Q(buyer__isnull=True, seller__isnull=True)))
+            if c["n"] >= LIVE_MIN_TRADES and c["open"] <= LIVE_MAX_MISSING * c["n"]:
+                day = newest.isoformat()
+    except Exception:  # pragma: no cover - DB optional for this overlay
+        day = None
+    cache.set("fs_live_broker_day", day or "", LATEST_DATE_TTL)
+    return day
+
+
+def day_source(date_str):
+    """'official' (end-of-day floorsheet), 'live' (live capture with brokers) or None."""
+    from core_analysis.models import NepseFloorsheet
+
+    try:
+        if NepseFloorsheet.objects.filter(business_date=date_str).exists():
+            return "official"
+    except Exception:  # pragma: no cover
+        pass
+    return "live" if date_str == live_broker_day() else None
+
+
 def get_latest_trading_date():
-    """Most recent date that has floorsheet rows ('YYYY-MM-DD'), or None."""
+    """Most recent date that has floorsheet rows ('YYYY-MM-DD'), or None.
+
+    Includes today from the close once the live capture has every trade's brokers."""
     cached = cache.get("fs_latest_date")
     if cached is not None:
         return None if cached == FAIL_SENTINEL else cached
@@ -91,7 +138,13 @@ def get_latest_trading_date():
             .first()
         )
         latest = latest.isoformat() if latest else None
+        failed = False
     except Exception:  # pragma: no cover - DB optional for this overlay
+        latest, failed = None, True
+    live = live_broker_day()
+    if live and (not latest or live > latest):
+        latest = live
+    if failed and not latest:
         cache.set("fs_latest_date", FAIL_SENTINEL, FAIL_TTL)
         return None
     if latest:
@@ -108,7 +161,7 @@ def _day_has_rows(date_str):
     try:
         from core_analysis.models import NepseFloorsheet
 
-        has = NepseFloorsheet.objects.filter(business_date=date_str).exists()
+        has = NepseFloorsheet.objects.filter(business_date=date_str).exists() or date_str == live_broker_day()
     except Exception:  # pragma: no cover
         return False
     cache.set(key, has, DAY_TTL_PAST if not _is_latest(date_str) else DAY_TTL_LATEST)
@@ -141,6 +194,8 @@ def _aggregate_day(date_str):
 
     from core_analysis.models import NepseFloorsheet
 
+    if day_source(date_str) == "live":
+        return _aggregate_live_day(date_str)
     base = NepseFloorsheet.objects.filter(business_date=date_str, quantity__gt=0)
     buy, sell, sector = {}, {}, {}
 
@@ -175,6 +230,25 @@ def _aggregate_day(date_str):
         if r["stock_symbol"]:
             sector.setdefault(r["stock_symbol"], r["sector"])
 
+    return buy, sell, sector
+
+
+def _aggregate_live_day(date_str):
+    """Same (buy, sell, sector) shape from today's live capture (after the close, with brokers)."""
+    from django.db.models import Sum
+
+    from core_analysis.models import CompanyProfile, LiveFloorsheetTrade
+
+    base = LiveFloorsheetTrade.objects.filter(business_date=date_str, quantity__gt=0)
+    buy, sell = {}, {}
+    for side, out in (("buyer", buy), ("seller", sell)):
+        for r in (base.filter(**{f"{side}__isnull": False})
+                  .values("symbol", side).annotate(q=Sum("quantity"), a=Sum("amount"))):
+            if r["symbol"]:
+                out.setdefault(r["symbol"], {})[r[side]] = [float(r["q"] or 0), max(0.0, float(r["a"] or 0))]
+    traded = set(buy) | set(sell)
+    sector = {sym: sec for sym, sec in CompanyProfile.objects.filter(symbol__in=traded)
+              .values_list("symbol", "sector_name") if sec}
     return buy, sell, sector
 
 
@@ -866,49 +940,6 @@ def _is_mutual_fund(symbol, sector=None):
     return symbol.endswith("MF") or (len(symbol) > 2 and symbol[-1].isdigit() and "MF" in symbol)
 
 
-def broker_concentration(range_key="today", sector="All", start=None, end=None):
-    """Per-stock top-3 broker concentration on each side (Broker Concentration)."""
-    agg = _window_aggregate(range_key, start, end)
-    if not agg:
-        return {"ok": False, "rows": []}
-    rows = []
-    symbols = set(agg["buy"]) | set(agg["sell"])
-    for sym in symbols:
-        if sector and sector != "All" and agg["sector"].get(sym) != sector:
-            continue
-        buy_total = _side_total(agg["buy"], sym)
-        sell_total = _side_total(agg["sell"], sym)
-        market_total = max(buy_total, sell_total)
-        if market_total <= 0:
-            continue
-
-        def top3(side_map, side_total):
-            brokers = sorted(
-                side_map.get(sym, {}).items(), key=lambda kv: kv[1][0], reverse=True
-            )[:3]
-            out = [
-                {"broker": b, "pct": round(100.0 * q / side_total, 2)}
-                for b, (q, _a) in brokers
-                if side_total > 0
-            ]
-            return out, round(sum(x["pct"] for x in out), 2)
-
-        buy_top, buy_sum = top3(agg["buy"], buy_total)
-        sell_top, sell_sum = top3(agg["sell"], sell_total)
-        rows.append(
-            {
-                "symbol": sym,
-                "total": round(market_total),
-                "buy": buy_top,
-                "buy_sum": buy_sum,
-                "sell": sell_top,
-                "sell_sum": sell_sum,
-            }
-        )
-    rows.sort(key=lambda r: r["total"], reverse=True)
-    return {"ok": True, "rows": rows}
-
-
 def hotstocks(range_key="today", view="shares", sector="All", start=None, end=None):
     """Most-active stocks with their dominant brokers (Hotstocks tab)."""
     agg = _window_aggregate(range_key, start, end)
@@ -1029,6 +1060,208 @@ def broker_flow_radar(range_key="today", start=None, end=None):
     return {"ok": True, "days": len(agg.get("dates") or []), "rows": rows}
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Market Summary + Broker Profile
+# ─────────────────────────────────────────────────────────────────────────────
+SUMMARY_TOP_N = 10
+SUMMARY_TURNOVER_N = 15
+
+
+def _broker_totals(agg):
+    """{broker: [buy_qty, buy_amt, sell_qty, sell_amt]} across every stock."""
+    totals = {}
+    for idx, side_map in ((0, agg["buy"]), (2, agg["sell"])):
+        for broker_cells in side_map.values():
+            for broker, (qty, amt) in broker_cells.items():
+                cell = totals.setdefault(broker, [0.0, 0.0, 0.0, 0.0])
+                cell[idx] += qty
+                cell[idx + 1] += amt
+    return totals
+
+
+def _turnover_rank(totals, broker):
+    """(rank, of) of ``broker`` by gross (buy + sell) turnover; rank None if idle."""
+    order = sorted(totals, key=lambda b: totals[b][1] + totals[b][3], reverse=True)
+    try:
+        return order.index(broker) + 1, len(order)
+    except ValueError:
+        return None, len(order)
+
+
+def _pair_flows(agg, brokers=None):
+    """Net flow per (broker, stock): one row per pair that traded.
+
+    ``brokers`` limits the scan to a selection; None scans the whole market.
+    Net amount is bought minus sold value, so it matches the rupees that actually
+    changed hands rather than net qty × some average.
+    """
+    pairs = {}
+    for idx, side_map in ((0, agg["buy"]), (2, agg["sell"])):
+        for sym, broker_cells in side_map.items():
+            for broker, (qty, amt) in broker_cells.items():
+                if brokers is not None and broker not in brokers:
+                    continue
+                cell = pairs.setdefault((broker, sym), [0.0, 0.0, 0.0, 0.0])
+                cell[idx] += qty
+                cell[idx + 1] += amt
+    sector = agg.get("sector") or {}
+    rows = []
+    for (broker, sym), (bq, ba_, sq, sa) in pairs.items():
+        rows.append({
+            "broker": broker,
+            "symbol": sym,
+            "sector": sector.get(sym) or "",
+            "buy_quantity": round(bq),
+            "buy_amount": round(ba_, 2),
+            "sell_quantity": round(sq),
+            "sell_amount": round(sa, 2),
+            "net_quantity": round(bq - sq),
+            "net_amount": round(ba_ - sa, 2),
+            "avg_buy": round(ba_ / bq, 2) if bq else 0.0,
+            "avg_sell": round(sa / sq, 2) if sq else 0.0,
+        })
+    return rows
+
+
+def _top_net(rows, n, side):
+    """Largest net accumulations (side='buy') or releases (side='sell')."""
+    if side == "buy":
+        picked = [r for r in rows if r["net_amount"] > 0]
+        picked.sort(key=lambda r: r["net_amount"], reverse=True)
+    else:
+        picked = [r for r in rows if r["net_amount"] < 0]
+        picked.sort(key=lambda r: r["net_amount"])
+    return picked[:n]
+
+
+def market_summary(range_key="today", start=None, end=None):
+    """Market-wide broker summary: KPIs, net buyer/seller rankings, turnover
+    leaders and the single biggest broker×stock accumulations / releases."""
+    agg = _window_aggregate(range_key, start, end)
+    if not agg:
+        return {"ok": False, "kpis": {}}
+    bnames = broker_names()
+    totals = _broker_totals(agg)
+
+    brokers = []
+    for broker, (bq, ba_, sq, sa) in totals.items():
+        if ba_ + sa <= 0:
+            continue
+        brokers.append({
+            "broker": broker,
+            "broker_name": bnames.get(str(broker), ""),
+            "buy_amount": round(ba_, 2),
+            "sell_amount": round(sa, 2),
+            "turnover": round(ba_ + sa, 2),
+            "net_amount": round(ba_ - sa, 2),
+        })
+    brokers.sort(key=lambda r: r["turnover"], reverse=True)
+    gross = sum(r["turnover"] for r in brokers)
+    top10 = sum(r["turnover"] for r in brokers[:10])
+
+    net_buyers = sorted((r for r in brokers if r["net_amount"] > 0),
+                        key=lambda r: r["net_amount"], reverse=True)
+    net_sellers = sorted((r for r in brokers if r["net_amount"] < 0),
+                         key=lambda r: r["net_amount"])
+
+    pairs = _pair_flows(agg)
+    for r in pairs:
+        r["broker_name"] = bnames.get(str(r["broker"]), "")
+    symbols = set(agg["buy"]) | set(agg["sell"])
+
+    return {
+        "ok": True,
+        "days": len(agg.get("dates") or []),
+        "dates": [min(agg.get("dates") or [""]), max(agg.get("dates") or [""])],
+        "kpis": {
+            # Every trade has one buying and one selling broker, so the sum of all
+            # brokers' buying IS the market turnover (buy + sell would double it).
+            "market_turnover": round(sum(r["buy_amount"] for r in brokers), 2),
+            "active_brokers": len(brokers),
+            "total_brokers": max(len(bnames), len(brokers)),
+            "top10_share_pct": round(100.0 * top10 / gross, 2) if gross else 0.0,
+            "net_buying_brokers": len(net_buyers),
+            "net_selling_brokers": len(net_sellers),
+            "stocks_traded": len(symbols),
+        },
+        "top_net_buyers": net_buyers[:SUMMARY_TOP_N],
+        "top_net_sellers": net_sellers[:SUMMARY_TOP_N],
+        "top_turnover": brokers[:SUMMARY_TURNOVER_N],
+        "biggest_accumulations": _top_net(pairs, SUMMARY_TOP_N, "buy"),
+        "biggest_releases": _top_net(pairs, SUMMARY_TOP_N, "sell"),
+    }
+
+
+def broker_profile(broker, range_key="today", start=None, end=None):
+    """One broker's book for a window: totals, rank, net accumulation / release
+    with average prices, sector tilt by net value and every stock it traded."""
+    b = _typed_broker(broker)
+    agg = _window_aggregate(range_key, start, end)
+    if not agg:
+        return {"ok": False, "summary": {}, "stocks": []}
+    if b is None:
+        return {"ok": True, "summary": {}, "stocks": []}
+
+    totals = _broker_totals(agg)
+    bq, ba_, sq, sa = totals.get(b, [0.0, 0.0, 0.0, 0.0])
+    market_turnover = sum(t[1] for t in totals.values())
+    rank, of = _turnover_rank(totals, b)
+
+    # Chukul-style "turnover rank · latest session" — always the newest day,
+    # whatever window is selected, so it reads as today's standing.
+    latest_rank = {"rank": None, "of": 0, "turnover": 0.0, "date": None}
+    latest = get_latest_trading_date()
+    day = get_day_aggregate(latest) if latest else None
+    if day:
+        day_totals = _broker_totals(day)
+        r_, of_ = _turnover_rank(day_totals, b)
+        t = day_totals.get(b, [0.0, 0.0, 0.0, 0.0])
+        latest_rank = {"rank": r_, "of": of_, "turnover": round(t[1] + t[3], 2), "date": latest}
+
+    stocks = _pair_flows(agg, {b})
+    stocks.sort(key=lambda r: r["buy_amount"] + r["sell_amount"], reverse=True)
+
+    sec_net = {}
+    for r in stocks:
+        key = r["sector"] or "Others"
+        cell = sec_net.setdefault(key, [0.0, 0.0])
+        cell[0] += r["net_amount"]
+        cell[1] += r["buy_amount"] + r["sell_amount"]
+    sectors = [
+        {"sector": k, "net_amount": round(v[0], 2), "turnover": round(v[1], 2)}
+        for k, v in sec_net.items()
+    ]
+    sectors.sort(key=lambda r: r["net_amount"], reverse=True)
+
+    return {
+        "ok": True,
+        "broker": b,
+        "broker_name": broker_names().get(str(b), ""),
+        "days": len(agg.get("dates") or []),
+        "dates": [min(agg.get("dates") or [""]), max(agg.get("dates") or [""])],
+        "summary": {
+            "buy_quantity": round(bq),
+            "sell_quantity": round(sq),
+            "buy_amount": round(ba_, 2),
+            "sell_amount": round(sa, 2),
+            "net_amount": round(ba_ - sa, 2),
+            "turnover": round(ba_ + sa, 2),
+            "market_share_pct": round(100.0 * (ba_ + sa) / (2 * market_turnover), 2)
+            if market_turnover else 0.0,
+            "stocks_traded": len(stocks),
+            "net_bought": sum(1 for r in stocks if r["net_amount"] > 0),
+            "net_sold": sum(1 for r in stocks if r["net_amount"] < 0),
+            "rank": rank,
+            "rank_of": of,
+        },
+        "latest_rank": latest_rank,
+        "top_accumulation": _top_net(stocks, SUMMARY_TOP_N, "buy"),
+        "top_release": _top_net(stocks, SUMMARY_TOP_N, "sell"),
+        "sectors": sectors,
+        "stocks": stocks,
+    }
+
+
 # HHI concentration bands (0-10000 scale). Aligned with the DOJ/FTC merger
 # guidelines so the label is a recognised market-structure read, not invented.
 HHI_MODERATE = 1500
@@ -1145,58 +1378,34 @@ def broker_persistence(brokers, range_key="1w", sector="All", exclude_mf=False,
 
 
 def _window_close_changes(symbols, dates):
-    """% price change over the window for each symbol (first vs last close in it).
+    """% price change over the window for each symbol, bonus/rights-neutral.
 
-    Prefers the bonus/rights-ADJUSTED series (StockPriceAdjustment.close_price_adj)
-    and falls back to raw NepseDailyStockPrice closes for symbols the adjusted
-    table does not cover in the window. The raw close books a bonus ex-date as a
-    price crash — which put scrips whose adjusted price actually ROSE into the
-    A/D Radar's "Quiet Accumulation" list and into the divergence signal as
-    'accum_weak'. Returns {symbol: pct_change}; symbols without two priced
-    sessions are simply omitted.
+    The raw close books a bonus ex-date as a price crash — which put scrips
+    whose price actually ROSE into the A/D Radar's "Quiet Accumulation" list
+    and into the divergence signal as 'accum_weak'. NEPSE's own
+    ``previous_close`` is already the ADJUSTED prior close, so each session's
+    ``close / previous_close`` is a corporate-action-free daily return; chaining
+    them from the second session of the window to the last gives the window's
+    change. (The upstream adjusted table this used to read froze on 2026-07-10,
+    which silently truncated every later window.) Returns {symbol: pct_change};
+    symbols without two priced sessions are simply omitted.
     """
     if not symbols or not dates:
         return {}
     series = {}
-    adjusted = set()
     try:
-        from core_analysis.models import NepseDailyStockPrice, StockPriceAdjustment
+        from core_analysis.models import NepseDailyStockPrice
 
         d0 = datetime.strptime(min(dates), "%Y-%m-%d").date()
         d1 = datetime.strptime(max(dates), "%Y-%m-%d").date()
-        # Adjusted series first. Iterate INSIDE the try — querysets are lazy, so
-        # the DB only executes here; an error during iteration must also degrade
-        # (divergence simply drops out) instead of failing the whole payload.
-        adj_qs = (
-            StockPriceAdjustment.objects.filter(
-                company__symbol__in=list(symbols),
-                business_date__gte=d0, business_date__lte=d1,
-                close_price_adj__isnull=False,
+        qs = (
+            NepseDailyStockPrice.objects.filter(
+                symbol__in=list(symbols), business_date__gte=d0, business_date__lte=d1
             )
-            .values_list("company__symbol", "business_date", "close_price_adj")
+            .values_list("symbol", "business_date", "close_price", "previous_close")
         )
-        for sym, bd, cp in adj_qs:
-            if cp:
-                series.setdefault(sym, []).append((bd, float(cp)))
-        # A single adjusted row cannot make a change; treat it as no coverage so
-        # the raw fallback still produces a figure for that symbol. Partial
-        # adjusted entries are DROPPED, not appended to — mixing one adjusted
-        # close with raw closes would put two different price scales in the same
-        # series whenever a corp action sits in the window, which is exactly the
-        # distortion this function exists to avoid.
-        adjusted = {s for s, arr in series.items() if len(arr) >= 2}
-        raw_needed = [s for s in symbols if s not in adjusted]
-        for s in raw_needed:
-            series.pop(s, None)
-        if raw_needed:
-            qs = (
-                NepseDailyStockPrice.objects.filter(
-                    symbol__in=raw_needed, business_date__gte=d0, business_date__lte=d1
-                )
-                .values_list("symbol", "business_date", "close_price")
-            )
-            for sym, bd, cp in qs:
-                series.setdefault(sym, []).append((bd, float(cp)))
+        for sym, bd, cp, pc in qs:
+            series.setdefault(sym, []).append((bd, float(cp or 0), float(pc or 0)))
     except Exception:  # pragma: no cover - DB optional for this overlay
         return {}
     out = {}
@@ -1204,9 +1413,11 @@ def _window_close_changes(symbols, dates):
         if len(arr) < 2:
             continue
         arr.sort()
-        first, last = arr[0][1], arr[-1][1]
-        if first:
-            out[sym] = 100.0 * (last - first) / first
+        growth = 1.0
+        for _, close, prev in arr[1:]:
+            if close > 0 and prev > 0:
+                growth *= close / prev
+        out[sym] = 100.0 * (growth - 1.0)
     return out
 
 

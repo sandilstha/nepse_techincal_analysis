@@ -267,6 +267,10 @@
         });
       });
     });
+    // ?tab=hydro opens that tab directly (old /hydro/ links redirect here).
+    var want = new URLSearchParams(location.search).get("tab");
+    var btn = want && document.querySelector(".dsx-tabs .dsx-tab[data-tab='" + want.replace(/[^a-z]/g, "") + "']");
+    if (btn) btn.click();
   }
 
   document.addEventListener("DOMContentLoaded", function () {

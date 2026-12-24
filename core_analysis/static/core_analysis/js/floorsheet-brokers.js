@@ -526,6 +526,267 @@
   }
 
   // ─────────────────────────────────────────────────────────────────────
+  // TABS: Market Summary + Broker Profile
+  //
+  // Summary is the market-wide read (who is net buying/selling, who dominates
+  // turnover, the single biggest broker×stock positions). Profile is one
+  // broker's book. Any broker named on the Summary opens its Profile on click.
+  // ─────────────────────────────────────────────────────────────────────
+  function fmtQtyShort(n) {
+    var a = Math.abs(n || 0), s = (n || 0) < 0 ? "-" : "";
+    if (a >= 1e6) return s + (a / 1e6).toFixed(2) + "M";
+    if (a >= 1e3) return s + (a / 1e3).toFixed(1) + "K";
+    return s + Math.round(a);
+  }
+  function brokerLabel(b, name) {
+    var nm = name || brokerName(b);
+    return esc(b) + (nm ? " · " + esc(nm) : "");
+  }
+  function asOf(d) {
+    var ds = (d && d.dates) || [];
+    if (!ds[0]) return "";
+    return (ds[0] === ds[1] ? "As of " + ds[1] : ds[0] + " → " + ds[1]) +
+      " · " + nf(d.days || 0) + " session" + ((d.days || 0) === 1 ? "" : "s");
+  }
+  function kpiTile(label, val, sub, cls) {
+    return "<div class='dsx-kpi'><span class='dsx-kpi-label'>" + esc(label) + "</span>" +
+      "<span class='dsx-kpi-val " + (cls || "") + "'>" + val + "</span>" +
+      "<span class='dsx-kpi-sub'>" + esc(sub || "") + "</span></div>";
+  }
+
+  // Ranked bar list. items: {label (html), value, valText, sub, tip, broker?}.
+  // Bar length = |value| / max |value| of the list; side picks the colour.
+  function renderHBars(box, items, side, emptyMsg) {
+    if (!box) return;
+    if (!items || !items.length) {
+      box.innerHTML = "<div class='dsx-empty'>" + esc(emptyMsg || "No data") + "</div>";
+      return;
+    }
+    var max = items.reduce(function (m, it) { return Math.max(m, Math.abs(it.value || 0)); }, 0) || 1;
+    box.innerHTML = items.map(function (it) {
+      var w = (100 * Math.abs(it.value || 0) / max).toFixed(1);
+      var click = it.broker != null ? " dsx-hbar-link' data-broker='" + esc(it.broker) : "";
+      return "<div class='dsx-hbar" + click + "' title='" + esc(it.tip || "") + "'>" +
+        "<span class='dsx-hbar-label'>" + it.label + "</span>" +
+        "<span class='dsx-hbar-track'><span class='dsx-hbar-fill " + side + "' style='width:" + w + "%'></span></span>" +
+        "<span class='dsx-hbar-val " + (side === "buy" ? "num-pos" : "num-neg") + "'>" + esc(it.valText) + "</span>" +
+        "<span class='dsx-hbar-sub'>" + esc(it.sub || "") + "</span></div>";
+    }).join("");
+  }
+
+  function openProfile(broker) {
+    activateTab("profile", function () {
+      var sel = el("prof-broker");
+      if (sel) { sel.value = String(broker); profState.broker = sel.value; }
+    });
+    var panel = el("panel-profile");
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  // Delegated: any element carrying data-broker inside the Summary opens a profile.
+  function wireBrokerLinks(panelId) {
+    var panel = el(panelId);
+    if (!panel || panel.dataset.links) return;
+    panel.dataset.links = "1";
+    panel.addEventListener("click", function (e) {
+      var t = e.target.closest ? e.target.closest("[data-broker]") : null;
+      if (t && panel.contains(t)) openProfile(t.getAttribute("data-broker"));
+    });
+  }
+
+  var sumState = { dr: null };
+  TABS.summary = {
+    init: function () {
+      sumState.dr = dateRange("sum", function () { TABS.summary.load(); });
+      wireBrokerLinks("panel-summary");
+    },
+    load: function () {
+      ["sum-buyers", "sum-sellers", "sum-turnover", "sum-acc", "sum-rel"].forEach(function (id) {
+        var b = el(id); if (b) b.innerHTML = "<div class='dsx-loading'>Loading…</div>";
+      });
+      getJSON("summary/", sumState.dr.params(), "summary")
+        .then(renderSummary)
+        .catch(function (err) {
+          if (isAbort(err)) return;
+          var k = el("sum-kpis"); if (k) k.innerHTML = "<div class='dsx-empty'>Unable to load summary.</div>";
+        });
+    }
+  };
+
+  function renderSummary(d) {
+    d = d || {};
+    var k = d.kpis || {};
+    var asof = el("sum-asof"); if (asof) asof.textContent = asOf(d);
+    el("sum-kpis").innerHTML =
+      kpiTile("Market Turnover", fmtRsCompact(k.market_turnover), "Sum of all brokers' buying") +
+      kpiTile("Active Brokers", nf(k.active_brokers || 0), "of " + nf(k.total_brokers || 0) + " brokers") +
+      kpiTile("Top 10 Brokers' Share", fmtPct(k.top10_share_pct), "of all broker turnover (buy + sell)") +
+      kpiTile("Net Buying / Selling", "<span class='num-pos'>" + nf(k.net_buying_brokers || 0) + "</span> / <span class='num-neg'>" +
+        nf(k.net_selling_brokers || 0) + "</span>", "brokers bought more / sold more") +
+      kpiTile("Stocks Traded", nf(k.stocks_traded || 0), "scrips with at least one trade");
+
+    function brokerItems(rows) {
+      return (rows || []).map(function (r) {
+        return {
+          broker: r.broker,
+          label: "<b>" + esc(r.broker) + "</b> " + esc(r.broker_name || brokerName(r.broker)),
+          value: r.net_amount,
+          valText: fmtRsCompact(r.net_amount),
+          sub: fmtRsCompact(r.turnover),
+          tip: "Buy " + fmtRs(r.buy_amount) + " · Sell " + fmtRs(r.sell_amount) + " — click for profile"
+        };
+      });
+    }
+    renderHBars(el("sum-buyers"), brokerItems(d.top_net_buyers), "buy", "No net buyers");
+    renderHBars(el("sum-sellers"), brokerItems(d.top_net_sellers), "sell", "No net sellers");
+
+    function pairItems(rows, side) {
+      return (rows || []).map(function (r) {
+        return {
+          broker: r.broker,
+          label: "<b class='tkr'>" + esc(r.symbol) + "</b> <span class='dsx-hbar-by'>by " + brokerLabel(r.broker, r.broker_name) + "</span>",
+          value: r.net_amount,
+          valText: fmtRsCompact(r.net_amount),
+          sub: fmtQtyShort(r.net_quantity) + " @ " + (side === "buy" ? r.avg_buy : r.avg_sell).toFixed(0),
+          tip: (r.sector || "") + " · bought " + fmtQty(r.buy_quantity) + " / sold " + fmtQty(r.sell_quantity) + " — click for broker profile"
+        };
+      });
+    }
+    renderHBars(el("sum-acc"), pairItems(d.biggest_accumulations, "buy"), "buy", "No net accumulation");
+    renderHBars(el("sum-rel"), pairItems(d.biggest_releases, "sell"), "sell", "No net release");
+
+    // Stacked buy | sell per broker, shared scale = the largest broker's turnover.
+    var box = el("sum-turnover"), rows = d.top_turnover || [];
+    if (!rows.length) { box.innerHTML = "<div class='dsx-empty'>No data</div>"; return; }
+    var max = rows[0].turnover || 1;
+    box.innerHTML = rows.map(function (r) {
+      var bw = (100 * r.buy_amount / max).toFixed(2), sw = (100 * r.sell_amount / max).toFixed(2);
+      var tip = "#" + r.broker + " " + (r.broker_name || "") + " — Buy " + fmtRsCompact(r.buy_amount) +
+        " · Sell " + fmtRsCompact(r.sell_amount) + " · Net " + fmtRsCompact(r.net_amount);
+      return "<div class='dsx-stack-row' data-broker='" + esc(r.broker) + "' title='" + esc(tip) + "'>" +
+        "<span class='dsx-stack-label'><b>" + esc(r.broker) + "</b> " + esc(r.broker_name || brokerName(r.broker)) + "</span>" +
+        "<span class='dsx-stack-track'><span class='dsx-stack-seg buy' style='width:" + bw + "%'></span>" +
+        "<span class='dsx-stack-seg sell' style='width:" + sw + "%'></span></span>" +
+        "<span class='dsx-stack-val'>" + fmtRsCompact(r.turnover) + "</span></div>";
+    }).join("");
+  }
+
+  var profState = { dr: null, broker: null, stocks: [], query: "" };
+  TABS.profile = {
+    init: function () {
+      var sel = el("prof-broker");
+      fillBrokers(sel);
+      // Default to the session's busiest broker isn't known yet — first broker
+      // in the list keeps the first load cheap; Summary click-throughs override.
+      profState.broker = sel.value;
+      sel.addEventListener("change", function () { profState.broker = sel.value; TABS.profile.load(); });
+      profState.dr = dateRange("prof", function () { TABS.profile.load(); }, "1m");
+      var search = el("prof-search");
+      if (search) search.addEventListener("input", function () {
+        profState.query = this.value.trim().toUpperCase();
+        drawProfileStocks();
+      });
+    },
+    load: function () {
+      var b = profState.broker || (el("prof-broker") || {}).value;
+      if (!b) return;
+      ["prof-acc", "prof-rel", "prof-sectors"].forEach(function (id) {
+        var x = el(id); if (x) x.innerHTML = "<div class='dsx-loading'>Loading…</div>";
+      });
+      loading(el("prof-stocks"), 9);
+      var params = profState.dr.params();
+      params.broker = b;
+      getJSON("profile/", params, "profile")
+        .then(renderProfile)
+        .catch(function (err) {
+          if (isAbort(err)) return;
+          el("prof-kpis").innerHTML = "<div class='dsx-empty'>Unable to load broker profile.</div>";
+        });
+    }
+  };
+
+  function renderProfile(d) {
+    d = d || {};
+    var s = d.summary || {}, lr = d.latest_rank || {};
+    var asof = el("prof-asof"); if (asof) asof.textContent = asOf(d);
+    var net = s.net_amount || 0;
+    el("prof-kpis").innerHTML =
+      kpiTile("Buy Amount", fmtRsCompact(s.buy_amount), fmtQtyShort(s.buy_quantity) + " shares", "num-pos") +
+      kpiTile("Sell Amount", fmtRsCompact(s.sell_amount), fmtQtyShort(s.sell_quantity) + " shares", "num-neg") +
+      kpiTile("Net Amount", (net >= 0 ? "+" : "") + fmtRsCompact(net), net >= 0 ? "Net buyer" : "Net seller",
+        net >= 0 ? "num-pos" : "num-neg") +
+      kpiTile("Stocks Traded", nf(s.stocks_traded || 0),
+        nf(s.net_bought || 0) + " net bought · " + nf(s.net_sold || 0) + " net sold") +
+      kpiTile("Turnover Rank · Latest Session", lr.rank ? "#" + lr.rank : "—",
+        "of " + nf(lr.of || 0) + " · " + fmtRsCompact(lr.turnover) +
+        (s.rank ? " · window #" + s.rank + " (" + fmtPct(s.market_share_pct) + " share)" : ""));
+
+    function items(rows, side) {
+      return (rows || []).map(function (r) {
+        return {
+          label: "<b class='tkr'>" + esc(r.symbol) + "</b>",
+          value: r.net_amount,
+          valText: fmtRsCompact(r.net_amount),
+          sub: fmtQtyShort(r.net_quantity) + " @ " + (side === "buy" ? r.avg_buy : r.avg_sell).toFixed(0),
+          tip: (r.sector || "") + " · bought " + fmtQty(r.buy_quantity) + " @ " + fmtPrice(r.avg_buy) +
+            " / sold " + fmtQty(r.sell_quantity) + " @ " + fmtPrice(r.avg_sell)
+        };
+      });
+    }
+    renderHBars(el("prof-acc"), items(d.top_accumulation, "buy"), "buy", "No net accumulation");
+    renderHBars(el("prof-rel"), items(d.top_release, "sell"), "sell", "No net release");
+
+    // Sector tilt: diverging bars around a centre line, net bought right / sold left.
+    var sb = el("prof-sectors"), secs = d.sectors || [];
+    if (!secs.length) { sb.innerHTML = "<div class='dsx-empty'>No data</div>"; }
+    else {
+      var m = secs.reduce(function (a, r) { return Math.max(a, Math.abs(r.net_amount)); }, 0) || 1;
+      sb.innerHTML = secs.map(function (r) {
+        var w = (50 * Math.abs(r.net_amount) / m).toFixed(2), pos = r.net_amount >= 0;
+        return "<div class='dsx-tilt-row' title='" + esc(r.sector) + " — net " + fmtSignedRs(r.net_amount) +
+          " · turnover " + fmtRsCompact(r.turnover) + "'>" +
+          "<span class='dsx-tilt-label'>" + esc(r.sector) + "</span>" +
+          "<span class='dsx-tilt-track'><span class='dsx-tilt-mid'></span><span class='dsx-tilt-bar " +
+          (pos ? "buy" : "sell") + "' style='" + (pos ? "left:50%" : "right:50%") + ";width:" + w + "%'></span></span>" +
+          "<span class='dsx-tilt-val " + (pos ? "num-pos" : "num-neg") + "'>" + (pos ? "+" : "") +
+          fmtRsCompact(r.net_amount) + "</span></div>";
+      }).join("");
+    }
+
+    profState.stocks = d.stocks || [];
+    drawProfileStocks();
+  }
+
+  var PROF_COLS = [
+    { label: "Symbol", key: "symbol", type: "str", cls: "l" },
+    { label: "Sector", key: "sector", type: "str", cls: "l" },
+    { label: "Buy Qty", key: "buy_quantity", type: "num" },
+    { label: "Buy Amt", key: "buy_amount", type: "num" },
+    { label: "Avg Buy", key: "avg_buy", type: "num" },
+    { label: "Sell Qty", key: "sell_quantity", type: "num" },
+    { label: "Sell Amt", key: "sell_amount", type: "num" },
+    { label: "Avg Sell", key: "avg_sell", type: "num" },
+    { label: "Net Amt", key: "net_amount", type: "num" }
+  ];
+  function drawProfileStocks() {
+    var t = el("prof-stocks");
+    if (!t) return;
+    var q = profState.query;
+    var rows = q ? profState.stocks.filter(function (r) { return r.symbol.indexOf(q) !== -1; }) : profState.stocks;
+    showTable(t, rows, function (table, sorted) {
+      if (!sorted.length) { empty(table, 9, q ? "No symbol matches “" + q + "”" : "No trades"); return; }
+      var body = sorted.map(function (r) {
+        var cls = r.net_amount >= 0 ? "num-pos" : "num-neg";
+        return "<tr><td class='l tkr'>" + esc(r.symbol) + "</td><td class='l'>" + esc(r.sector) + "</td><td>" +
+          fmtQty(r.buy_quantity) + "</td><td>" + fmtRsCompact(r.buy_amount) + "</td><td>" +
+          (r.avg_buy ? fmtPrice(r.avg_buy) : "—") + "</td><td>" + fmtQty(r.sell_quantity) + "</td><td>" +
+          fmtRsCompact(r.sell_amount) + "</td><td>" + (r.avg_sell ? fmtPrice(r.avg_sell) : "—") +
+          "</td><td class='" + cls + "'>" + (r.net_amount > 0 ? "+" : "") + fmtRsCompact(r.net_amount) + "</td></tr>";
+      }).join("");
+      table.innerHTML = sortableHead(table.id, PROF_COLS) + "<tbody>" + body + "</tbody>";
+    });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
   // TAB: A/D Radar — stock-first accumulation / distribution
   //
   // Inverse of every other tab: not "what did this broker do" but "is this
@@ -823,6 +1084,9 @@
             "<b>+" + b.spread_pct + "%</b><i>no better than chance</i></div>" +
         "</div>" +
         "<div class='dsx-ev-warn'>" + esc(b.note || "") + "</div>" +
+        (b.recheck && b.recheck.note
+          ? "<div class='dsx-ev-warn'><b>Recheck " + esc(b.recheck.date) + ":</b> " + esc(b.recheck.note) + "</div>"
+          : "") +
         "<details class='dsx-ev-stats'><summary>Show the statistics</summary>" +
           "<div class='dsx-ev-head'>Held-out test — " + esc(b.sample || "") + "</div>" +
           "<div class='dsx-ev-grid'>" +
@@ -922,7 +1186,10 @@
 
   TABS.favorites = {
     init: function () {
-      favState.brokers = [];
+      // Open on broker 42 (Sani Securities) so the desk shows data immediately
+      // instead of an empty "Select a broker" prompt. Falls back to no selection
+      // if 42 isn't in the reference list (e.g. delisted), so it degrades cleanly.
+      favState.brokers = (META.brokers || []).map(String).indexOf("42") !== -1 ? ["42"] : [];
       buildBrokerMulti("fav", favState, function () { TABS.favorites.load(); });
       favState.dr = dateRange("fav", function () { TABS.favorites.load(); });
       // Sector filter for the persistence card (reloads just that card).
@@ -1141,7 +1408,10 @@
   function sigSetAll(html) { SIG_IDS.forEach(function (id) { if (el(id)) el(id).innerHTML = html; }); }
   TABS.signals = {
     init: function () {
-      sigState.brokers = [];
+      // Open on broker 42 (Sani Securities) so the desk shows signals immediately
+      // instead of an empty "Select a broker" prompt. Falls back to no selection
+      // if 42 isn't in the reference list, so it degrades cleanly.
+      sigState.brokers = (META.brokers || []).map(String).indexOf("42") !== -1 ? ["42"] : [];
       buildBrokerMulti("sig", sigState, function () { TABS.signals.load(); });
       // Signals are inherently multi-day; default to Last 1 Month so Price–Flow
       // Divergence (needs ≥2 sessions) isn't empty on open.
@@ -2096,7 +2366,9 @@
   var nhState = { brokers: [], excludeMf: false, sector: "All", dr: null };
   TABS.netholding = {
     init: function () {
-      nhState.brokers = [];
+      // Open on broker 42 (Sani Securities); falls back to no selection if 42
+      // isn't in the reference list, so it degrades cleanly.
+      nhState.brokers = (META.brokers || []).map(String).indexOf("42") !== -1 ? ["42"] : [];
       buildBrokerMulti("nh", nhState, function () { TABS.netholding.load(); });
       fillSectors(el("nh-sector"));
       el("nh-sector").addEventListener("change", function () { nhState.sector = this.value; TABS.netholding.load(); });
@@ -2231,51 +2503,186 @@
   }
 
   // ─────────────────────────────────────────────────────────────────────
-  // TAB: Broker Concentration
+  // TAB: Broker Grip — stocks where the top 2 brokers took most of
+  // the NET buying / net selling (services/concentrated_flow.py).
   // ─────────────────────────────────────────────────────────────────────
-  var concState = { sector: "All", dr: null };
-  TABS.concentration = {
+  var cfState = { sector: "All", dr: null };
+  TABS.concflow = {
     init: function () {
-      fillSectors(el("conc-sector"));
-      el("conc-sector").addEventListener("change", function () { concState.sector = this.value; TABS.concentration.load(); });
-      concState.dr = dateRange("conc", function () { TABS.concentration.load(); });
+      fillSectors(el("cf-sector"));
+      el("cf-sector").addEventListener("change", function () { cfState.sector = this.value; TABS.concflow.load(); });
+      cfState.dr = dateRange("cf", function () { TABS.concflow.load(); });
     },
     load: function () {
-      var t = el("conc-table");
-      loading(t, 10);
-      getJSON("concentration/", assign({ sector: concState.sector }, concState.dr.params()), "concentration")
+      var bt = el("cf-buy-table"), st = el("cf-sell-table"), tt = el("cf-two-table"), sum = el("cf-summary");
+      loading(bt, 8); loading(st, 8); if (tt) loading(tt, 6);
+      el("cf-buy-n").textContent = ""; el("cf-sell-n").textContent = "";
+      if (el("cf-two-n")) el("cf-two-n").textContent = "";
+      getJSON("concentrated/", assign({ sector: cfState.sector }, cfState.dr.params()), "concflow")
         .then(function (d) {
-          showTable(t, d.rows || [], buildConcTable);
+          if (!d || !d.ok) {
+            var msg = (d && d.reason) || "No data";
+            empty(bt, 8, msg); empty(st, 8, msg); if (tt) empty(tt, 6, msg); return;
+          }
+          var sk = d.skipped || {};
+          var win = d.start === d.end ? d.end : d.start + " → " + d.end;
+          sum.textContent = win + " · " + d.sessions + " session" + (d.sessions === 1 ? "" : "s") +
+            " · " + d.scanned + " stocks checked (" + (sk.instrument || 0) + " non-equity, " +
+            (sk.turnover || 0) + " below the turnover floor, " + (sk.block || 0) + " matched blocks left out)" +
+            (d.source === "live" ? " · today from NEPSE's live floorsheet (official copy replaces it at the 15:15 sync)" : "");
+          var nb = el("cf-notice");
+          if (nb) { nb.hidden = !d.notice; nb.textContent = d.notice || ""; }
+          var warnN = (d.sell || []).filter(function (r) { return r.warning; }).length;
+          el("cf-buy-n").textContent = "· " + (d.buy || []).length + " · backtest: no edge, information only";
+          el("cf-sell-n").textContent = "· " + (d.sell || []).length +
+            (warnN ? " · " + warnN + " warning" + (warnN === 1 ? "" : "s") : "") +
+            " · backtest: only the warning rows lag the typical stock";
+          if (el("cf-two-n")) el("cf-two-n").textContent = "· " + (d.transfers || []).length +
+            " · backtest: no signal";
+          renderCfEvidence(d.evidence);
+          showTable(bt, cfRows(d.buy), function (t, rows) { buildCfTable(t, rows, "buy", d.sessions); });
+          showTable(st, cfRows(d.sell), function (t, rows) { buildCfTable(t, rows, "sell", d.sessions); });
+          if (tt) showTable(tt, cfRows(d.transfers), buildCfTransferTable);
         })
-        .catch(function (err) { if (isAbort(err)) return; empty(t, 10, "Error"); });
+        .catch(function (err) {
+          if (isAbort(err)) return;
+          empty(bt, 8, "Error"); empty(st, 8, "Error"); if (tt) empty(tt, 6, "Error");
+        });
     }
   };
 
-  // Grouped two-row header; Ticker / Total Traded / both Sum-Top-3 columns sort.
-  function buildConcTable(table, rows) {
-    if (!rows || !rows.length) { empty(table, 10); return; }
-    var id = table.id;
-    var tk = _sortMark(id, "symbol"), tt = _sortMark(id, "total"),
-        bs = _sortMark(id, "buy_sum"), ss = _sortMark(id, "sell_sum");
-    var head = "<thead>" +
-      "<tr><th rowspan='2' class='l sortable" + tk.cls + "' data-sort='symbol' data-type='str'>Ticker" + tk.arrow + "</th>" +
-      "<th rowspan='2' class='sortable" + tt.cls + "' data-sort='total' data-type='num'>Total Traded" + tt.arrow + "</th>" +
-      "<th colspan='4' class='grp'>Top Broker On Buy Side</th>" +
-      "<th colspan='4' class='grp'>Top Broker On Sell Side</th></tr>" +
-      "<tr><th class='grp'>1st</th><th>2nd</th><th>3rd</th>" +
-      "<th class='sortable" + bs.cls + "' data-sort='buy_sum' data-type='num'>Sum Top 3" + bs.arrow + "</th>" +
-      "<th class='grp'>1st</th><th>2nd</th><th>3rd</th>" +
-      "<th class='sortable" + ss.cls + "' data-sort='sell_sum' data-type='num'>Sum Top 3" + ss.arrow + "</th></tr></thead>";
-    function cell(arr, idx) {
-      var b = arr[idx];
-      return b ? b.broker + " (" + fmtPct(b.pct) + ")" : "—";
+  // What the audited 4-year backtest found, in plain words first; numbers on demand.
+  function renderCfEvidence(ev) {
+    var box = el("cf-evidence");
+    if (!box || !ev || !ev.warning) return;
+    function pc(v) { return (v > 0 ? "+" : "") + v.toFixed(2) + "%"; }
+    function rows(list) {
+      return list.map(function (r) {
+        return "<tr><td class='l'>" + esc(r.window) + "</td><td>" + pc(r.ret_20) + "</td><td>" +
+          pc(r.ret_20_typical) + "</td><td>" + r.beat_typical.toFixed(0) + "%</td><td>" + pc(r.ret_60) +
+          "</td><td>" + r.t_20.toFixed(1) + "</td></tr>";
+      }).join("");
     }
+    var head = "<thead><tr><th class='l'>Window</th><th>20d vs average</th><th>20d vs typical</th>" +
+      "<th>Beat typical</th><th>60d vs average</th><th>t (20d)</th></tr></thead>";
+    function block(title, cls, list) {
+      return "<div><b class='" + cls + "'>" + title + "</b><table class='dsx-table'>" + head +
+        "<tbody>" + rows(list) + "</tbody></table></div>";
+    }
+    var w = ev.warning;
+    var yrs = Object.keys(w.by_year_20 || {}).map(function (y) {
+      return y + " " + pc(w.by_year_20[y]);
+    }).join(" · ");
+    box.innerHTML =
+      "<div class='cf-ev-plain'><b>Does it predict?</b> " +
+        "<span class='cf-ev-sell'>Only the <span class='cf-tag warn'>warning</span> rows</span> — concentrated " +
+        "selling over a 1-month window while the price fell. Over the next 20 days those stocks trailed the average stock by " +
+        Math.abs(w.ret_20).toFixed(2) + "% (" + Math.abs(w.ret_60).toFixed(2) + "% over 60 days) and also trailed the typical stock, in every year (" +
+        esc(yrs) + "). The rest of the selling list mostly just misses the big winners; " +
+        "<span class='cf-ev-buy'>the buying list and the broker-to-broker transfers show nothing</span>.</div>" +
+      "<details class='cf-ev-stats'><summary>Show the backtest</summary>" +
+        "<div class='cf-ev-sub'>" + esc(ev.tested) + ". “Average” = mean of every stock that passed the same " +
+        "filters that day; “typical” = their median.</div>" +
+        "<div class='cf-ev-sub'><b>Warning rows:</b> " + pc(w.ret_20) + " vs average · " + pc(w.ret_20_typical) +
+        " vs typical · only " + w.beat_typical.toFixed(0) + "% beat the typical stock · t = " + w.t_20.toFixed(1) + "</div>" +
+        "<div class='cf-ev-grid'>" +
+          block("Concentrated selling (one-sided)", "num-neg", ev.sell.rows) +
+          block("Concentrated buying (one-sided)", "num-pos", ev.buy.rows) +
+          block("Broker-to-broker transfers (two-sided)", "", ev.two_sided.rows) +
+        "</div>" +
+        "<div class='cf-ev-sub'>" + esc(ev.note) + "</div>" +
+      "</details>";
+  }
+
+  // Two-sided stocks: a few brokers on BOTH sides. One row per stock showing who
+  // passed shares to whom, instead of the same stock in both lists.
+  function buildCfTransferTable(table, rows) {
+    if (!rows || !rows.length) { empty(table, 6, "No broker-to-broker transfers in this window"); return; }
+    var id = table.id;
+    function th(label, key, type, cls, tip) {
+      var m = _sortMark(id, key);
+      return "<th class='sortable" + (cls ? " " + cls : "") + m.cls + "' data-sort='" + key +
+        "' data-type='" + type + "'" + (tip ? " title='" + esc(tip) + "'" : "") + ">" + label + m.arrow + "</th>";
+    }
+    function side(sideData, sign) {
+      return (sideData.brokers || []).map(function (b) {
+        var nm = brokerName(b.broker);
+        return "<div class='cf-brk' title='" + esc(nm ? "#" + b.broker + " — " + nm : "Broker " + b.broker) +
+          "'><b>" + esc(b.broker) + "</b> " + sign + fmtQty(b.net) +
+          " <span class='cf-dim'>(" + b.pct_pool.toFixed(0) + "%)</span></div>";
+      }).join("") + "<div class='cf-dim'>top 2 = " + sideData.top_share.toFixed(0) + "%</div>";
+    }
+    var head = "<thead><tr>" + th("Stock", "symbol", "str", "l") +
+      "<th class='l'>Sellers (gave)</th><th class='l'>Buyers (took)</th>" +
+      th("Grip", "grip", "num", "", "Larger of the two sides' top-2 net as % of all shares traded") +
+      th("Price", "price_sort", "num", "", "Price change over the window (bonus-adjusted where available)") +
+      th("Turnover", "turnover", "num") + "</tr></thead>";
     var body = rows.map(function (r) {
-      return "<tr><td class='l tkr'>" + esc(r.symbol) + "</td><td>" + fmtQty(r.total) + "</td>" +
-        "<td class='grp num-pos'>" + cell(r.buy, 0) + "</td><td class='num-pos'>" + cell(r.buy, 1) +
-        "</td><td class='num-pos'>" + cell(r.buy, 2) + "</td><td class='buysum'>" + fmtPct(r.buy_sum) + "</td>" +
-        "<td class='grp num-neg'>" + cell(r.sell, 0) + "</td><td class='num-neg'>" + cell(r.sell, 1) +
-        "</td><td class='num-neg'>" + cell(r.sell, 2) + "</td><td class='sellsum'>" + fmtPct(r.sell_sum) + "</td></tr>";
+      var px = r.price_chg == null ? "—"
+        : "<span class='" + (r.price_chg > 0 ? "num-pos" : r.price_chg < 0 ? "num-neg" : "") + "'>" +
+          fmtSignedPct(r.price_chg) + "</span>";
+      return "<tr><td class='l tkr'>" + esc(r.symbol) + "<div class='cf-dim'>" + esc(r.sector || "") + "</div></td>" +
+        "<td class='l num-neg'>" + side(r.sell, "−") + "</td>" +
+        "<td class='l num-pos'>" + side(r.buy, "+") + "</td>" +
+        "<td>" + r.grip.toFixed(1) + "%</td><td>" + px + "</td><td>" + fmtRsCompact(r.turnover) + "</td></tr>";
+    }).join("");
+    table.innerHTML = head + "<tbody>" + body + "</tbody>";
+  }
+
+  // Flatten the lead-days ratio so the column sorts numerically.
+  function cfRows(rows) {
+    return (rows || []).map(function (r) {
+      r.lead_ratio = r.traded_days ? r.lead_days / r.traded_days : 0;
+      r.price_sort = r.price_chg == null ? -1e9 : r.price_chg;
+      return r;
+    });
+  }
+
+  function buildCfTable(table, rows, side, sessions) {
+    if (!rows || !rows.length) {
+      empty(table, 8, side === "buy" ? "No stock with concentrated net buying in this window"
+                                     : "No stock with concentrated net selling in this window");
+      return;
+    }
+    var id = table.id;
+    function th(label, key, type, cls, tip) {
+      var m = _sortMark(id, key);
+      return "<th class='sortable" + (cls ? " " + cls : "") + m.cls + "' data-sort='" + key +
+        "' data-type='" + type + "'" + (tip ? " title='" + esc(tip) + "'" : "") + ">" + label + m.arrow + "</th>";
+    }
+    var verb = side === "buy" ? "bought" : "sold";
+    var head = "<thead><tr>" +
+      th("Stock", "symbol", "str", "l") +
+      "<th class='l'>Top 2 net " + (side === "buy" ? "buyers" : "sellers") + "</th>" +
+      th("Grip", "grip", "num", "", "Top 2 brokers' net shares as % of all shares traded") +
+      th("Top-2", "top_share", "num", "", "Top 2 brokers' share of the net " + (side === "buy" ? "buying" : "selling")) +
+      th("Transfer", "transfer", "num", "", "Net position change as % of volume (the rest is churn)") +
+      (sessions > 1 ? th("Lead days", "lead_ratio", "num", "", "Sessions the #1 broker was a net " + (side === "buy" ? "buyer" : "seller") + " / sessions the stock traded") : "") +
+      th("Price", "price_sort", "num", "", sessions > 1 ? "Price change over the window (bonus-adjusted where available)" : "Change vs previous close") +
+      th("Turnover", "turnover", "num") +
+      "</tr></thead>";
+    var body = rows.map(function (r) {
+      var brokers = (r.brokers || []).map(function (b) {
+        var nm = brokerName(b.broker);
+        return "<div class='cf-brk' title='" + esc((nm ? "#" + b.broker + " — " + nm : "Broker " + b.broker) +
+          ": bought " + fmtQty(b.bought) + " · sold " + fmtQty(b.sold) +
+          " · avg " + fmtPrice(b.avg_price)) + "'><b>" + esc(b.broker) + "</b> " +
+          (side === "buy" ? "+" : "−") + fmtQty(b.net) + " <span class='cf-dim'>(" + b.pct_pool.toFixed(0) + "%)</span></div>";
+      }).join("");
+      var px = r.price_chg == null ? "—"
+        : "<span class='" + (r.price_chg > 0 ? "num-pos" : r.price_chg < 0 ? "num-neg" : "") + "'>" + fmtSignedPct(r.price_chg) + "</span>";
+      var strong = r.traded_days > 1 && r.lead_ratio >= 0.6;
+      var warn = r.warning
+        ? " <span class='cf-tag warn' title='Concentrated selling over a 1-month window while the price fell — the strongest case in the " +
+          "backtest (about −1.3% vs the average stock and −0.6% vs the typical stock over the next 20 sessions, every year)'>warning</span>" : "";
+      return "<tr" + (r.warning ? " class='cf-warn-row'" : "") + "><td class='l tkr'>" + esc(r.symbol) + warn + "<div class='cf-dim'>" + esc(r.sector || "") + "</div></td>" +
+        "<td class='l'>" + brokers + "</td>" +
+        "<td class='cf-grip " + side + "'>" + r.grip.toFixed(1) + "%</td>" +
+        "<td>" + r.top_share.toFixed(0) + "%</td>" +
+        "<td>" + r.transfer.toFixed(0) + "%</td>" +
+        (sessions > 1 ? "<td" + (strong ? " class='cf-strong'" : "") + ">" + r.lead_days + "/" + r.traded_days + "</td>" : "") +
+        "<td>" + px + "</td>" +
+        "<td>" + fmtRsCompact(r.turnover) + "</td></tr>";
     }).join("");
     table.innerHTML = head + "<tbody>" + body + "</tbody>";
   }

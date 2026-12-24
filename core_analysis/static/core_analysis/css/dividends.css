@@ -1,0 +1,54 @@
+/* Proposed dividends page (/dividends/). Builds on tokens.css + stock360.css. */
+.dv { display: grid; gap: var(--sp-4, 16px); }
+
+.dv-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3, 12px); }
+.dv-card { padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
+.dv-card h3 { margin: 0 0 4px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.dv-big { font-size: var(--fs-2xl); font-weight: 800; color: var(--ink-1); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.dv-split { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dv-split b { color: var(--ink-1); }
+.dv-list { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: var(--fs-sm); }
+.dv-list li { display: flex; justify-content: space-between; gap: 8px; }
+.dv-list a { font-weight: 700; color: var(--accent); text-decoration: none; }
+.dv-list span { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+.dv-none { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+
+.dv-sync { margin-left: auto; }
+.dv-sync .icon-btn { cursor: pointer; }
+
+.dv-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft, var(--line)); }
+.dv-filters label { display: grid; gap: 3px; font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; }
+.dv-filters select, .dv-filters input { min-height: 34px; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2, var(--surface)); color: var(--ink-1); font: inherit; font-size: var(--fs-sm); }
+.dv-find { flex: 1 1 200px; }
+.dv-find input { width: 100%; }
+
+.dv-scroll { overflow-x: auto; }
+.dv-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.dv-table th { position: sticky; top: 0; z-index: 1; padding: 9px 10px; background: var(--surface-2, var(--surface)); border-bottom: 1px solid var(--line); color: var(--ink-3); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; text-align: left; white-space: nowrap; cursor: pointer; user-select: none; }
+.dv-table th:hover { color: var(--ink-1); }
+.dv-table th.asc::after { content: " ▲"; }
+.dv-table th.desc::after { content: " ▼"; }
+.dv-table td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft, var(--line)); color: var(--ink-1); white-space: nowrap; vertical-align: top; }
+.dv-table tbody tr:hover td { background: var(--accent-soft); }
+.dv-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.dv-table td.b { font-weight: 700; }
+.dv-table td.hi { color: var(--up); font-weight: 700; }
+.dv-sym { font-weight: 800; color: var(--accent); text-decoration: none; }
+.dv-name { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); font-size: var(--fs-xs); }
+.dv-sub { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
+
+.dv-tag { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; border: 1px solid transparent; }
+.dv-tag.soon { color: var(--warn); border-color: var(--warn); }
+.dv-tag.upcoming { color: var(--up); border-color: var(--up); }
+.dv-tag.closed { color: var(--ink-3); border-color: var(--line); }
+.dv-tag.awaiting { margin-left: 0; color: var(--ink-2); background: var(--flat-soft, transparent); }
+
+.dv-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); }
+.dv-foot { margin: 0; padding: 10px 16px 14px; font-size: var(--fs-xs); color: var(--ink-3); }
+
+@media (max-width: 1000px) { .dv-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .dv-cards { grid-template-columns: 1fr; }
+  .dv-filters label:not(.dv-find) { flex: 1 1 45%; }
+  .dv-filters select { width: 100%; }
+}

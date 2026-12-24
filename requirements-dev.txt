@@ -12,3 +12,8 @@
 #   graphify query "<question>" | graphify update .
 graphifyy==0.8.41
 
+# Host-only scripts, not the web app (scripts/export_*_hf.py, hf_upload_*.py,
+# scripts/stock_forecast.py). The Docker image never runs these.
+huggingface_hub==2.5.0
+pyarrow==26.0.1
+

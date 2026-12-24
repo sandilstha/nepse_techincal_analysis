@@ -285,18 +285,31 @@
     return fetch(url.toString(), { headers: { Accept: "application/json" } })
       .then(function (r) { return r.json(); })
       .then(render)
-      .catch(function () {
-        var k = el("pf-kpis");
-        if (k) k.innerHTML = "<div class='pf-error'>Could not load portfolio data.</div>";
-      });
+      .catch(function () { showLoadError("Could not load portfolio data."); });
   }
 
   loadPortfolio();
 
+  // A failed load must not leave cards blank or showing the previous run's
+  // numbers: put the message in the KPI strip AND a banner above the cards.
+  function showLoadError(msg) {
+    var k = el("pf-kpis");
+    if (k) k.innerHTML = "<div class='pf-error'>" + esc(msg) + "</div>";
+    var banner = el("pf-load-error");
+    if (!banner && k && k.parentNode) {
+      banner = document.createElement("div");
+      banner.id = "pf-load-error";
+      banner.className = "pf-error";
+      k.parentNode.insertBefore(banner, k.nextSibling);
+    }
+    if (banner) { banner.hidden = false; banner.textContent = msg + " The figures below may be out of date — reload the page."; }
+  }
+
   function render(d) {
+    var oldBanner = el("pf-load-error");
+    if (oldBanner) oldBanner.hidden = true;
     if (!d || !d.ok) {
-      var k = el("pf-kpis");
-      if (k) k.innerHTML = "<div class='pf-error'>" + esc((d && d.error) || "No data") + "</div>";
+      showLoadError((d && d.error) || "No data");
       return;
     }
     renderKpis(d);
@@ -328,24 +341,25 @@
     var accounting = d.accounting || {};
     var na = "\u2014";
     var netWorth = accounting.has_ledger ? accounting.total_equity : d.total_value;
+    // Every holding with a known day move counts — today's P/L needs no cost
+    // basis, so holdings without a WACC are no longer dropped from the total.
     var dayRows = (d.rows || []).filter(function (row) {
-      if (row.day_pl == null) return false;
-      return cost.has_cost ? row.cost_value != null : row.previous_close > 0;
+      return row.day_pl != null && row.previous_close > 0;
     });
     var dayPl = dayRows.length ? dayRows.reduce(function (sum, row) {
       return sum + (row.day_pl || 0);
     }, 0) : null;
+    // Day % is against YESTERDAY'S value, never against cost: a holding bought
+    // years ago at a fraction of today's price would otherwise show its 10% day
+    // as 80%+.
     var dayBase = dayRows.reduce(function (sum, row) {
-      return sum + (cost.has_cost
-        ? (row.cost_value || 0)
-        : ((row.previous_close || 0) * (row.quantity || 0)));
+      return sum + (row.previous_close || 0) * (row.quantity || 0);
     }, 0);
     var dayPct = dayPl == null || !dayBase ? null : 100 * dayPl / dayBase;
     var dayCoverage = dayRows.length && dayRows.length < (d.holdings_count || 0)
       ? " · " + dayRows.length + "/" + d.holdings_count + " holdings" : "";
     var daySub = dayPct == null ? "daily change unavailable" :
-      (dayPct >= 0 ? "+" : "") + dayPct.toFixed(2) + "% vs " +
-      (cost.has_cost ? "investment" : "previous value") + dayCoverage;
+      (dayPct >= 0 ? "+" : "") + dayPct.toFixed(2) + "% vs previous value" + dayCoverage;
     var unrealizedSub = cost.paper_pl_pct == null ? "import WACC to calculate" :
       (cost.paper_pl_pct >= 0 ? "+" : "") + cost.paper_pl_pct.toFixed(2) + "%";
     var realized = accounting.has_ledger ? accounting.realized_pl : null;
@@ -391,7 +405,9 @@
   // Beta-forecast one holding for a given NEPSE % move.
   function computeExp(r, changePct) {
     if (r.beta == null || r.price == null) {
-      return { expPrice: r.price, expValue: r.value, gain: 0 };
+      // No beta → no forecast. gain is null (shown "—"), the value carries over
+      // unchanged so the portfolio totals still add up.
+      return { expPrice: r.price, expValue: r.value, gain: null };
     }
     var expPrice = r.price * (1 + r.beta * changePct / 100);
     var expValue = (r.quantity || 0) * expPrice;
@@ -521,7 +537,7 @@
     if (key === "cost") return r.cost_value;
     if (key === "vol") return r.vol;
     if (key === "beta") return r.beta;
-    if (key === "dtl") return r.dtl;
+    if (key === "dtl") return r.dtl == null ? Infinity : r.dtl;   // untradeable = least liquid
     if (key === "expPrice") return e.expPrice;
     if (key === "expValue") return e.expValue;
     if (key === "gain") return e.gain;
@@ -539,7 +555,7 @@
       var r = item.row;
       if (f.tab === "gaining" && !(r.day_pl > 0)) return false;
       if (f.tab === "losing" && !(r.day_pl < 0)) return false;
-      var hay = [r.symbol, r.company, r.sector].join(" ").toLowerCase();
+      var hay = [r.symbol, r.name, r.sector].join(" ").toLowerCase();
       if (q && hay.indexOf(q) === -1) return false;
       if (f.sector && (r.sector || "Other") !== f.sector) return false;
       if (f.liquidity && (r.liq_tier || "untradeable") !== f.liquidity) return false;
@@ -555,7 +571,7 @@
       if (an) return 1;
       if (bn) return -1;
       if (typeof av === "string" || typeof bv === "string") cmp = String(av).localeCompare(String(bv));
-      else cmp = av - bv;
+      else cmp = av === bv ? 0 : av - bv;   // Infinity − Infinity would be NaN
       if (cmp === 0) cmp = a.idx - b.idx;
       return f.dir === "asc" ? cmp : -cmp;
     });
@@ -597,11 +613,11 @@
       chEl.className = "pf-idx-change " + (changePct >= 0 ? "num-pos" : "num-neg");
     }
 
-    var totVal = d.total_value || 0, totExp = 0, totL1w = 0, totL1m = 0, costedExp = 0;
+    var totVal = d.total_value || 0, totExp = 0, totL1w = 0, totL1m = 0, costedExp = 0, varRows = 0;
     rows.forEach(function (r) {
       var e = computeExp(r, changePct);
       totExp += e.expValue || 0;
-      totL1w += r.loss_1w || 0;
+      if (r.loss_1w != null) { totL1w += r.loss_1w; varRows += 1; }
       totL1m += r.loss_1m || 0;
       if (r.cost_value != null) costedExp += e.expValue || 0;   // costed subset, for expected unrealised P/L
     });
@@ -624,9 +640,11 @@
       var pvar = (d.risk && d.risk.ok && d.risk.var) ? d.risk.var : null;
       var l1w = pvar ? -pvar.param_95_1w_rs : totL1w;
       var l1m = pvar ? -pvar.param_95_1m_rs : totL1m;
-      var vsub = pvar ? "diversified VaR" : "undiversified VaR";
-      html += tile("Loss @ 1W · 95%", rsCompact(l1w), vsub, "num-neg");
-      html += tile("Loss @ 1M · 95%", rsCompact(l1m), vsub, "num-neg");
+      var vsub = pvar ? "diversified VaR"
+        : "undiversified VaR" + (varRows < rows.length ? " · " + varRows + "/" + rows.length + " holdings" : "");
+      var noVar = !pvar && !varRows;   // nothing to sum: unknown, not Rs 0
+      html += tile("Loss @ 1W · 95%", noVar ? "—" : rsCompact(l1w), noVar ? "not enough price history" : vsub, noVar ? "" : "num-neg");
+      html += tile("Loss @ 1M · 95%", noVar ? "—" : rsCompact(l1m), noVar ? "not enough price history" : vsub, noVar ? "" : "num-neg");
       tiles.innerHTML = html;
     }
 
@@ -722,9 +740,9 @@
       var costWeight = r.cost_value != null && totalBook ? 100 * r.cost_value / totalBook : null;
       var dayClass = r.day_pl == null ? "" : (r.day_pl >= 0 ? "num-pos" : "num-neg");
       var plClass = r.pl == null ? "" : (r.pl >= 0 ? "num-pos" : "num-neg");
-      var scenarioClass = e.gain >= 0 ? "num-pos" : "num-neg";
+      var scenarioClass = e.gain == null ? "" : (e.gain >= 0 ? "num-pos" : "num-neg");
       var unrealizedPct = r.cost_value ? 100 * r.pl / r.cost_value : null;
-      var dayPlBase = r.cost_value || ((r.previous_close || 0) * (r.quantity || 0));
+      var dayPlBase = (r.previous_close || 0) * (r.quantity || 0);   // yesterday's value, not cost
       var dayPlPct = r.day_pl == null || !dayPlBase ? null : 100 * r.day_pl / dayPlBase;
       var dayChange = r.day_change == null ? "—" : snf(r.day_change);
       var dayChangePct = r.day_change_pct == null ? "—" :
@@ -745,7 +763,7 @@
         "<td class='" + plClass + "'>" + (r.pl == null ? "—" : snf(r.pl)) +
           "<small>" + (unrealizedPct == null ? "—" : (unrealizedPct >= 0 ? "+" : "") + unrealizedPct.toFixed(2) + "%") + "</small></td>" +
         "<td>" + nf(Math.round(e.expValue)) +
-          "<small class='" + scenarioClass + "'>" + snf(e.gain) + "</small></td>" +
+          "<small class='" + scenarioClass + "'>" + (e.gain == null ? "—" : snf(e.gain)) + "</small></td>" +
         "<td class='num-neg'>" + (r.loss_1w == null ? "—" : nf(Math.round(r.loss_1w))) +
           "<small>" + (r.loss_1m == null ? "—" : nf(Math.round(r.loss_1m))) + "</small></td>" +
         "</tr>";
@@ -883,7 +901,7 @@
         "<span class='pf-donut-pct'>" + pct(it.weight) + "</span>" +
         "<span class='pf-donut-val'>" + rsCompact(it.value) + "</span></div>";
     }).join("");
-    box.innerHTML = donutSvg(items, rsCompact(totalValue), "invested") +
+    box.innerHTML = donutSvg(items, rsCompact(totalValue), "market value") +
       "<div class='pf-donut-legend'>" + legend + "</div>";
   }
 
@@ -967,10 +985,13 @@
     // to chips: the full card ran ~730px tall, which pushed VaR, Compliance and
     // Stress below the fold — a caveat panel should not outrank the data.
     var stale = "";
-    if (q && q.stale_names && q.stale_names.length) {
-      stale = "<div class='pf-rel-stale'><b>" + q.stale_names.length +
-        " holding" + (q.stale_names.length === 1 ? "" : "s") +
-        " barely trade</b> (" + q.stale_names.map(esc).join(", ") + ") — " +
+    // thin_names is exactly the set stale_weight_pct is summed over, so the names
+    // and the "% of the book" in this sentence describe the same holdings.
+    var thin = q ? (q.thin_names || q.stale_names || []) : [];
+    if (thin.length) {
+      stale = "<div class='pf-rel-stale'><b>" + thin.length +
+        " holding" + (thin.length === 1 ? "" : "s") +
+        " trade thinly</b> (" + thin.map(esc).join(", ") + ") — " +
         "they carry their last close forward, which the return series reads as a 0% " +
         "move, so their volatility and VaR are understated. They are " +
         (q.stale_weight_pct || 0).toFixed(1) + "% of the book.</div>";
@@ -1184,7 +1205,7 @@
     box.innerHTML = split + stats +
       "<div class='pf-var-note'>Single-factor (NEPSE) model. <b>Market</b> risk moves with the index and can't be " +
       "diversified away; <b>stock-specific</b> risk can be cut by diversifying. Covers " +
-      f.covered_weight_pct.toFixed(0) + "% of book value (names with price history).</div>";
+      f.covered_weight_pct.toFixed(0) + "% of market value (names with price history).</div>";
   }
 
   /* Risk-adjusted performance. Every ratio here is weekly-based, matching the
@@ -1302,8 +1323,8 @@
     }
     var illiq = L.illiquid_count + (L.untradeable_count ? " (" + L.untradeable_count + " untradeable)" : "");
     var kpis = "<div class='pf-stat-grid pf-liq-kpis'>" +
-      stat("Sellable in 1 day", (L.liquidatable_1d_pct || 0).toFixed(1) + "%", "of book value") +
-      stat("Sellable in 5 days", (L.liquidatable_5d_pct || 0).toFixed(1) + "%", "of book value") +
+      stat("Sellable in 1 day", (L.liquidatable_1d_pct || 0).toFixed(1) + "%", "of market value") +
+      stat("Sellable in 5 days", (L.liquidatable_5d_pct || 0).toFixed(1) + "%", "of market value") +
       stat("Avg days to exit", L.wavg_days == null ? "—" : L.wavg_days.toFixed(1), "value-weighted") +
       stat("Illiquid positions", illiq, "> 5 days to exit") +
       "</div>";

@@ -10,6 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'core_analysis/css/insights.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/floorsheet.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/bulk-kitta.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/market-radar.css' %}?v={{ asset_version }}">
   {# Shared mobile layer, loaded LAST so its @media overrides win. #}
   {# Every rule inside is gated behind a max-width query: desktop untouched. #}
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version|default:1 }}">
@@ -45,6 +47,8 @@
        title="How every metric on this page is calculated — methodology SOP"
        aria-label="Methodology SOP for the whole page">?</a>
     <button class="dsx-tab active" data-tab="adradar">A/D Radar</button>
+    <button class="dsx-tab" data-tab="summary">Market Summary</button>
+    <button class="dsx-tab" data-tab="profile">Broker Profile</button>
     <button class="dsx-tab" data-tab="flowmap">Broker Flow Map</button>
     <button class="dsx-tab" data-tab="flowradar">Broker Flow Radar</button>
     <button class="dsx-tab" data-tab="favorites">Broker Analysis</button>
@@ -52,7 +56,9 @@
     <button class="dsx-tab" data-tab="stockwise">Script Deep Dive</button>
     <button class="dsx-tab" data-tab="hotstocks">Market Heatmap</button>
     <button class="dsx-tab" data-tab="netholding">Net Position Analytics</button>
-    <button class="dsx-tab" data-tab="concentration">Broker Exposure Monitor</button>
+    <button class="dsx-tab" data-tab="concflow">Broker Grip</button>
+    <button class="dsx-tab" data-tab="bulkkitta">Bulk Kitta</button>
+    <button class="dsx-tab" data-tab="mradar">Market Radar</button>
     <button class="dsx-tab" data-tab="depth">Market Depth</button>
   </nav>
 
@@ -67,7 +73,7 @@
 
   The score is backtested (see services/accumulation.py) and the evidence strip
   below states the result INCLUDING its limits, because the honest headline is
-  "a 3-6 month screen with a ~53% hit rate", not "a signal".
+  "a descriptive flow lens that does not forecast" (rechecked 2026-12-10), not "a signal".
   {% endcomment %}
   <section class="dsx-panel active" id="panel-adradar">
     <div class="dsx-controls">
@@ -238,6 +244,77 @@
         <span class="r sortable" data-sort="hhi" data-type="num" title="Herfindahl concentration of all-broker trading (0 fragmented · 10000 single broker)">Conc. (HHI)</span>
       </div>
       <div class="dsx-ad" id="fav-ad"></div>
+    </div>
+  </section>
+
+  <!-- Market Summary: market-wide broker KPIs, net rankings, biggest pair flows -->
+  <section class="dsx-panel" id="panel-summary">
+    <div class="dsx-controls">
+      {% include "core_analysis/includes/_date_range.html" with prefix="sum" %}
+      <button type="button" id="sum-analyze" class="dsx-analyze">Analyze</button>
+      <span class="dsx-sum-asof" id="sum-asof"></span>
+    </div>
+    <div class="dsx-kpis" id="sum-kpis"></div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>TOP NET BUYING BROKERS</span><span>net amount · turnover</span></div>
+        <div class="dsx-hbars" id="sum-buyers"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>TOP NET SELLING BROKERS</span><span>net amount · turnover</span></div>
+        <div class="dsx-hbars" id="sum-sellers"></div>
+      </div>
+    </div>
+    <div class="dsx-card dsx-sum-gap">
+      <div class="dsx-card-head neutral dsx-sum-head">
+        <span>TOP 15 BROKERS BY TURNOVER</span>
+        <span class="dsx-legend"><i class="dsx-sw buy"></i>Buy <i class="dsx-sw sell"></i>Sell · click a broker to open its profile</span>
+      </div>
+      <div class="dsx-stack" id="sum-turnover"></div>
+    </div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>BIGGEST ACCUMULATIONS</span><span>one broker, one stock, net bought</span></div>
+        <div class="dsx-hbars" id="sum-acc"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>BIGGEST RELEASES</span><span>one broker, one stock, net sold</span></div>
+        <div class="dsx-hbars" id="sum-rel"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Broker Profile: one broker's book — totals, rank, net flows, sector tilt, every stock -->
+  <section class="dsx-panel" id="panel-profile">
+    <div class="dsx-controls">
+      <label class="dsx-field">Broker
+        <select id="prof-broker" class="dsx-select"></select>
+      </label>
+      {% include "core_analysis/includes/_date_range.html" with prefix="prof" %}
+      <button type="button" id="prof-analyze" class="dsx-analyze">Analyze</button>
+      <span class="dsx-sum-asof" id="prof-asof"></span>
+    </div>
+    <div class="dsx-kpis" id="prof-kpis"></div>
+    <div class="dsx-grid-2">
+      <div class="dsx-card">
+        <div class="dsx-card-head buy dsx-sum-head"><span>TOP NET ACCUMULATION</span><span>net amount · net qty @ avg buy</span></div>
+        <div class="dsx-hbars" id="prof-acc"></div>
+      </div>
+      <div class="dsx-card">
+        <div class="dsx-card-head sell dsx-sum-head"><span>TOP NET RELEASE</span><span>net amount · net qty @ avg sell</span></div>
+        <div class="dsx-hbars" id="prof-rel"></div>
+      </div>
+    </div>
+    <div class="dsx-card dsx-sum-gap">
+      <div class="dsx-card-head neutral dsx-sum-head"><span>SECTOR TILT</span><span>net amount per sector · bought ▸ / ◂ sold</span></div>
+      <div class="dsx-tilt" id="prof-sectors"></div>
+    </div>
+    <div class="dsx-card">
+      <div class="dsx-card-head neutral dsx-sum-head">
+        <span>STOCKS TRADED</span>
+        <input type="text" id="prof-search" class="dsx-multi-search dsx-prof-search" placeholder="Search symbol…" aria-label="Search symbol">
+      </div>
+      <div class="dsx-table-wrap"><table class="dsx-table" id="prof-stocks"></table></div>
     </div>
   </section>
 
@@ -452,18 +529,48 @@
     <div class="dsx-treemap" id="nh-treemap"></div>
   </section>
 
-  <section class="dsx-panel" id="panel-concentration">
+  {% comment %}
+  Broker Grip — stocks where one or two brokers did most of the NET
+  buying or net selling in the window (services/concentrated_flow.py). Brokers
+  are netted first so churn cancels; matched blocks and non-equity listings
+  (promoter shares, debentures, funds) are dropped; a turnover floor keeps thin
+  scrips out. Replaces the gross-volume "Broker Exposure Monitor".
+  {% endcomment %}
+  <section class="dsx-panel" id="panel-concflow">
     <div class="dsx-controls">
-      <span class="dsx-blurb">Broker activity concentration in each stock based on % of total transactions</span>
-      {% include "core_analysis/includes/_date_range.html" with prefix="conc" %}
+      {% include "core_analysis/includes/_date_range.html" with prefix="cf" %}
       <label class="dsx-field">Choose Sector
-        <select id="conc-sector" class="dsx-select dsx-sector"></select>
+        <select id="cf-sector" class="dsx-select dsx-sector"></select>
       </label>
-      <button type="button" id="conc-analyze" class="dsx-analyze">Analyze</button>
+      <button type="button" id="cf-analyze" class="dsx-analyze">Analyze</button>
+      <a class="dsx-ad-sop" href="{% url 'floorsheet_sop' %}#concflow" target="_blank" rel="noopener"
+         title="How Broker Grip is calculated">Methodology</a>
     </div>
-    <div class="dsx-card">
-      <div class="dsx-table-wrap"><table class="dsx-table dsx-conc" id="conc-table"></table></div>
+    <div class="cf-notice" id="cf-notice" role="status" hidden></div>
+    <div class="cf-evidence" id="cf-evidence"></div>
+    <div class="dsx-blurb cf-summary" id="cf-summary">Stocks where the top 2 brokers took most of the net buying or net selling.</div>
+    <div class="cf-grid">
+      <div class="dsx-card">
+        <div class="cf-head buy">Concentrated buying <span id="cf-buy-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-buy-table"></table></div>
+      </div>
+      <div class="dsx-card">
+        <div class="cf-head sell">Concentrated selling <span id="cf-sell-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-sell-table"></table></div>
+      </div>
+      <div class="dsx-card">
+        <div class="cf-head two">Broker-to-broker transfers <span id="cf-two-n"></span></div>
+        <div class="dsx-table-wrap"><table class="dsx-table cf-table" id="cf-two-table"></table></div>
+      </div>
     </div>
+    <p class="cf-note">Grip = the top 2 brokers' net shares as % of all shares traded (the ranking).
+      Top-2 = their share of the net buying (or selling). Transfer = how much of the volume was real net
+      position change rather than churn. Lead days = sessions on which the #1 broker was net that way.
+      <b>Broker-to-broker transfers</b> = BOTH sides concentrated (top 2 ≥ 60% each), so a few brokers passed shares to
+      each other — listed once, separately, instead of appearing as both concentrated buying and selling.
+      <b>Warning</b> rows = one-sided concentrated selling over a 1-month window while the price fell — the only case that
+      held up in every backtest check.
+      Concentration is a flow observation, not proof of anything improper.</p>
   </section>
 
   {% comment %}
@@ -473,6 +580,15 @@
   and NO score. The feed polls scripts in rotation, so frames are per script and
   a pull faster than the capture gap is invisible — the panel says so.
   {% endcomment %}
+  <section class="dsx-panel" id="panel-bulkkitta">
+    <div id="bk-panel"></div>
+  </section>
+
+  {# Market Radar: unusual-trading alerts replayed from the day's trades (services/market_radar.py). #}
+  <section class="dsx-panel" id="panel-mradar">
+    <div id="mr-panel"></div>
+  </section>
+
   <section class="dsx-panel" id="panel-depth">
     <div class="dsx-controls">
       <label class="dsx-field">Date
@@ -564,6 +680,32 @@
   };
 </script>
 <script defer src="{% static 'core_analysis/js/floorsheet-depth.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/bulk-kitta.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/market-radar.js' %}?v={{ asset_version }}"></script>
+<script>
+  // Bulk Kitta / Market Radar tabs: build each panel the first time its tab is shown (click or ?tab=…).
+  document.addEventListener("DOMContentLoaded", function () {
+    function lazy(name, start) {
+      var tab = document.querySelector('.dsx-tab[data-tab="' + name + '"]'), done = false;
+      function boot() { if (done || !start()) return; done = true; }
+      tab.addEventListener("click", boot);
+      // A deep link activates the tab without a click: watch its class too.
+      new MutationObserver(function () { if (tab.classList.contains("active")) boot(); })
+        .observe(tab, { attributes: true, attributeFilter: ["class"] });
+      if (tab.classList.contains("active")) boot();
+    }
+    lazy("bulkkitta", function () {
+      if (!window.BulkKitta) return false;
+      BulkKitta.bar(document.getElementById("bk-panel"), { fixed: true });
+      return true;
+    });
+    lazy("mradar", function () {
+      if (!window.MarketRadar) return false;
+      MarketRadar.panel(document.getElementById("mr-panel"));
+      return true;
+    });
+  });
+</script>
 <script defer src="{% static 'core_analysis/js/responsive.js' %}?v={{ asset_version|default:1 }}"></script>
 </body>
 </html>

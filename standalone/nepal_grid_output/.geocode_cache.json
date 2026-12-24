@@ -1,0 +1,664 @@
+{
+  "nominatim:Biratnagar, Nepal": [
+    87.281617,
+    26.4623007,
+    ""
+  ],
+  "nominatim:Ilam, Nepal": [
+    87.9203052,
+    26.8854074,
+    ""
+  ],
+  "nominatim:Bhadrapur, Nepal": [
+    88.0903762,
+    26.5455566,
+    ""
+  ],
+  "nominatim:Damak, Nepal": [
+    87.7011507,
+    26.6650146,
+    ""
+  ],
+  "nominatim:Dhankuta, Nepal": [
+    87.313263,
+    27.0175217,
+    ""
+  ],
+  "nominatim:Dharan, Nepal": [
+    87.2839978,
+    26.8128974,
+    ""
+  ],
+  "nominatim:Duhabi, Sunsari, Nepal": [
+    87.2424606,
+    26.5523662,
+    ""
+  ],
+  "nominatim:Itahari, Nepal": [
+    87.2748964,
+    26.6622505,
+    ""
+  ],
+  "nominatim:Belbari, Morang, Nepal": [
+    87.4427822,
+    26.6306307,
+    ""
+  ],
+  "nominatim:Birtamod, Jhapa, Nepal": [
+    87.9914702,
+    26.643393,
+    ""
+  ],
+  "nominatim:Rangeli, Morang, Nepal": [
+    87.4620456,
+    26.4892803,
+    ""
+  ],
+  "nominatim:Bhojpur, Nepal": [
+    87.0934775,
+    27.1743038,
+    ""
+  ],
+  "nominatim:Khandbari, Nepal": [
+    87.2067999,
+    27.3666794,
+    ""
+  ],
+  "nominatim:Tehrathum, Nepal": [
+    87.5242856,
+    27.1326713,
+    ""
+  ],
+  "nominatim:Taplejung, Nepal": [
+    87.821373,
+    27.610478,
+    ""
+  ],
+  "nominatim:Inaruwa, Sunsari, Nepal": [
+    87.1680625,
+    26.5999315,
+    ""
+  ],
+  "nominatim:Urlabari, Morang, Nepal": [
+    87.6380633,
+    26.6637932,
+    ""
+  ],
+  "nominatim:Phidim, Panchthar, Nepal": [
+    87.7660956,
+    27.1441345,
+    ""
+  ],
+  "nominatim:Gauradaha, Jhapa, Nepal": [
+    87.715027,
+    26.564072,
+    ""
+  ],
+  "nominatim:Diktel, Khotang, Nepal": [
+    86.793175,
+    27.213278,
+    ""
+  ],
+  "nominatim:Gaighat, Udayapur, Nepal": [
+    86.7001651,
+    26.7931894,
+    ""
+  ],
+  "nominatim:Okhaldhunga, Nepal": [
+    86.4489456,
+    27.3363024,
+    ""
+  ],
+  "nominatim:Dhulabari, Jhapa, Nepal": [
+    88.1020528,
+    26.6677339,
+    ""
+  ],
+  "nominatim:Salleri, Solukhumbu, Nepal": [
+    86.5860388,
+    27.5034009,
+    ""
+  ],
+  "nominatim:Janakpur, Nepal": [
+    85.9249005,
+    26.7284541,
+    ""
+  ],
+  "nominatim:Jaleshwor, Nepal": [
+    85.5380534,
+    27.6408138,
+    ""
+  ],
+  "nominatim:Malangwa, Nepal": [
+    85.5614311,
+    26.8539506,
+    ""
+  ],
+  "nominatim:Rajbiraj, Nepal": [
+    86.74855,
+    26.539598,
+    ""
+  ],
+  "nominatim:Siraha, Nepal": [
+    86.3494352,
+    26.7416703,
+    ""
+  ],
+  "nominatim:Lahan, Nepal": [
+    86.481247,
+    26.7143868,
+    ""
+  ],
+  "nominatim:Sakhuwa, Nepal": [
+    87.3455183,
+    27.4463852,
+    ""
+  ],
+  "nominatim:Lalbandi, Nepal": [
+    85.6299701,
+    27.0534361,
+    ""
+  ],
+  "nominatim:Mirchaiya, Nepal": [
+    86.2524757,
+    26.8304301,
+    ""
+  ],
+  "nominatim:Gaushala, Nepal": [
+    85.7774493,
+    26.9406233,
+    ""
+  ],
+  "nominatim:Kanchanpur, Nepal": [
+    85.802094,
+    26.8282667,
+    ""
+  ],
+  "nominatim:Yadukuha, Dhanusha, Nepal": null,
+  "nominatim:Birgunj, Nepal": [
+    84.8763804,
+    27.0135196,
+    ""
+  ],
+  "nominatim:Gaur, Nepal": [
+    85.2749238,
+    26.7660963,
+    ""
+  ],
+  "nominatim:Kalaiya, Nepal": [
+    85.00219,
+    27.032719,
+    ""
+  ],
+  "nominatim:Simara, Nepal": [
+    84.9799852,
+    27.1599,
+    ""
+  ],
+  "nominatim:Chandranigahpur, Nepal": [
+    85.3565752,
+    27.118253,
+    ""
+  ],
+  "nominatim:Pokhariya, Nepal": [
+    84.7694856,
+    27.0779618,
+    ""
+  ],
+  "nominatim:Bodebarsain, Saptari, Nepal": null,
+  "nominatim:Barahathawa, Nepal": [
+    85.4641861,
+    26.9988904,
+    ""
+  ],
+  "nominatim:Dhanusadham, Nepal": [
+    86.0572988,
+    26.8336883,
+    ""
+  ],
+  "nominatim:Maulapur, Nepal": [
+    85.2045025,
+    26.9302141,
+    ""
+  ],
+  "nominatim:Simraungadh, Bara, Nepal": [
+    85.1307441,
+    26.8868849,
+    ""
+  ],
+  "nominatim:Hetauda, Nepal": [
+    85.0326586,
+    27.4295853,
+    ""
+  ],
+  "nominatim:Sindhuli, Nepal": [
+    86.0701393,
+    27.185192,
+    ""
+  ],
+  "nominatim:Palung, Nepal": [
+    85.0693278,
+    27.6358122,
+    ""
+  ],
+  "nominatim:Bharatpur, Nepal": [
+    84.4301652,
+    27.6811896,
+    ""
+  ],
+  "nominatim:Tandi, Nepal": [
+    81.7563646,
+    28.4991334,
+    ""
+  ],
+  "nominatim:Hetauda, Makwanpur, Nepal": [
+    85.0326586,
+    27.4295853,
+    ""
+  ],
+  "nominatim:Chanauli, Nepal": [
+    84.2976484,
+    27.6179943,
+    ""
+  ],
+  "nominatim:Kathmandu, Nepal": [
+    85.3205817,
+    27.708317,
+    ""
+  ],
+  "nominatim:Ratnapark, Nepal": [
+    86.7892563,
+    27.2223345,
+    ""
+  ],
+  "nominatim:Baneshwor, Nepal": [
+    85.3356591,
+    27.6899076,
+    ""
+  ],
+  "nominatim:Kuleshwor, Nepal": [
+    83.9900378,
+    28.1836913,
+    ""
+  ],
+  "nominatim:Maharajgunj, Nepal": [
+    82.9388859,
+    27.5369787,
+    ""
+  ],
+  "nominatim:Pulchwok, Nepal": [
+    84.0565563,
+    28.1446398,
+    ""
+  ],
+  "nominatim:Lagankhel, Nepal": [
+    85.3238473,
+    27.6610593,
+    ""
+  ],
+  "nominatim:Bhaktapur, Nepal": [
+    85.4261675,
+    27.6711133,
+    ""
+  ],
+  "nominatim:Kirtipur, Nepal": [
+    85.2782438,
+    27.676664,
+    ""
+  ],
+  "nominatim:Thimi, Nepal": [
+    85.3864013,
+    27.6732593,
+    ""
+  ],
+  "nominatim:Jorpati, Nepal": [
+    85.6118754,
+    27.6518371,
+    ""
+  ],
+  "nominatim:Balaju, Nepal": [
+    85.2980817,
+    27.7309464,
+    ""
+  ],
+  "nominatim:Nuwakot, Nepal": [
+    85.248672,
+    27.9257991,
+    ""
+  ],
+  "nominatim:Dhading, Nepal": [
+    84.906139,
+    28.0085212,
+    ""
+  ],
+  "nominatim:Chautara, Sindhupalchok, Nepal": [
+    85.7267833,
+    27.7513265,
+    ""
+  ],
+  "nominatim:Kavre, Nepal": [
+    83.7126749,
+    28.0299786,
+    ""
+  ],
+  "nominatim:Dolakha, Nepal": [
+    86.2214665,
+    27.82377,
+    ""
+  ],
+  "nominatim:Ramechhap, Nepal": [
+    86.2567909,
+    27.53695,
+    ""
+  ],
+  "nominatim:Melamchi, Nepal": [
+    85.5761316,
+    27.8293022,
+    ""
+  ],
+  "nominatim:Rasuwa, Nepal": [
+    85.4776025,
+    28.1753591,
+    ""
+  ],
+  "nominatim:Transformer Workshop, Nepal": [
+    82.4810807,
+    28.0409062,
+    ""
+  ],
+  "nominatim:Panchkhal, Nepal": [
+    85.619863,
+    27.6468087,
+    ""
+  ],
+  "nominatim:Kharipati, Bhaktapur, Nepal": [
+    85.4707163,
+    27.7027371,
+    ""
+  ],
+  "nominatim:Butwal, Nepal": [
+    83.4657667,
+    27.7003986,
+    ""
+  ],
+  "nominatim:Bhairahawa, Nepal": [
+    83.453289,
+    27.5106226,
+    ""
+  ],
+  "nominatim:Krishnanagar, Nepal": [
+    82.8174533,
+    27.5345529,
+    ""
+  ],
+  "nominatim:Taulihawa, Nepal": [
+    83.0525748,
+    27.5436472,
+    ""
+  ],
+  "nominatim:Palpa, Nepal": [
+    83.630439,
+    27.8110507,
+    ""
+  ],
+  "nominatim:Arghakhanchi, Nepal": [
+    83.1459594,
+    27.9318733,
+    ""
+  ],
+  "nominatim:Gulmi, Nepal": [
+    83.3294864,
+    28.0959731,
+    ""
+  ],
+  "nominatim:Naya Mill, Nepal": [
+    84.0627253,
+    28.1562678,
+    ""
+  ],
+  "nominatim:Bardaghat, Nepal": [
+    83.7993104,
+    27.5514632,
+    ""
+  ],
+  "nominatim:Amuwa, Nepal": [
+    82.1720389,
+    28.1853265,
+    ""
+  ],
+  "nominatim:Parasi, Nepal": [
+    83.6707882,
+    27.5308652,
+    ""
+  ],
+  "nominatim:Nepalgunj, Nepal": [
+    81.6622794,
+    28.1023045,
+    ""
+  ],
+  "nominatim:Ghorahi, Nepal": [
+    82.4866861,
+    28.0393605,
+    ""
+  ],
+  "nominatim:Gulariya, Nepal": [
+    81.360711,
+    28.2099982,
+    ""
+  ],
+  "nominatim:Pyuthan, Nepal": [
+    82.8299809,
+    28.1198817,
+    ""
+  ],
+  "nominatim:Rolpa, Nepal": [
+    82.6448791,
+    28.326429,
+    ""
+  ],
+  "nominatim:Tulsipur, Nepal": [
+    82.2983065,
+    28.1312133,
+    ""
+  ],
+  "nominatim:Kohalpur, Nepal": [
+    81.6909134,
+    28.1987467,
+    ""
+  ],
+  "nominatim:Lamahi, Nepal": [
+    82.3410245,
+    27.9312024,
+    ""
+  ],
+  "nominatim:Rajapur, Nepal": [
+    81.1250352,
+    28.4310491,
+    ""
+  ],
+  "nominatim:Rukum East, Nepal": [
+    82.5517807,
+    28.6394558,
+    ""
+  ],
+  "nominatim:Pokhara, Nepal": [
+    83.991402,
+    28.209538,
+    ""
+  ],
+  "nominatim:Kawasoti, Nepal": [
+    84.1251637,
+    27.6415327,
+    ""
+  ],
+  "nominatim:Lekhnath, Nepal": [
+    85.6240905,
+    27.647314,
+    ""
+  ],
+  "nominatim:Tanahu, Nepal": [
+    85.3209226,
+    27.7441108,
+    ""
+  ],
+  "nominatim:Gorkha, Nepal": [
+    84.8407583,
+    28.2708368,
+    ""
+  ],
+  "nominatim:Syangja, Nepal": [
+    83.82767,
+    28.0445533,
+    ""
+  ],
+  "nominatim:Parbat, Nepal": [
+    83.7280341,
+    28.2021248,
+    ""
+  ],
+  "nominatim:Arughat, Nepal": [
+    84.8123842,
+    28.0462291,
+    ""
+  ],
+  "nominatim:Tatopani, Nepal": [
+    82.1494936,
+    29.1337001,
+    ""
+  ],
+  "nominatim:Myagdi, Nepal": [
+    83.4632633,
+    28.5439443,
+    ""
+  ],
+  "nominatim:Baglung, Nepal": [
+    83.1426241,
+    28.3562467,
+    ""
+  ],
+  "nominatim:Lamjung, Nepal": [
+    84.4189441,
+    28.2875598,
+    ""
+  ],
+  "nominatim:Manang, Nepal": [
+    84.023117,
+    28.666111,
+    ""
+  ],
+  "nominatim:Attariya, Kailali, Nepal": [
+    80.5510167,
+    28.8029161,
+    ""
+  ],
+  "nominatim:Mahendranagar, Nepal": [
+    80.1785465,
+    28.9665746,
+    ""
+  ],
+  "nominatim:Dadeldhura, Nepal": [
+    80.5008657,
+    29.2091933,
+    ""
+  ],
+  "nominatim:Tikapur, Nepal": [
+    81.119298,
+    28.5282679,
+    ""
+  ],
+  "nominatim:Achham, Nepal": [
+    81.2934887,
+    29.0664803,
+    ""
+  ],
+  "nominatim:Doti, Nepal": [
+    80.8623498,
+    29.1879107,
+    ""
+  ],
+  "nominatim:Baitadi, Nepal": [
+    80.5585666,
+    29.5086945,
+    ""
+  ],
+  "nominatim:Darchula, Nepal": [
+    80.7937159,
+    29.9127333,
+    ""
+  ],
+  "nominatim:Belauri, Nepal": [
+    80.3580811,
+    28.7007673,
+    ""
+  ],
+  "nominatim:Bhajani, Nepal": [
+    80.9645185,
+    28.5203016,
+    ""
+  ],
+  "nominatim:Bajura, Nepal": [
+    81.5770304,
+    29.6089362,
+    ""
+  ],
+  "nominatim:Bajhang, Nepal": [
+    81.2464244,
+    29.7221692,
+    ""
+  ],
+  "nominatim:Dhangadi, Nepal": [
+    85.2702518,
+    27.6666074,
+    ""
+  ],
+  "nominatim:Surkhet, Nepal": [
+    81.5137825,
+    28.6573817,
+    ""
+  ],
+  "nominatim:Salyan, Nepal": [
+    82.1675807,
+    28.4068256,
+    ""
+  ],
+  "nominatim:Dailekh, Nepal": [
+    81.6997165,
+    28.8850646,
+    ""
+  ],
+  "nominatim:Gamgadhi, Mugu, Nepal": [
+    82.154404,
+    29.548027,
+    ""
+  ],
+  "nominatim:Kalikot, Nepal": [
+    81.68842,
+    29.2160406,
+    ""
+  ],
+  "nominatim:Simikot, Humla, Nepal": [
+    81.8201602,
+    29.9728637,
+    ""
+  ],
+  "nominatim:Dolpa, Nepal": [
+    83.035804,
+    29.2144915,
+    ""
+  ],
+  "nominatim:Rukum West, Nepal": [
+    82.4560176,
+    28.6335955,
+    ""
+  ],
+  "nominatim:Jajarkot, Nepal": [
+    82.1688479,
+    28.8698359,
+    ""
+  ],
+  "nominatim:Jumla, Nepal": [
+    82.1979992,
+    29.2388968,
+    ""
+  ]
+}

@@ -24,7 +24,7 @@ scheduled passes do nothing. ``--force`` overrides that. What gets measured:
 Design notes:
   * Nepal time, not server time. settings.TIME_ZONE is UTC, so "15:15" must be
     resolved against Asia/Kathmandu or the job fires 5h45m off.
-  * NEPSE is shut Friday and Saturday — those days exit immediately.
+  * NEPSE is shut Saturday and Sunday — those days exit immediately.
   * It never raises. A scheduled task that exits non-zero produces a daily
     error balloon; failures are logged and summarised instead.
   * Every underlying sync upserts, so re-running is safe — which is what makes
@@ -45,7 +45,10 @@ NPT = dt_timezone(timedelta(hours=5, minutes=45))
 # Thu 50 / Fri 16 / Sat 0 — Friday sessions are irregular but real, and skipping
 # them would lose ~16 trading days a year. Sundays and Fridays that turn out to
 # be holidays are handled by the no-session check below, not by this set.
-CLOSED_WEEKDAYS = {5}             # Saturday (Mon=0)
+# Schedule change, Sep 2026: NEPSE now trades Mon-Fri (it was Sun-Thu, which is
+# where the Sunday sessions in the tally above come from). Sunday joins Saturday
+# as closed; Friday is a full session, not the irregular one it used to be.
+CLOSED_WEEKDAYS = {5, 6}          # Saturday, Sunday (Mon=0)
 
 # Floorsheet is judged complete at this share of the expected trade count. Not
 # 100%: the sync legitimately drops a handful of malformed rows each day
@@ -54,6 +57,10 @@ FLOOR_COVERAGE_OK = 0.995
 # Prices are judged complete at this share of the previous trading day's row
 # count — catches a sync that died halfway, which an "any rows?" test misses.
 PRICE_ROWS_OK = 0.90
+
+# Adjusted prices older than this (calendar days) relative to the synced
+# session mean the upstream adjustments feed has stopped, not a quiet day.
+ADJ_STALE_DAYS = 5
 
 
 class Command(BaseCommand):
@@ -68,11 +75,12 @@ class Command(BaseCommand):
                        help="Trading day (YYYY-MM-DD). Defaults to today, Nepal time.")
         p.add_argument("--force", action="store_true",
                        help="Re-sync even if the day is already complete, and run on "
-                            "Friday/Saturday when NEPSE is closed.")
+                            "Saturday/Sunday when NEPSE is closed.")
         # Off by default: a separate, slower upstream feed. Worth enabling —
         # StockPriceAdjustment feeds most desks and goes stale silently.
         p.add_argument("--with-adjustments", action="store_true",
-                       help="Also sync split/bonus-adjusted prices (sync_and_calculate).")
+                       help="No-op, kept for the scheduled task: adjusted prices are now "
+                            "always built locally after the price sync (build_adjusted_prices).")
         # NEPSE REVISES closes after the session. Measured 2026-08-19: 43 of 347
         # closes for the prior session (12.4%) differed from what we stored, and
         # in all 43 cases the revised value matched today's `previous_close`
@@ -84,14 +92,21 @@ class Command(BaseCommand):
         p.add_argument("--revision-window", type=int, default=5,
                        help="Also re-sync the N prior sessions to pick up "
                             "exchange revisions to already-stored closes (0 = off).")
+        p.add_argument("--no-hf-push", action="store_true",
+                       help="Skip publishing the floorsheet to the Hugging Face dataset.")
 
     # ── status ──────────────────────────────────────────────────────────────
     def _status(self, day):
         """What actually landed for ``day``, and whether it looks complete."""
         from core_analysis.models import (NepseDailyStockPrice as P,
-                                          NepseFloorsheet as F)
+                                          NepseFloorsheet as F,
+                                          NepseMarketIndex as I)
 
         price_rows = P.objects.filter(business_date=day).count()
+        # Indices ride along with the prices step, so a day whose prices came in
+        # from a stocks-only sync (e.g. the Workbench) would otherwise never get
+        # its indices — the price check alone calls it complete.
+        index_rows = I.objects.filter(business_date=day).count()
 
         prev = (P.objects.filter(business_date__lt=day)
                 .aggregate(m=Max("business_date"))["m"])
@@ -112,6 +127,7 @@ class Command(BaseCommand):
             "price_rows": price_rows, "prev_rows": prev_rows, "price_ok": price_ok,
             "expected": expected, "floor_rows": floor_rows,
             "coverage": coverage, "floor_ok": floor_ok,
+            "index_rows": index_rows, "index_ok": index_rows > 0,
         }
 
     # ── main ────────────────────────────────────────────────────────────────
@@ -126,6 +142,7 @@ class Command(BaseCommand):
 
         do_price = not o["floorsheet_only"]
         do_floor = not o["price_only"]
+        do_index = not o["floorsheet_only"]
 
         # Always look before fetching. If the day's data is already complete —
         # because a manual sync from the Workbench got there first, or an
@@ -137,14 +154,30 @@ class Command(BaseCommand):
             f"[{stamp}] check {day}: prices {s['price_rows']} rows "
             f"(prev day {s['prev_rows']}) -> {'OK' if s['price_ok'] else 'INCOMPLETE'} | "
             f"floorsheet {s['floor_rows']}/{s['expected']} "
-            f"({s['coverage'] * 100:.2f}%) -> {'OK' if s['floor_ok'] else 'INCOMPLETE'}"
+            f"({s['coverage'] * 100:.2f}%) -> {'OK' if s['floor_ok'] else 'INCOMPLETE'} | "
+            f"indices {s['index_rows']} rows -> {'OK' if s['index_ok'] else 'MISSING'}"
         )
         if not o["force"]:
             do_price = do_price and not s["price_ok"]
             do_floor = do_floor and not s["floor_ok"]
-        if not do_price and not do_floor:
+            do_index = do_index and not s["index_ok"]
+        if not do_price and not do_floor and not do_index:
             self.stdout.write(self.style.SUCCESS(
                 f"[{stamp}] {day}: already up to date — nothing to sync."))
+            self._run("saved results", "build_saved_results")
+            # A Workbench sync may have brought the day in before any scheduled
+            # pass, so the push must happen here too. Repeats are cheap: the
+            # upload is skipped when the month's parquet is byte-identical.
+            if not o.get("no_hf_push"):
+                if s["floor_ok"] and s["floor_rows"]:
+                    self._push_hf("export_floorsheet_hf.py", "floorsheet")
+                if s["index_ok"]:
+                    self._push_hf("export_indices_hf.py", "indices")
+                if s["price_ok"] and s["price_rows"]:
+                    self._push_hf("export_prices_hf.py", "prices")
+                # Quarterly data from the fundamentals app: no commit unless it changed.
+                self._push_hf("export_financials_hf.py", "financials")
+                self._push_hf("export_mutualfund_hf.py", "mutual funds")
             return
 
         results = []
@@ -154,9 +187,21 @@ class Command(BaseCommand):
             window = max(0, int(o.get("revision_window") or 0))
             if window:
                 results.append(self._resync_revisions(day, window))
-            if o["with_adjustments"]:
-                results.append(self._run("adjusted", "sync_and_calculate",
-                                         source="adjustments", from_date=day))
+            # Bonus/rights-adjusted prices are computed HERE from the session
+            # just synced (build_adjusted_prices -> price_adjusted table). The
+            # upstream adjustments feed (sync_and_calculate) froze on
+            # 2026-07-10 when its host went offline; it is no longer called, and
+            # --with-adjustments is kept only so the scheduled task still parses.
+            results.append(self._run("adjusted", "build_adjusted_prices"))
+            self._warn_if_adjustments_stale(day)
+        elif do_index:
+            # Prices already complete; only the day's indices are missing.
+            results.append(self._run("indices", "sync_nepse_data",
+                                     source="indices", from_date=day))
+        if do_price or do_index:
+            # Whole-market cap totals: never scheduled before, so it sat stale
+            # from Jul to Oct 2026. One page covers the newest sessions.
+            results.append(self._run("market cap", "sync_market_cap", pages=1))
         if do_floor:
             results.append(self._run("floorsheet", "sync_floorsheet",
                                      from_date=day, to_date=day))
@@ -174,6 +219,9 @@ class Command(BaseCommand):
         #
         # Best-effort by design: a warming failure must never mark the sync bad.
         self._warm_caches()
+        # Slow desk results go to SQL, where every server reads them. Not part of
+        # `results`: a failure here leaves the desks slower, not the sync bad.
+        self._run("saved results", "build_saved_results")
         # Forward-test record: snapshot today's A/D scores AFTER the day's data
         # landed. Every historical split has been consumed by feature selection,
         # so the only clean test left is scores logged BEFORE their outcomes
@@ -203,6 +251,44 @@ class Command(BaseCommand):
         else:
             self.stdout.write(self.style.SUCCESS(line))
 
+        # Publish only a complete day — a partial floorsheet would go out and
+        # then be overwritten by the next pass anyway.
+        if not o.get("no_hf_push"):
+            if after["floor_ok"] and after["floor_rows"]:
+                self._push_hf("export_floorsheet_hf.py", "floorsheet")
+            if after["index_ok"]:
+                self._push_hf("export_indices_hf.py", "indices")
+            if after["price_ok"] and after["price_rows"]:
+                self._push_hf("export_prices_hf.py", "prices")
+            # Quarterly data from the fundamentals app: no commit unless it changed.
+            self._push_hf("export_financials_hf.py", "financials")
+            self._push_hf("export_mutualfund_hf.py", "mutual funds")
+
+    def _push_hf(self, script_name, label):
+        """Rebuild a dataset's parquet and push it to Hugging Face. Best-effort.
+
+        Runs scripts/<script_name> in a subprocess: each is a standalone
+        script (own django.setup) and a slow upload must not hold this process's
+        DB connection. Never raises — a failed push must not mark the sync bad.
+        """
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parents[3] / "scripts" / script_name
+        try:
+            r = subprocess.run([sys.executable, str(script)], capture_output=True,
+                               text=True, timeout=1800)
+            tail = [l for l in (r.stdout + r.stderr).splitlines()
+                    if l.strip() and "skip (exists)" not in l][-3:]
+            if r.returncode == 0:
+                self.stdout.write(f"  hf push {label}: " + " | ".join(tail))
+            else:
+                self.stderr.write(self.style.WARNING(
+                    f"  hf push {label} failed (exit {r.returncode}): " + " | ".join(tail)))
+        except Exception as exc:   # pragma: no cover - network/best-effort
+            self.stderr.write(self.style.WARNING(f"  hf push {label} failed: {exc}"))
+
     def _run(self, label, command, **kwargs):
         """Call one sync, swallowing failures so a scheduled run never exits non-zero."""
         try:
@@ -211,6 +297,22 @@ class Command(BaseCommand):
         except Exception as exc:   # pragma: no cover - upstream is best-effort
             self.stderr.write(self.style.ERROR(f"  {label} sync failed: {exc}"))
             return (label, False, str(exc)[:120])
+
+    def _warn_if_adjustments_stale(self, day):
+        """Say so when the adjusted-price feed has stopped moving.
+
+        The adjustments sync reports "complete, processed=0" both when there is
+        simply nothing new and when the upstream feed itself has frozen — the
+        latter went unnoticed from Jul to Oct 2026. Compare the newest stored
+        adjusted row with the session being synced instead.
+        """
+        from core_analysis.models import AdjustedPrice as A
+
+        latest = A.objects.aggregate(m=Max("business_date"))["m"]
+        if latest is None or (day - latest).days > ADJ_STALE_DAYS:
+            self.stdout.write(self.style.WARNING(
+                f"  adjusted prices STALE: newest row is {latest or 'none'} "
+                f"for session {day} — build_adjusted_prices is not keeping up."))
 
     def _resync_revisions(self, day, window):
         """Re-pull the prior ``window`` sessions so exchange revisions land.
@@ -268,22 +370,18 @@ class Command(BaseCommand):
         forward test is only clean if the record provably predates the outcome,
         so an existing file is left untouched even on --force re-runs.
 
-        Reads the scan over HTTP from the running server (same reason as
-        _warm_caches: LocMem cache is per-process, and the server has just been
-        warmed, so this is a cache hit there). Best-effort — a failure logs a
-        warning and never marks the sync bad.
+        Reads the scan build_saved_results has just put in SQL. It used to ask the
+        web server over HTTP, which silently failed from 2026-09-30 once another
+        app answered on that port. Best-effort — a failure logs a warning and
+        never marks the sync bad.
         """
         import json
-        import urllib.request
         from pathlib import Path
 
-        base = os.environ.get("WARM_BASE_URL", "http://192.168.1.31:8501").rstrip("/")
+        from core_analysis.services.accumulation import accumulation_scan
+
         try:
-            req = urllib.request.Request(
-                base + "/floorsheet/api/accumulation/?range=1m",
-                headers={"User-Agent": "market_close_sync/forward-log"})
-            with urllib.request.urlopen(req, timeout=300) as r:
-                scan = json.loads(r.read())
+            scan = accumulation_scan(range_key="1m")
         except Exception as exc:
             self.stdout.write(self.style.WARNING(f"    forward-log: scan fetch failed ({exc})"))
             return
@@ -336,7 +434,7 @@ class Command(BaseCommand):
         import time
         import urllib.request
 
-        base = os.environ.get("WARM_BASE_URL", "http://192.168.1.31:8501").rstrip("/")
+        base = os.environ.get("WARM_BASE_URL", "http://127.0.0.1:8501").rstrip("/")
 
         def _get(path, timeout=300):
             # Deliberately NOT requesting gzip: the point is to make the server

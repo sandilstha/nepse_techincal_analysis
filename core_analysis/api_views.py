@@ -36,6 +36,7 @@ from core_analysis.models import (
     NepseFloorsheet,
     NepseMarketIndex,
     StockPriceAdjustment,
+    AdjustedPrice,
 )
 from core_analysis.serializers import (
     CompanyProfileSerializer,
@@ -44,6 +45,7 @@ from core_analysis.serializers import (
     NepseFloorsheetSerializer,
     NepseMarketIndexSerializer,
     StockPriceAdjustmentSerializer,
+    AdjustedPriceSerializer,
 )
 
 
@@ -116,19 +118,23 @@ class CompanyProfileViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class StockPriceAdjustmentViewSet(_DateRangeFilterMixin, viewsets.ReadOnlyModelViewSet):
-    """Corporate-action-adjusted daily prices. ?symbol=, ?date_from=, ?date_to=."""
+    """Corporate-action-adjusted daily prices. ?symbol=, ?date_from=, ?date_to=.
 
-    serializer_class = StockPriceAdjustmentSerializer
+    Served from our own ``price_adjusted`` table (build_adjusted_prices); the
+    upstream table this used to read froze on 2026-07-10.
+    """
+
+    serializer_class = AdjustedPriceSerializer
     pagination_class = StandardPagination
     filter_backends = [OrderingFilter]
-    ordering_fields = ["business_date", "company"]
+    ordering_fields = ["business_date", "symbol"]
     ordering = ["-business_date"]
 
     def get_queryset(self):
-        qs = StockPriceAdjustment.objects.select_related("company")
+        qs = AdjustedPrice.objects.all()
         symbol = (self.request.query_params.get("symbol") or "").strip().upper()
         if symbol:
-            qs = qs.filter(company_id=symbol)
+            qs = qs.filter(symbol=symbol)
         return self.filter_date_range(qs)
 
 

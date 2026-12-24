@@ -17,13 +17,29 @@ from core_analysis.models import (
     NepseFloorsheet,
     NepseMarketIndex,
     StockPriceAdjustment,
+    AdjustedPrice,
 )
 
 
 class CompanyProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanyProfile
-        fields = ["symbol", "security_name", "sector_name", "status"]
+        fields = ["symbol", "security_name", "sector_name", "status", "nepse_code", "is_trading", "listing_date"]
+
+
+class AdjustedPriceSerializer(serializers.ModelSerializer):
+    """Our own adjusted prices (price_adjusted); same field names as the old
+    upstream rows so existing API clients keep working."""
+    adjustment_factor = serializers.DecimalField(source="factor", max_digits=16, decimal_places=10, read_only=True)
+
+    class Meta:
+        model = AdjustedPrice
+        fields = [
+            "id", "business_date", "symbol",
+            "open_price", "high_price", "low_price", "close_price",
+            "open_price_adj", "high_price_adj", "low_price_adj", "close_price_adj",
+            "adjustment_factor", "volume",
+        ]
 
 
 class StockPriceAdjustmentSerializer(serializers.ModelSerializer):

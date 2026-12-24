@@ -335,7 +335,7 @@
         <table class="sop-table">
           <thead><tr><th>Holding period</th><th class="num">On the old years<br>(used to build it)</th><th class="num">On the new years<br>(never seen)</th><th>Real, or luck?</th></tr></thead>
           <tbody>
-            <tr><td>1 month</td><td class="num">+1.40%</td><td class="num">+0.80%</td><td>Just about real, but too small to cover trading costs</td></tr>
+            <tr><td>1 month</td><td class="num">+1.40%</td><td class="num">+0.58%</td><td>Could easily be luck (an earlier +0.80% did not hold up on recheck)</td></tr>
             <tr><td>3 months</td><td class="num">+5.18%</td><td class="num">+1.74%</td><td>Could easily be luck</td></tr>
             <tr><td><b>6 months</b></td><td class="num">+11.15%</td><td class="num"><b>+1.64%</b></td><td><b>Could easily be luck</b></td></tr>
           </tbody>
@@ -359,11 +359,18 @@
           <table class="sop-table">
             <thead><tr><th>Horizon</th><th class="num">n</th><th class="num">Spread</th><th class="num">t</th><th class="num">p</th></tr></thead>
             <tbody>
-              <tr><td>20 sessions</td><td class="num">4,525</td><td class="num">+0.80%</td><td class="num">2.05</td><td class="num">0.040</td></tr>
+              <tr><td>20 sessions</td><td class="num">2,155</td><td class="num">+0.58%</td><td class="num">0.96</td><td class="num">0.35</td></tr>
               <tr><td>60 sessions</td><td class="num">1,500</td><td class="num">+1.74%</td><td class="num">1.51</td><td class="num">0.131</td></tr>
               <tr><td>120 sessions</td><td class="num">745</td><td class="num">+1.64%</td><td class="num">0.82</td><td class="num">0.412</td></tr>
             </tbody>
           </table>
+          <p><b>Recheck, 10 Dec 2026</b> — re-run with the live scoring code on 900 sessions
+            (2023-01-01 → 2026-12-10), anchors spaced one full horizon apart market-wide, excess over the
+            same-date median. 60 sessions +1.70% (t=1.02) and 120 sessions +1.40% (t=0.56) reproduce the
+            figures above. The 20-session row previously read +0.80% (t=2.05, p=0.040, n=4,525); it did
+            <b>not</b> reproduce (+0.58%, t=0.96) and has been corrected. 2026 alone: +0.07% (t=0.07). Since
+            the model was frozen (anchors 2026-08-21 → 2026-10-30, 9 overlapping): +1.94% over 20 sessions —
+            one short market phase, indicative only.</p>
           <p>Walk-forward (train on all prior years, test on the next): 2024 +13.16% (t=2.27, p=0.024);
             2025 +1.05% (t=0.38); 2026 +2.78% (t=0.94).</p>
           <p>Feature stability, univariate correlation with 120-session forward excess return:

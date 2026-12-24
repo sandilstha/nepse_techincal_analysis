@@ -67,7 +67,7 @@ LIQUIDITY_RISK_LABELS = {
 RISK_FREE_ANNUAL = 0.06
 
 CACHE_TTL = 180
-PAYLOAD_VERSION = 9   # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading
+PAYLOAD_VERSION = 10  # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading · 10: adjusted returns, stale day move, thin_names
 
 # Default investment-policy limits monitored on every portfolio. "warn" raises a
 # watch, "breach" a violation. Sensible institutional defaults tuned for a
@@ -241,6 +241,29 @@ def _weekly_returns(series):
     return out
 
 
+def _adjusted_series(rows):
+    """[(date, close, previous_close)] → [(date, adjusted level)], date-ascending.
+
+    Level starts at the first close and is advanced by close ÷ previous_close
+    each session, so the most recent ratios are the real day moves even across
+    a bonus or rights ex-date.
+    """
+    out = []
+    level = None
+    prev_close = None
+    for bd, close, previous_close in rows:
+        if not close:
+            continue
+        if level is None:
+            level = close
+        else:
+            base = previous_close if previous_close else prev_close
+            level = level * (close / base) if base else level
+        out.append((bd, level))
+        prev_close = close
+    return out
+
+
 def _stdev(values):
     n = len(values)
     if n < 2:
@@ -287,10 +310,17 @@ def _load_returns(symbols):
                 symbol__in=symbols, business_date__gte=start
             )
             .order_by("symbol", "business_date")
-            .values_list("symbol", "business_date", "close_price")
+            .values_list("symbol", "business_date", "close_price", "previous_close")
         )
-        for sym, bd, close in rows:
-            series.setdefault(sym, []).append((bd, _f(close)))
+        for sym, bd, close, previous_close in rows:
+            series.setdefault(sym, []).append((bd, _f(close), _f(previous_close)))
+        # Corporate-action-adjusted closes. Raw closes book a bonus / rights
+        # ex-date as a crash (NABIL −6.2%, H8020 −12.1% on a day it really moved
+        # −0.2%), which leaked into volatility, VaR, drawdown, beta and the
+        # one-year return. NEPSE re-bases ``previous_close`` on the ex-date, so
+        # chaining close ÷ previous_close gives an adjustment-safe index; a row
+        # without a usable previous close falls back to the raw close ratio.
+        series = {sym: _adjusted_series(ser) for sym, ser in series.items()}
         for sym, ser in series.items():
             stock_ret[sym] = _returns(ser)
             stock_wret[sym] = _weekly_returns(ser)
@@ -546,6 +576,10 @@ def _holding_quality(rows, stock_ret, stock_wret, index_wret, session_dates):
         "no_beta_weight_pct": round(no_beta_weight, 1),
         "worst_holding_grade": worst,
         "stale_names": [r["symbol"] for r in rows if r["quality"] == "red"],
+        # Exactly the set behind stale_weight_pct (priced on < TRADED_OK of
+        # sessions), so a banner can quote names and weight that agree.
+        "thin_names": [r["symbol"] for r in rows
+                       if r["traded_pct"] is not None and r["traded_pct"] < TRADED_OK * 100],
     }
 
 
@@ -1342,7 +1376,15 @@ def build_portfolio_payload(portfolio, participation_rate=PARTICIPATION_RATE,
         qty = max(0.0, _f(h.quantity))
         value = qty * price
         total += value
-        if previous_close > 0:
+        if price_source == "snapshot":
+            # Imported snapshot: its LTP − last close is the move on the day the
+            # file was exported, not today's. Unknown is not the same as flat.
+            day_change = day_change_pct = day_pl = None
+        elif latest and priced_on and priced_on < latest:
+            # Did not trade in the latest session, so today's move is zero. The
+            # old code re-reported the last trading day's move as today's.
+            day_change = day_change_pct = day_pl = 0.0
+        elif previous_close > 0:
             day_change = price - previous_close
             day_change_pct = day_change / previous_close * 100.0
             day_pl = day_change * qty
@@ -1386,6 +1428,7 @@ def build_portfolio_payload(portfolio, participation_rate=PARTICIPATION_RATE,
             "value": round(value, 2),
             "price_source": price_source,
             "priced_on": priced_on.isoformat() if priced_on else None,
+            "traded_today": bool(latest and priced_on and priced_on >= latest),
             "market_cap": round(mcap, 2),
             "vol": st.get("vol"),
             "beta": st.get("beta"),

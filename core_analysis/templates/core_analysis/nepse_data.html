@@ -47,6 +47,17 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
         <select id="nd-symbol" class="dsx-select"></select>
       </label>
     {% endif %}
+    {% if 'nrb_rate' in controls %}
+      <label class="dsx-field">Rate
+        <select id="nd-rate" class="dsx-select">
+          <option value="">Newest reading of every rate</option>
+          {% for key, label, rates in nrb_choices %}<optgroup label="{{ label }}">
+            {% if rates|length > 1 %}<option value="s-{{ key }}">{{ label }}: all, history</option>{% endif %}
+            {% for id, name in rates %}<option value="r-{{ id }}">{{ name }}</option>{% endfor %}
+          </optgroup>{% endfor %}
+        </select>
+      </label>
+    {% endif %}
     {% if 'index' in controls %}
       <label class="dsx-field">Index
         <select id="nd-index" class="dsx-select">
@@ -80,14 +91,6 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
         <input type="text" id="nd-broker" class="dsx-select" inputmode="numeric" placeholder="e.g. 41">
       </label>
     {% endif %}
-    {% if 'order' in controls %}
-      <label class="dsx-field">Order by
-        <select id="nd-order" class="dsx-select">
-          <option value="time">Latest trades first</option>
-          <option value="quantity">Largest trades first</option>
-        </select>
-      </label>
-    {% endif %}
     {% if 'margin_all' in controls %}
       <label class="dsx-field">Show
         <select id="nd-all" class="dsx-select">
@@ -109,9 +112,23 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
     <label class="dsx-field nd-grow">Filter rows
       <input type="text" id="nd-q" class="dsx-select" placeholder="Type to filter the table…">
     </label>
+
+    {# Download the full filtered report (all rows, current filters). #}
+    <div class="nd-export" role="group" aria-label="Download report">
+      <span class="nd-export-label">Download</span>
+      <button type="button" class="nd-dl-btn" id="nd-dl-csv">CSV</button>
+      <button type="button" class="nd-dl-btn" id="nd-dl-xlsx">Excel</button>
+    </div>
   </div>
 
   <div class="nd-note" id="nd-note" hidden></div>
+
+  {% if slug == 'nrb-rates' %}
+  <div class="dsx-card nrb-chart-card" id="nrb-chart-card" hidden>
+    <div class="dsx-card-head neutral" id="nrb-chart-title"></div>
+    <div id="nrb-chart"></div>
+  </div>
+  {% endif %}
 
   <div class="dsx-card">
     {# "neutral": the bare .dsx-card-head is white-on-transparent, readable only #}
@@ -127,6 +144,12 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
     </div>
   </div>
 
+  {% if slug == 'nrb-rates' %}
+  <p class="nrb-source">Source: <a href="https://www.nrb.org.np/cmfm_rates/short_term_rates" target="_blank" rel="noopener">Nepal Rastra Bank</a>,
+    values as published, checked every morning. <span id="nrb-checked"></span>
+    Dates NRB lists with a rate of 0 (no auction or nothing reported) are left out. When NRB gives two different rates for one date, both are shown.</p>
+  {% endif %}
+
 </div>
 
 {{ columns|json_script:"nd-columns-json" }}
@@ -135,6 +158,7 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
   window.ND = {
     slug: "{{ slug|escapejs }}",
     api: "{% url 'nepse_data_api' slug %}",
+    exportUrl: "{% url 'nepse_data_export' slug %}",
     symbolsUrl: "{% url 'nepse_data_symbols' %}",
     columns: JSON.parse(document.getElementById("nd-columns-json").textContent),
     controls: JSON.parse(document.getElementById("nd-controls-json").textContent),
@@ -148,5 +172,9 @@ is the same for all nine, and nepse-data.js fills the table from the JSON API.
     symbolOptional: {{ symbol_optional|yesno:"true,false" }}
   };
 </script>
+{% if slug == 'nrb-rates' %}
+<script src="{% static 'core_analysis/vendor/apexcharts.min.js' %}"></script>
+<script src="{% static 'core_analysis/js/nrb-rates.js' %}?v={{ asset_version }}"></script>
+{% endif %}
 <script src="{% static 'core_analysis/js/nepse-data.js' %}?v={{ asset_version }}"></script>
 {% endblock %}

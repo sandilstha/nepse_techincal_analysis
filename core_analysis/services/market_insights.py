@@ -295,11 +295,17 @@ def _subindex_metrics(row):
             change = value - prev
             pct = (change / prev) * 100.0
     else:
-        # Intraday (close not yet published): the previous close is the current
-        # value minus today's change — NOT "0 − change", which produced a small
-        # negative "previous close" and a huge bogus % on every sector card.
+        # Intraday (closingIndex not yet published, comes through as 0). The feed
+        # still computes its own absChange/percentageChange AGAINST that 0 close,
+        # so absChange == (0 − prevClose) == −prevClose and percentageChange
+        # == −100%. That is NOT the move of the intraday value, so `value − absChange`
+        # would give `value + prevClose` (roughly double the index) and a bogus
+        # −50% headline. Recover the previous close as −absChange instead, then
+        # derive the real intraday change from the live value.
         value = high or open_v or low
-        prev = (value - abs_change) if (value is not None and abs_change is not None) else None
+        prev = (-abs_change) if abs_change is not None else None
+        if prev is not None and prev <= 0:
+            prev = None  # absChange missing/zero before the first trade — no baseline
         change = (value - prev) if (value is not None and prev is not None) else None
         pct = (change / prev) * 100.0 if (change is not None and prev) else None
 
@@ -726,6 +732,9 @@ def _contributors_block(contrib, pending=False):
         "negative": contrib.get("negative", []),
         "sectors": contrib.get("sectors", {"positive": [], "negative": []}),
         "pending": False,
+        # "own" = our listed-shares calculation (check = our sum vs NEPSE's move).
+        "source": contrib.get("source") or "hathlytics",
+        "check": contrib.get("check"),
     }
 
 
@@ -873,8 +882,8 @@ def _maybe_trigger_eod_sync(force=False):
     payload cache is invalidated when the sync finishes.
     """
     now = _nepse_now()
-    # NEPSE is closed Friday (4) and Saturday (5) — nothing new to pull.
-    if not force and now.weekday() in (4, 5):
+    # NEPSE is closed Saturday (5) and Sunday (6) — nothing new to pull.
+    if not force and now.weekday() in (5, 6):
         return
     done_key = "%s:%s" % (EOD_SYNC_DONE_KEY, now.date().isoformat())
     if not force and cache.get(done_key):
@@ -1075,6 +1084,21 @@ def _build_payload_locked(fast=False):
     # official trading day): the stock-level widgets are then rebuilt from the
     # end-of-day database below so they don't show prior-session prices.
     live_stale = False
+
+    # The official-date checks below only run when an official headline exists.
+    # With the contributors page still loading and the sub-index feed down there
+    # is nothing to compare against, and the live feed was trusted blindly — it
+    # has served a months-old session (Jun 8) badged LIVE over Nov EOD data.
+    # The settled EOD database is always available: a live feed older than its
+    # latest session is stale. `_eod()` is memoised and the heatmap loads it on
+    # every build anyway, so this costs no extra query.
+    if is_live and live_feed_date:
+        _eod()
+        if eod_date and str(live_feed_date)[:10] < eod_date.isoformat():
+            is_live = False
+            live_time = None
+            live_stale = True
+            as_of = eod_date.isoformat()
 
     # Sector performance comes from the NepseSubIndices feed. The NEPSE headline
     # prefers the contributors page below because that source tracks the live

@@ -14,6 +14,7 @@ local fundamentals exist.
 """
 
 import logging
+import re
 
 import requests
 from django.core.cache import cache
@@ -63,6 +64,36 @@ def _period_key(entry):
     except (TypeError, ValueError):
         q = 0
     return (year, q)
+
+
+def _latest_ks_entry(statements, sym=""):
+    """The KeyStats entry to treat as newest, guarded against a mislabelled quarter.
+
+    KeyStats are computed from the balance sheet and income statement, so they can
+    never be for a later quarter than both. The source once shipped NRM's 2026/27 Q1
+    KeyStats as "2026/27 Q4" (every figure equal to its Q1 income statement), which
+    put a phantom Q4 in the store. When the newest KeyStats is ahead of both
+    statements, use the KeyStats entry for the statements' own quarter, or, if there
+    is none, the mislabelled entry relabelled to that quarter.
+    """
+    keystats = statements.get("keyStats") or []
+    if not keystats:
+        return None
+    latest = max(keystats, key=_period_key)
+    bs, is_ = statements.get("balanceSheet") or [], statements.get("incomeStatement") or []
+    if not bs or not is_:
+        return latest
+    newest_stmt = max(max(bs, key=_period_key), max(is_, key=_period_key), key=_period_key)
+    if _period_key(latest) <= _period_key(newest_stmt):
+        return latest
+    target = _period_key(newest_stmt)
+    same = [e for e in keystats if _period_key(e) == target]
+    logger.warning("funda %s: KeyStats %s %s is ahead of its statements (%s Q%s); using %s",
+                   sym, latest.get("Year"), latest.get("Quarter"), target[0], target[1],
+                   "the matching KeyStats" if same else "it relabelled to that quarter")
+    if same:
+        return same[0]
+    return dict(latest, Year=newest_stmt.get("Year"), Quarter=newest_stmt.get("Quarter"))
 
 
 def _fetch(symbol):
@@ -122,12 +153,13 @@ def latest_keystats(symbol):
         logger.warning("funda financials fetch failed for %s", sym, exc_info=True)
         return None
 
-    keystats = ((data or {}).get("statements") or {}).get("keyStats") or []
+    statements = (data or {}).get("statements") or {}
+    keystats = statements.get("keyStats") or []
     if not keystats:
         cache.set(cache_key, {}, _CACHE_TTL)  # remember the miss, don't refetch
         return None
 
-    latest = max(keystats, key=_period_key)
+    latest = _latest_ks_entry(statements, sym)
     ks = {}
     for src, dst in _KS_MAP.items():
         val = _num(latest.get(src))
@@ -154,15 +186,38 @@ _STMT_MAP = (
 )
 
 
+_FY_RE = re.compile(r"^\d{4}/\d{2}$")
+
+
 def _fybs_for(fy):
-    """The fiscal_year_bs FK id an existing row already uses for ``fy`` (or None)."""
+    """The fiscal_year_bs FK id for ``fy`` (or None if it can't be established).
+
+    Reused from an existing row when there is one. A brand-new year has none, and
+    insisting on one meant its first row could never be written, so 2026/27 was
+    skipped for every company. The ids run in sequence with the year (2010/11=84
+    ... 2025/26=99), so the next year is worked out from the newest stored one.
+    Only one or two years ahead is accepted: a garbage year from the source must
+    not mint an id.
+    """
     from core_analysis.models import FinancialStatement as FS
 
-    return (
+    existing = (
         FS.objects.filter(fiscal_year_ad=fy)
         .values_list("fiscal_year_bs", flat=True)
         .first()
     )
+    if existing is not None:
+        return existing
+
+    newest = (
+        FS.objects.order_by("-fiscal_year_ad")
+        .values_list("fiscal_year_ad", "fiscal_year_bs")
+        .first()
+    )
+    if not newest or not _FY_RE.match(fy or "") or not _FY_RE.match(newest[0] or ""):
+        return None
+    gap = int(fy[:4]) - int(newest[0][:4])
+    return newest[1] + gap if 1 <= gap <= 2 else None
 
 
 def _upsert_one_statement(sym, sector, fs_type, columns, entry):
@@ -298,7 +353,8 @@ def _upsert_financial_statements(sym, sector, statements, spec):
             entries = statements.get(entry_key) or []
             if not columns or not entries:
                 continue
-            latest = max(entries, key=_period_key)
+            latest = (_latest_ks_entry(statements, sym) if fs_type == "KS"
+                      else max(entries, key=_period_key))
             written, note = _upsert_one_statement(sym, sector, fs_type, columns, latest)
             total += written
             notes.append(note)
@@ -347,6 +403,19 @@ def sector_symbols(sector):
     return symbols
 
 
+def _latest_saved_period(sym):
+    """Newest quarter stored for ``sym`` on any statement, e.g. '2026/27 Q1'."""
+    from django.db.models import Max
+
+    from core_analysis.models import FinancialStatement as FS
+
+    rows = FS.objects.filter(ticker=sym)
+    fy = rows.aggregate(m=Max("fiscal_year_ad"))["m"]
+    if not fy:
+        return ""
+    return f"{fy} Q{rows.filter(fiscal_year_ad=fy).aggregate(m=Max('quarter'))['m']}"
+
+
 def sync_symbol(symbol):
     """Pull ``symbol``'s latest published report and persist it in our DB.
 
@@ -377,7 +446,7 @@ def sync_symbol(symbol):
     if not keystats:
         return {"ok": False, "error": f"No published statements found for {sym}."}
 
-    latest = max(keystats, key=_period_key)
+    latest = _latest_ks_entry(statements, sym)
     ks = {}
     for src, dst in _KS_MAP.items():
         val = _num(latest.get(src))
@@ -421,9 +490,13 @@ def sync_symbol(symbol):
     fs_written, fs_note = _upsert_financial_statements(
         sym, snap.sector, statements, (data or {}).get("spec") or {}
     )
-    if snap.fs_written != fs_written:
-        snap.fs_written = fs_written
-        snap.save(update_fields=["fs_written"])
+    # Kalash Stock's published figures come first where it has them (see
+    # services/kalash_fundamentals.py): put them back over what funda just wrote.
+    from core_analysis.services.kalash_fundamentals import apply_symbol
+    apply_symbol(sym)
+    snap.fs_written = fs_written
+    snap.latest_period = _latest_saved_period(sym)
+    snap.save(update_fields=["fs_written", "latest_period"])
 
     # Refresh the read cache so the page reflects the sync immediately.
     cache.delete(f"funda:ks:v1:{sym}")

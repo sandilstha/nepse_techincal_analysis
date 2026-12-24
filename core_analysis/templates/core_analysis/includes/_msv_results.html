@@ -68,10 +68,18 @@
               </div>
             </div>
             <div class="col-md-3">
-              <div class="filter-card">
-                <div class="small text-muted">MACD Histogram Panel</div>
-                <div class="fw-semibold text-light">Shown in indicator table below</div>
+              {# A Buy needs all four on the SAME session (MACD must cross that day). #}
+              {% with r=msv_indicator_rows.0 %}
+              <div class="filter-card" title="A Buy needs all four on the same session: MACD crossing above its signal, close above Supertrend, close above VWAP, and RVOL above the threshold.">
+                <div class="small text-muted">Entry checklist (latest session)</div>
+                <div class="fw-semibold small">
+                  <span class="{% if r.MACD_line > r.MACD_signal %}text-success{% else %}text-danger{% endif %}">MACD&gt;signal</span> ·
+                  <span class="{% if r.close_price_adj > r.Supertrend %}text-success{% else %}text-danger{% endif %}">&gt;Supertrend</span> ·
+                  <span class="{% if r.close_price_adj > r.VWAP %}text-success{% else %}text-danger{% endif %}">&gt;VWAP</span> ·
+                  <span class="{% if msv_backtest_metrics.latest_rvol_ok %}text-success{% else %}text-danger{% endif %}">RVOL</span>
+                </div>
               </div>
+              {% endwith %}
             </div>
             <div class="col-md-3">
               <div class="filter-card">
@@ -191,7 +199,7 @@
                   <td class="td-num">{{ row.RVOL|floatformat:3 }}</td>
                   <td class="{% if row.signal == 'Buy' %}text-success-custom{% elif row.signal == 'Exit' %}text-danger-custom{% else %}text-muted{% endif %}">{{ row.signal }}</td>
                   <td class="text-muted">{{ row.position_status }}</td>
-                  <td class="td-num">{{ row.stop_loss|floatformat:2 }}</td>
+                  <td class="td-num">{% if row.stop_loss is not None %}{{ row.stop_loss|floatformat:2 }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                 </tr>
                 {% empty %}
                 <tr>

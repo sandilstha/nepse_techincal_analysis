@@ -2106,3 +2106,90 @@
 @media (max-width: 640px) {
   .funda-body { width: 280px; }
 }
+
+    /* ── Raw Inventory Manager — grouped cards ───────────────────────────
+       Six stacked sections (status, daily, fundamentals, funds, maintenance,
+       rows). Cards share one shell; <details> cards collapse the rare ones. */
+    .inv-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .inv-card-head {
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px;
+      margin-bottom: 12px;
+    }
+    .inv-card-head h5, .inv-details-card summary h5 {
+      margin: 0; font-size: 14px; font-weight: 700; color: var(--ink-1); display: inline;
+    }
+    .inv-card-sub { font-size: 12px; color: var(--ink-3); }
+    .inv-help { font-size: 12px; color: var(--ink-3); line-height: 1.55; margin-top: 12px; }
+    .inv-help b { color: var(--ink-2); font-weight: 600; }
+
+    .inv-daterow, .inv-actions, .inv-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    }
+    .inv-daterow { margin-bottom: 10px; }
+    .inv-actions { gap: 10px 18px; }
+    .inv-actions-stack { flex-direction: column; align-items: stretch; gap: 10px; }
+    .inv-actions form { display: flex; align-items: center; gap: 8px; margin: 0; }
+    .inv-row { justify-content: flex-start; }
+    .inv-row .sync-btn { margin-left: auto; }
+    .inv-row-label {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--ink-2); min-width: 130px;
+    }
+    .inv-row-text { font-size: 12px; color: var(--ink-3); flex: 1 1 260px; line-height: 1.45; }
+    .inv-row-text b { color: var(--ink-2); font-weight: 600; }
+
+    /* Collapsible blocks: native <details>, no JS. */
+    .inv-details > summary {
+      cursor: pointer; list-style: none; display: flex; flex-wrap: wrap;
+      align-items: baseline; gap: 6px 14px; font-size: 13px; font-weight: 600; color: var(--ink-1);
+      padding: 6px 0;
+    }
+    .inv-details > summary::-webkit-details-marker { display: none; }
+    .inv-details > summary::before {
+      content: '▸'; display: inline-block; width: 14px; color: var(--ink-3); font-size: 12px;
+      transition: transform .15s ease;
+    }
+    .inv-details[open] > summary::before { transform: rotate(90deg); }
+    .inv-details-body { padding-top: 12px; }
+    .inv-details-card > summary { padding: 0; }
+    .inv-details-card[open] > summary { margin-bottom: 4px; }
+    .inv-details:not(.inv-details-card) { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 6px; }
+    .inv-count {
+      font-size: 11px; font-weight: 600; color: var(--ink-3);
+      background: var(--bg-raised); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px;
+    }
+    .inv-card .funda-sync-section { margin-bottom: 0 !important; }
+
+    /* Status strip: one cell per feed; colour = how far behind the price day. */
+    .inv-status-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px;
+    }
+    .inv-status-cell {
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 10px 12px; border-radius: 8px;
+      background: var(--bg-raised); border: 1px solid var(--line);
+      border-left-width: 3px;
+    }
+    .inv-status-label { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
+    .inv-status-val { font-size: 13px; font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; min-height: 1.2em; }
+    .inv-status-note { font-size: 11px; color: var(--ink-3); }
+    .inv-status-cell.is-ok    { border-left-color: var(--bull); }
+    .inv-status-cell.is-ok .inv-status-note { color: var(--bull); }
+    .inv-status-cell.is-warn  { border-left-color: var(--caution); background: var(--caution-bg); }
+    .inv-status-cell.is-warn .inv-status-note { color: var(--caution); }
+    .inv-status-cell.is-stale { border-left-color: var(--bear); background: var(--bear-bg); }
+    .inv-status-cell.is-stale .inv-status-note { color: var(--bear); font-weight: 600; }
+    .inv-status-cell.is-none  { border-left-color: var(--line-bright); opacity: .75; }
+
+    @media (max-width: 640px) {
+      .inv-card { padding: 14px; }
+      .inv-row-label { min-width: 0; flex-basis: 100%; }
+      .inv-row .sync-btn { margin-left: 0; }
+      .inv-actions form { flex-wrap: wrap; }
+    }

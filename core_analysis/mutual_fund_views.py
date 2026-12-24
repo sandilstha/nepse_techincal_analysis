@@ -198,6 +198,14 @@ def mf_financials_page(request):
                  fund_symbols=desk.fund_symbols())
 
 
+@require_GET
+def mf_flows_page(request):
+    """Per-scheme month-over-month holding change (units, newest month first)."""
+    from core_analysis.services import mutual_fund_desk as desk
+    return _page(request, "core_analysis/mf/flows.html", "flows",
+                 fund_symbols=desk.fund_symbols())
+
+
 # ---------------------------------------------------------------- JSON
 
 @require_GET
@@ -239,6 +247,36 @@ def mf_financials_api(request):
         request.GET.get("sector")), json_dumps_params={"default": str})
 
 
+def _flow_months(request):
+    from core_analysis.services import mutual_fund_flows as flows
+    try:
+        return max(2, min(flows.MAX_MONTHS, int(request.GET.get("months", flows.DEFAULT_MONTHS))))
+    except (TypeError, ValueError):
+        return flows.DEFAULT_MONTHS
+
+
+@require_GET
+def mf_flows_company_api(request):
+    """View 1 — per company, net share flow across all funds."""
+    from core_analysis.services import mutual_fund_flows as flows
+    return JsonResponse(flows.company_flows(_flow_months(request)))
+
+
+@require_GET
+def mf_flows_fund_api(request):
+    """View 2 — one fund's month-by-month activity."""
+    from core_analysis.services import mutual_fund_flows as flows
+    return JsonResponse(flows.fund_activity(request.GET.get("symbol"), _flow_months(request)))
+
+
+@require_GET
+def mf_flows_trail_api(request):
+    """View 3 — one fund + one company, the share-count trail."""
+    from core_analysis.services import mutual_fund_flows as flows
+    return JsonResponse(flows.fund_company_trail(
+        request.GET.get("symbol"), request.GET.get("script"), _flow_months(request)))
+
+
 @staff_member_required
 @require_POST
 def mf_sync_api(request):
@@ -252,12 +290,12 @@ def mf_sync_api(request):
     exactly like every other sync row; an XHR caller gets JSON. Returning JSON
     to the form left a staff user staring at a raw payload with no way back.
 
-    NOTE ON DURATION: this blocks for roughly a minute and a half — the feed
-    rate-limits and the pull honours its Retry-After. That is well inside a
-    default gunicorn timeout but worth knowing before wiring it to anything
-    with a shorter one.
+    SOURCE: the public funda.aurasrp.com.np feed (services/mutual_fund_public_api).
+    It replaced the internal 192.168.1.39/.35 feed, which needed a session login,
+    was rate-limited, and kept moving IP. The public feed needs no credentials and
+    a full pull is ~43 fund detail calls (~10-20s).
     """
-    from core_analysis.services import mutual_fund_api as api
+    from core_analysis.services import mutual_fund_public_api as api
 
     wants_json = (request.headers.get("X-Requested-With") == "XMLHttpRequest"
                   or "application/json" in request.headers.get("Accept", ""))

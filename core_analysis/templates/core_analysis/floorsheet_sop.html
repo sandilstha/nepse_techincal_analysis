@@ -85,7 +85,7 @@
       <a href="#stockwise">9. Script Deep Dive</a>
       <a href="#heatmap">10. Market Heatmap (Hot Stocks)</a>
       <a href="#netposition">11. Net Position Analytics</a>
-      <a href="#exposure">12. Broker Exposure Monitor</a>
+      <a href="#concflow">12. Broker Grip</a>
       <h6>Appendix</h6>
       <a href="#limitations">13. Interpretation guide &amp; limitations</a>
     </nav>
@@ -262,30 +262,29 @@ churn %         = 2 × min(buyQ, sellQ) ÷ (buyQ + sellQ) × 100   ( same idea, 
           suffix rather than sector. The count of exclusions is printed under the table on every scan.</p>
 
         <h4>Backtest</h4>
-        <p>3.5 years of floorsheet (2023-01-01 → 2026-08-11; 819 sessions; 9.76 M broker-day-stock cells).
-          Features use only data up to the anchor date, forward returns start the day after. Returns are
-          <b>adjusted for bonus/rights</b> — raw NEPSE closes book a 10–15% bonus ex-date as a crash — and
-          measured as <b>excess over the cross-sectional median of the same date</b>, so a rising market cannot
-          make a worthless signal look predictive. Only non-overlapping windows are reported.</p>
+        <p>Features were chosen on 2023–24 only, then tested on 2025–26, which the model had never seen.
+          Returns are <b>adjusted for bonus/rights</b> and measured as <b>excess over the cross-sectional median
+          of the same date</b>; forward windows never overlap. Spread = top quintile minus bottom quintile.</p>
         <table class="sop-table">
-          <thead><tr><th>Horizon</th><th>Bottom quintile</th><th>Top quintile</th><th>Spread</th><th>t-stat</th></tr></thead>
+          <thead><tr><th>Horizon</th><th>Built on (2023–24)</th><th>Never seen (2025–26)</th><th>t-stat (unseen)</th></tr></thead>
           <tbody>
-            <tr><td>20 sessions</td><td>+0.18%</td><td>+0.94%</td><td>+0.76%</td><td>—</td></tr>
-            <tr><td>60 sessions</td><td>−0.75%</td><td>+3.60%</td><td>+4.34%</td><td>1.96</td></tr>
-            <tr><td><b>120 sessions</b></td><td>−0.91%</td><td>+5.39%</td><td><b>+6.30%</b></td><td><b>2.24</b></td></tr>
+            <tr><td>20 sessions</td><td>+1.40%</td><td>+0.58%</td><td>0.96</td></tr>
+            <tr><td>60 sessions</td><td>+5.18%</td><td>+1.74%</td><td>1.51</td></tr>
+            <tr><td>120 sessions</td><td>+11.15%</td><td>+1.64%</td><td>0.82</td></tr>
           </tbody>
         </table>
-        <p>Positive in all four years at the 120-session horizon (2023 +6.8%, 2024 +9.2%, 2025 +2.7%,
-          2026 +3.2%), and it is not a penny-stock artifact — the spread is largest in the most expensive
-          price tercile (+8.0%).</p>
+        <p>None of the unseen-data results is statistically significant, and none clears the ~0.6% round trip
+          with room to spare. Rechecked on 10 Dec 2026 over 900 sessions: the 60- and 120-session numbers
+          reproduce; the 20-session edge, once published as +0.80% and significant, did not; 2026 on its own
+          shows +0.07%. Full detail on the <a href="{% url 'accumulation_sop' %}#backtest">A/D Radar methodology page</a>.</p>
 
         <h4>How to read it — and how not to</h4>
         <ul>
-          <li><b>It is a 3–6 month positioning screen.</b> At 20 sessions the edge (~0.8%) does not clear the
-            ~0.6% round trip. Traded weekly it will lose money.</li>
-          <li><b>Hit rate is ~53%.</b> The edge is in the average across many names, not in any single call.
-            Roughly half of top-quintile scrips still underperform.</li>
-          <li><b>2025 was weak</b> (+2.7%). It can go quiet for a year at a time.</li>
+          <li><b>It describes flow; it does not forecast.</b> Use it to see who is absorbing and how concentrated
+            each side of the book is.</li>
+          <li><b>Hit rate is about 51–55%.</b> Roughly half of top-quintile scrips still underperform.</li>
+          <li><b>For a warning, the Broker Grip tab's selling list tested better</b> (about −0.6% to
+            −0.9% over 20 sessions, consistently) than A/D's Distribution band (−0.25%).</li>
           <li><b>It is a screen, not a signal</b> — it tells you where to look, not what to buy.</li>
         </ul>
 
@@ -401,15 +400,74 @@ tile size  = |net|          tile colour = buy (net > 0) / sell (net < 0)</span>
       </section>
 
       <!-- 12 ────────────────────────────────────────────────────────── -->
-      <section class="sop-sec" id="exposure">
+      <section class="sop-sec" id="concflow">
         <p class="sop-kicker">Section 12 · Tab</p>
-        <h3><span class="sop-tab-name">Broker Exposure Monitor</span></h3>
-        <p>Per-stock <b>top-3 broker concentration</b> on each side — how dominated a stock's trading is:</p>
-        <span class="sop-formula">broker % = broker's traded shares in the stock ÷ the stock's total traded shares × 100
-buy_sum / sell_sum = the top-3 brokers' combined % on that side</span>
-        <p>One row per stock (sorted by total trading), showing the three biggest buyers and sellers with their
-          percentages. A high top-3 sum means a few brokers drive that side — the same signal HHI gives, read
-          name-by-name. A sector filter narrows the list.</p>
+        <h3><span class="sop-tab-name">Broker Grip</span></h3>
+        <p>Which stocks had <b>one or two brokers doing most of the net buying (or net selling)</b> in the
+          window — Current Day, Last 1 Week, Last 1 Month, 3 Months, a year, the fiscal year or a custom range.
+          Every broker is <b>netted first</b>, so a broker that bought a lot and sold almost as much does not
+          count as a buyer:</p>
+        <span class="sop-formula">net(b)     = shares broker b bought − shares it sold        (in that stock, over the window)
+net pool   = Σ net(b) over brokers with net(b) &gt; 0         (= the net-selling pool)
+transfer % = net pool ÷ total shares traded × 100           (real position change vs churn)
+top-2 %    = the two largest net buyers' net ÷ net pool × 100
+grip %     = the two largest net buyers' net ÷ total shares traded × 100   (ranking key)</span>
+        <p>A stock is listed under <b>Concentrated buying</b> when top-2 % ≥ 60, transfer % ≥ 15 and grip % ≥ 10;
+          <b>Concentrated selling</b> is the mirror image on the net sellers. Before any of that:</p>
+        <ul>
+          <li><b>Non-equity listings are dropped</b> — promoter shares, debentures, preference shares and mutual
+            funds, with the same three tests the A/D Radar uses (sector, security name, symbol shape). They trade
+            through one or two brokers and would fill the list.</li>
+          <li><b>Matched blocks are dropped</b> — when one buyer and one seller each did ≥ 90% of the volume.</li>
+          <li><b>Turnover floor</b> — Rs 50 lakh a session on average and at least Rs 1 crore over the window.
+            Below that a few thousand shares make any stock look concentrated.</li>
+        </ul>
+        <p>For each listed stock the table shows the top two brokers (net shares, % of the net pool, average
+          price), <b>lead days</b> (sessions in the window on which the #1 broker was net that way — 18 of 19 is a
+          campaign, 2 of 19 is one big day), the price change over the window (bonus-adjusted where available),
+          and a <b>warning</b> tag: one-sided concentrated selling over a month-like window (15–25 sessions, i.e.
+          the 1-month range or a custom range of that length) while the price fell. The tag is not shown on 3-month or
+          1-year ranges because the backtest only tested month-long windows. The price change is measured from the
+          close before the window, bonus/rights-adjusted where available.</p>
+        <h4>Broker-to-broker transfers</h4>
+        <p>When <b>both</b> sides are concentrated (top 2 ≥ 60% of net selling <i>and</i> of net buying), a handful of
+          brokers are passing shares to each other rather than one absorbing from — or dumping on — the market. Such a
+          stock is listed once, in a separate <b>Broker-to-broker transfers</b> table showing who gave and who took,
+          instead of appearing in both the buying and the selling list. The buying and selling lists are therefore
+          one-sided only.</p>
+        <h4>Backtest (audited 11 Dec 2026)</h4>
+        <p>The exact rules above were replayed on every session from 2023-01-01 to 2026-12-10 (900 sessions), entering
+          the day <i>after</i> the signal. Return = the stock's forward return minus the <b>average</b> (mean) and the
+          <b>typical</b> (median) return of every stock that passed the same filters that day (bonus/rights-safe
+          prices). t-statistics are Newey–West on the per-date mean.</p>
+        <table class="sop-table">
+          <thead><tr><th>List · window</th><th>20d vs average</th><th>20d vs typical</th><th>Beat typical</th><th>60d vs average</th><th>t (20d)</th></tr></thead>
+          <tbody>
+            <tr><td><b>Warning rows</b> (selling over ~1 month, price fell)</td><td><b>−1.27%</b></td><td><b>−0.64%</b></td><td>44%</td><td>−2.34%</td><td>−5.2</td></tr>
+            <tr><td>Selling · daily</td><td>−0.54%</td><td>+0.17%</td><td>50%</td><td>−0.74%</td><td>−3.0</td></tr>
+            <tr><td>Selling · weekly</td><td>−0.81%</td><td>−0.04%</td><td>49%</td><td>−1.41%</td><td>−3.3</td></tr>
+            <tr><td>Selling · monthly</td><td>−0.78%</td><td>−0.02%</td><td>47%</td><td>−1.72%</td><td>−3.4</td></tr>
+            <tr><td>Buying · daily</td><td>−0.19%</td><td>+0.68%</td><td>50%</td><td>−0.55%</td><td>−1.0</td></tr>
+            <tr><td>Buying · weekly</td><td>−0.16%</td><td>+0.67%</td><td>48%</td><td>−0.73%</td><td>−1.3</td></tr>
+            <tr><td>Buying · monthly</td><td>+0.08%</td><td>+0.87%</td><td>49%</td><td>−1.11%</td><td>−0.1</td></tr>
+            <tr><td>Transfers · daily</td><td>+0.30%</td><td>+0.92%</td><td>53%</td><td>+0.87%</td><td>+1.4</td></tr>
+            <tr><td>Transfers · weekly</td><td>+0.65%</td><td>+1.28%</td><td>51%</td><td>+0.81%</td><td>+0.9</td></tr>
+            <tr><td>Transfers · monthly</td><td>−0.37%</td><td>−0.21%</td><td>54%</td><td>−0.84%</td><td>−1.3</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>Only the warning rows hold up.</b> They lag both the average and the typical stock, and did so in
+            every year (20 days vs average: 2023 −1.35%, 2024 −1.32%, 2025 −1.07%, 2026 −1.38%).</li>
+          <li><b>The rest of the selling list</b> lags the average stock but not the typical one: NEPSE returns are
+            lopsided, a few big winners lift the average, and concentrated-selling stocks mostly just miss those
+            winners rather than falling more than most stocks.</li>
+          <li><b>The buying list and the transfers table have no edge.</b> Use them to see who is moving shares, not
+            to predict price.</li>
+          <li>Stricter or looser thresholds (top-2 50–80%, grip 5–30%) give the same picture; next-day entry costs
+            about 0.1–0.2% versus entering at the signal close.</li>
+          <li>The edge is small next to a ~0.6% round trip — use it to avoid or exit, not as a trade on its own.</li>
+        </ul>
+        <p><b>Read it as a flow observation.</b> Concentration is not evidence of anything improper.</p>
       </section>
 
       <!-- 13 ────────────────────────────────────────────────────────── -->

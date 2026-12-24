@@ -332,9 +332,11 @@ def net_holding_api(request):
 
 @require_GET
 @_validated_query
-def broker_concentration_api(request):
+def concentrated_flow_api(request):
+    from core_analysis.services.concentrated_flow import concentrated_flow
+
     return _safe(
-        ba.broker_concentration,
+        concentrated_flow,
         sector=_sector(request),
         **_window(request),
     )
@@ -421,6 +423,21 @@ def accumulation_ask_api(request):
 @_validated_query
 def broker_flow_radar_api(request):
     return _safe(ba.broker_flow_radar, **_window(request))
+
+
+@require_GET
+@_validated_query
+def market_summary_api(request):
+    return _safe(ba.market_summary, **_window(request))
+
+
+@require_GET
+@_validated_query
+def broker_profile_api(request):
+    brokers = _brokers(request)
+    if len(brokers) != 1:
+        raise QueryValidationError("Choose exactly one broker.")
+    return _safe(ba.broker_profile, brokers[0], **_window(request))
 
 
 @require_GET

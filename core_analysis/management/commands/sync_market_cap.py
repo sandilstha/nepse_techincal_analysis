@@ -11,9 +11,10 @@ Usage:
     python manage.py sync_market_cap --base-url http://host:8000
 """
 import os
+from urllib.parse import urlparse, urlunparse
 
 import requests
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from core_analysis.models import NepseMarketCapDaily
@@ -59,6 +60,12 @@ class Command(BaseCommand):
         url = f"{base}{_PATH}?limit={o['limit']}"
         session = requests.Session()
         session.headers.update({"Accept": "application/json", "User-Agent": "nepse-analytics/1.0"})
+        # Same as the other syncs: the relay's ALLOWED_HOSTS may only accept
+        # "localhost", so a request to its LAN IP is refused with 400 unless we
+        # send the Host header it expects.
+        host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+        if host_header:
+            session.headers["Host"] = host_header
 
         rows, pages = [], 0
         while url:
@@ -67,12 +74,20 @@ class Command(BaseCommand):
                 r.raise_for_status()
                 payload = r.json()
             except Exception as exc:
-                self.stderr.write(self.style.ERROR(f"[FAIL] {url}: {exc}"))
-                return
+                # Raise rather than return: the close sync and the Workbench
+                # button both count a quiet return as success.
+                raise CommandError(f"market cap feed {url}: {exc}") from exc
             batch = payload.get("results", payload if isinstance(payload, list) else [])
             rows.extend(batch)
             pages += 1
             url = payload.get("next") if isinstance(payload, dict) else None
+            # With the Host override the relay builds "next" on that host
+            # (http://localhost/...); point it back at the address we use.
+            if url and host_header:
+                here, nxt = urlparse(base), urlparse(url)
+                if (nxt.hostname or "").lower() == urlparse("//" + host_header).hostname:
+                    url = urlunparse((here.scheme, here.netloc, nxt.path,
+                                      nxt.params, nxt.query, nxt.fragment))
             if not o["all"] and pages >= o["pages"]:
                 break
 

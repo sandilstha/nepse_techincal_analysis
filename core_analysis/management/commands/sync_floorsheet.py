@@ -352,6 +352,17 @@ def _fetch_page(session, url, allowed_origin=None):
         if not isinstance(next_url, str):
             raise CommandError("Floorsheet API returned an invalid pagination URL.")
         next_url = urljoin(response.url, next_url)
+        # With a Host override the upstream builds "next" from that header (e.g.
+        # http://localhost/...); re-point it at the address we actually connect
+        # to, keeping path+query, BEFORE the same-origin guard below.
+        # Only a link built from that override host is re-pointed; any other
+        # host is left as-is so the same-origin guard still sees it.
+        host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+        nxt = urlparse(next_url)
+        if host_header and (nxt.hostname or "").lower() == urlparse("//" + host_header).hostname:
+            here = urlparse(url)
+            next_url = urlunparse((here.scheme, here.netloc, nxt.path,
+                                   nxt.params, nxt.query, nxt.fragment))
         if allowed_origin and not _same_origin(next_url, allowed_origin):
             raise CommandError("Refusing an unsafe cross-origin floorsheet pagination URL.")
     return payload, next_url
@@ -372,6 +383,11 @@ def _configure_session(session, api_base_url="", api_token="", api_key="", api_c
     if origin:
         session.headers["Origin"] = origin
         session.headers["Referer"] = f"{origin}/"
+    # See sync_nepse_data: send a Host header the upstream accepts (e.g. localhost)
+    # when its ALLOWED_HOSTS refuses the LAN IP/hostname. Empty -> no override.
+    host_header = os.environ.get("NEPSE_API_HOST_HEADER", "").strip()
+    if host_header:
+        session.headers["Host"] = host_header
     if api_token:
         auth_header = os.environ.get("NEPSE_API_AUTH_HEADER", "Authorization").strip() or "Authorization"
         auth_prefix = os.environ.get("NEPSE_API_AUTH_PREFIX", "Bearer").strip()
