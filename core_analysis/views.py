@@ -746,6 +746,23 @@ def crud_dashboard_view(request):
 SOP_WARMUP_DAYS = 400
 
 
+# The T3MA, EMA, CCI and RSI backtests read the whole price history and only open
+# positions from the user's From date. An EMA 200 needs several hundred bars to settle:
+# seeded inside the window, NABIL's 3-year EMA 50/200 result swung between -0.5% and
+# -19.5% as the From date moved by a few months.
+BACKTEST_HISTORY_FROM = "2000-01-01"
+
+
+def _epoch_ms(dates):
+    """Dates -> epoch milliseconds for the charts.
+
+    ``astype("int64") // 1_000_000`` assumed nanosecond datetimes. This pandas stores
+    them at second resolution, so a year of sessions collapsed onto ~30 x positions
+    and the SOP equity curve drew as a few vertical strokes.
+    """
+    return pd.to_datetime(dates).astype("datetime64[ms]").astype("int64")
+
+
 def _in_window(df, from_iso, col="business_date"):
     """Rows of ``df`` on/after ``from_iso`` (the user's window, warmup removed)."""
     if df is None or df.empty or col not in df.columns:
@@ -995,11 +1012,11 @@ def build_dashboard_context(request):
         if not (t3_from and t3_to):
             backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(selected_symbol, t3_from, t3_to)
+            df = _build_standard_dataframe(selected_symbol, BACKTEST_HISTORY_FROM, t3_to)
             if df.empty:
                 backtest_metrics = {"error": f"No price data found for '{selected_symbol}' in the selected date range."}
             else:
-                backtest_metrics, trades_df = run_t3ma_macd_ribbon_simulation(df)
+                backtest_metrics, trades_df = run_t3ma_macd_ribbon_simulation(df, trade_from=t3_from)
                 if isinstance(backtest_metrics, dict) and "error" not in backtest_metrics and not trades_df.empty:
                     trades_df["entry_date"] = pd.to_datetime(trades_df["entry_date"]).dt.strftime("%Y-%m-%d")
                     trades_df["exit_date"]  = pd.to_datetime(trades_df["exit_date"]).dt.strftime("%Y-%m-%d")
@@ -1010,7 +1027,7 @@ def build_dashboard_context(request):
         if not (ema_from and ema_to):
             ema_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(ema_selected_symbol, ema_from, ema_to)
+            df = _build_standard_dataframe(ema_selected_symbol, BACKTEST_HISTORY_FROM, ema_to)
             if df.empty:
                 ema_backtest_metrics = {"error": f"No price data found for '{ema_selected_symbol}' in the selected date range."}
             else:
@@ -1020,6 +1037,7 @@ def build_dashboard_context(request):
                     stop_loss_pct=_safe_float(g.get("ema_stop_loss_pct", 7), 7.0),
                     fast_ema_period=_safe_int(g.get("ema_fast_period", 50), 50, minimum=1),
                     slow_ema_period=_safe_int(g.get("ema_slow_period", 200), 200, minimum=1),
+                    trade_from=ema_from,
                 )
                 if isinstance(ema_backtest_metrics, dict) and "error" not in ema_backtest_metrics and not ema_trades_df.empty:
                     ema_trades_df["entry_date"] = pd.to_datetime(ema_trades_df["entry_date"]).dt.strftime("%Y-%m-%d")
@@ -1031,7 +1049,7 @@ def build_dashboard_context(request):
         if not (cci_from and cci_to):
             cci_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(cci_selected_symbol, cci_from, cci_to)
+            df = _build_standard_dataframe(cci_selected_symbol, BACKTEST_HISTORY_FROM, cci_to)
             if df.empty:
                 cci_backtest_metrics = {"error": f"No price data found for '{cci_selected_symbol}' in the selected date range."}
             else:
@@ -1041,6 +1059,7 @@ def build_dashboard_context(request):
                     adx_threshold=_safe_float(g.get("cci_adx_threshold", 25), 25.0),
                     volume_avg_period=_safe_int(g.get("cci_volume_avg_period", 20), 20, minimum=1),
                     volume_multiplier=_safe_float(g.get("cci_volume_multiplier", 1.5), 1.5),
+                    trade_from=cci_from,
                 )
                 if isinstance(cci_backtest_metrics, dict) and "error" not in cci_backtest_metrics and not cci_trades_df.empty:
                     cci_trades_df["entry_date"] = pd.to_datetime(cci_trades_df["entry_date"]).dt.strftime("%Y-%m-%d")
@@ -1078,7 +1097,7 @@ def build_dashboard_context(request):
                         sop_completed_trades = sop_trades_df.to_dict(orient="records")
                     if sop_equity_df is not None and not sop_equity_df.empty:
                         eq = sop_equity_df.copy()
-                        eq["x"] = (pd.to_datetime(eq["business_date"]).astype("int64") // 1_000_000)
+                        eq["x"] = _epoch_ms(eq["business_date"])
                         sop_equity = [
                             {
                                 "x": int(r.x),
@@ -1122,7 +1141,7 @@ def build_dashboard_context(request):
                         sopc_completed_trades = sopc_trades_df.to_dict(orient="records")
                     if sopc_equity_df is not None and not sopc_equity_df.empty:
                         eqc = sopc_equity_df.copy()
-                        eqc["x"] = (pd.to_datetime(eqc["business_date"]).astype("int64") // 1_000_000)
+                        eqc["x"] = _epoch_ms(eqc["business_date"])
                         sopc_equity = [
                             {
                                 "x": int(r.x),
@@ -1139,7 +1158,7 @@ def build_dashboard_context(request):
         if not (rsi_from and rsi_to):
             rsi_backtest_metrics = {"error": "Please select both From Date and To Date."}
         else:
-            df = _build_standard_dataframe(rsi_selected_symbol, rsi_from, rsi_to)
+            df = _build_standard_dataframe(rsi_selected_symbol, BACKTEST_HISTORY_FROM, rsi_to)
             if df.empty:
                 rsi_backtest_metrics = {"error": f"No price data found for '{rsi_selected_symbol}' in the selected date range."}
             else:
@@ -1147,6 +1166,7 @@ def build_dashboard_context(request):
                     df,
                     rsi_length=_safe_int(g.get("rsi_length", 14), 14, minimum=1),
                     rsi_sma_length=_safe_int(g.get("rsi_sma_length", 9), 9, minimum=1),
+                    trade_from=rsi_from,
                 )
                 if isinstance(rsi_backtest_metrics, dict) and "error" not in rsi_backtest_metrics and not rsi_trades_df.empty:
                     rsi_trades_df["entry_date"] = pd.to_datetime(rsi_trades_df["entry_date"]).dt.strftime("%Y-%m-%d")

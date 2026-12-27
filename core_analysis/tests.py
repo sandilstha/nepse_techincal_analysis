@@ -3073,6 +3073,52 @@ class MarketDepthDailySyncTests(TestCase):
         self.assertEqual(g.call_count, 1)                 # stops at the first failed connection
 
 
+class BacktestWarmupTests(SimpleTestCase):
+    """The older backtests are warmed on earlier history and trade only from the From date."""
+
+    @staticmethod
+    def _frame(n=700):
+        import numpy as np
+        import pandas as pd
+        t = np.arange(n)
+        close = 500 + 60 * np.sin(t / 45.0) + 0.08 * t
+        days = pd.bdate_range("2023-01-02", periods=n)
+        return pd.DataFrame({"business_date": days, "open_price_adj": close, "high_price_adj": close + 3,
+                             "low_price_adj": close - 3, "close_price_adj": close, "volume": 1000 + (t % 7) * 400})
+
+    def test_no_entry_before_trade_from_and_result_ignores_extra_history(self):
+        import pandas as pd
+        from core_analysis.services.moving_average import run_ema_50_200_long_only_simulation as ema
+        from core_analysis.services.RSI_SMA import run_rsi_sma_long_only_simulation as rsi
+        from core_analysis.services.strategy_tester import run_t3ma_macd_ribbon_simulation as t3
+        from core_analysis.services.CCI import run_cci_long_only_simulation as cci
+        df = self._frame()
+        start = df["business_date"].iloc[450]
+        for run in (ema, rsi, t3, cci):
+            m, trades = run(df.copy(), trade_from=start.date().isoformat())
+            self.assertNotIn("error", m, run.__name__)
+            if not trades.empty:
+                self.assertTrue((pd.to_datetime(trades["entry_date"]) >= start).all(), run.__name__)
+            # 100 fewer warm-up bars must not move a single trade
+            m2, trades2 = run(df.iloc[100:].copy(), trade_from=start.date().isoformat())
+            self.assertEqual(len(trades), len(trades2), run.__name__)
+        m, trades = ema(df.copy(), trade_from=start.date().isoformat())
+        self.assertTrue(all(trades["entry_signal"] == "EMA 50 > EMA 200") if not trades.empty else True)
+        _, everything = ema(df.copy())
+        self.assertGreaterEqual(len(everything), len(trades))
+
+
+class ChartEpochTests(SimpleTestCase):
+    def test_epoch_ms_is_milliseconds_at_any_datetime_resolution(self):
+        import pandas as pd
+        from core_analysis.views import _epoch_ms
+        want = [1766620800000, 1766707200000]                 # 2025-12-25, 2025-12-26 UTC
+        days = pd.Series(pd.to_datetime(["2025-12-25", "2025-12-26"]))
+        for unit in ("s", "ms", "us", "ns"):
+            self.assertEqual(list(_epoch_ms(days.astype(f"datetime64[{unit}]"))), want, unit)
+        self.assertEqual(list(_epoch_ms(pd.Series(["2025-12-25", "2025-12-26"]))), want)
+
+
 class ShareBasisTests(TestCase):
     """Per-share figures use the ordinary shares listed today, not paid-up / 100."""
 

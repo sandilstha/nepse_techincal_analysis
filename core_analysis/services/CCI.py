@@ -1,4 +1,5 @@
 import pandas as pd
+from core_analysis.services.moving_average import _entry_allowed
 import numpy as np
 import pandas_ta as ta
 
@@ -11,6 +12,7 @@ def run_cci_long_only_simulation(
     adx_threshold: float = 25.0,
     volume_avg_period: int = 20,
     volume_multiplier: float = 1.5,
+    trade_from=None,
 ):
     """
     CCI long-only strategy for one-way markets (NEPSE):
@@ -18,6 +20,10 @@ def run_cci_long_only_simulation(
     Entry: CCI crosses above +100 AND ADX > adx_threshold AND
            volume > volume_multiplier * prior volume average(volume_avg_period)
     Exit:  CCI crosses back below +100
+
+    ``trade_from`` (ISO date): the frame may start earlier so the indicators are warm;
+    no position is opened before this date, so the result no longer depends on how
+    much history happened to sit inside the chosen window.
     """
     min_bars = max(cci_period, adx_period, volume_avg_period) * 2
 
@@ -139,7 +145,7 @@ def run_cci_long_only_simulation(
             entry_price = 0.0
             entry_date = None
 
-        if position == 0 and buy_cross.iloc[signal_bar]:
+        if position == 0 and buy_cross.iloc[signal_bar] and _entry_allowed(dt, trade_from):
             adx_value = df.loc[signal_bar, "ADX"]
             vol_ok = bool(volume_breakout.iloc[signal_bar]) if not pd.isna(volume_breakout.iloc[signal_bar]) else False
 
