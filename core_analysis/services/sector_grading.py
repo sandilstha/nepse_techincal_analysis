@@ -339,6 +339,66 @@ def _latest_prices(tickers):
     return prices, max(latest.values())
 
 
+SHARE_TOLERANCE = 0.03    # a filed and a listed count this close are the same count
+
+
+def _share_basis(sector, chosen, data):
+    """{ticker: (shares '000, preference capital Rs '000, face value, note)}.
+
+    The share count behind today's price, per company:
+      * NEPSE's listed (ordinary) shares, from ``ListedShares`` (weekly sync) — or the
+        exchange's market cap / close when a stock is not in that table.
+      * The KS block's own ordinary count where filed (banks). When it is well BELOW
+        paid-up / face the gap is preference capital (NABIL Rs 5 bn, ADBL 5.4 bn ...),
+        which is then also taken out of book value.
+      * The larger of listed and filed wins: a bonus listed after the quarter end
+        raises the listed count (and the price has already fallen for it), while
+        capital raised but not yet listed (KSBBL, Dec 2026) is only in the filing.
+    """
+    from core_analysis.models import FinancialStatement, ListedShares
+    from core_analysis.services.morningstar import _latest_nonzero_caps, _par_value
+
+    tickers = list(chosen)
+    listed = {s_: n / 1000.0 for s_, n in ListedShares.objects.filter(symbol__in=tickers)
+              .values_list("symbol", "listed_shares") if n}
+    missing = [t for t in tickers if t not in listed]
+    if missing:
+        for t, (_cap, sh) in _latest_nonzero_caps(missing).items():
+            if sh:
+                listed[t] = sh / 1000.0
+    ks_shares = {}
+    for t, fy, q, amt in (FinancialStatement.objects
+                          .filter(sector=sector, fs_type="KS", ticker__in=tickers,
+                                  item_code__contains="outstanding_shares")
+                          .values_list("ticker", "fiscal_year_ad", "quarter", "amount")):
+        if amt and chosen.get(t) == (fy, q):
+            ks_shares[t] = float(amt)
+
+    out = {}
+    for t in tickers:
+        face = _par_value(t)
+        paidup = _pick(data[t][chosen[t]], _ROLE_PATTERNS["paidup"])
+        if not paidup or paidup <= 0:
+            continue
+        gross = paidup / face
+        ks, ls = ks_shares.get(t), listed.get(t)
+        pref, notes = 0.0, []
+        filed = gross
+        if ks and ks < gross * (1 - SHARE_TOLERANCE):
+            # The KS count is ordinary shares only; trust it when NEPSE lists the same.
+            if not ls or abs(ls / ks - 1) <= SHARE_TOLERANCE or ls > ks:
+                pref = paidup - ks * face
+                filed = ks
+                notes.append(f"Rs {pref / 1e6:,.2f} bn preference capital excluded")
+        shares = max(filed, ls) if ls else filed
+        if ls and ls > filed * (1 + SHARE_TOLERANCE):
+            notes.append(f"{(ls / filed - 1) * 100:.0f}% more shares listed since the statement")
+        if face != 100.0:
+            notes.append(f"Rs {face:.0f} face value")
+        out[t] = (shares, pref, face, "; ".join(notes))
+    return out
+
+
 # ── Inputs → metrics (the workbook's Data sheet) ────────────────────────────
 def _ratio(num, den):
     if num is None or den is None or den <= 0:
@@ -347,7 +407,8 @@ def _ratio(num, den):
 
 
 def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
-                   prior_annual=None, ttm=False, roe_on_par=False):
+                   prior_annual=None, ttm=False, roe_on_par=False,
+                   shares=None, pref_capital=0.0, face=100.0):
     """Raw metric values for one company from its statement line items.
 
     Pure function (no DB) so it is unit-testable. Returns (metrics, inputs)
@@ -356,7 +417,17 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
     ``ttm``: annual profit = trailing 12 months = this YTD + last FY's full
     year (``prior_annual``, its Q4) − last FY's same-quarter YTD
     (``prior_items``); falls back to YTD×4/q when either is missing.
-    ``roe_on_par``: ROE denominator is at least the Rs100 face value.
+    ``roe_on_par``: ROE denominator is at least the face value.
+
+    Per-share figures need the ORDINARY share count behind today's price, and
+    "paid-up / 100" is that only for a plain Rs 100 company with no recent issue:
+      * ``shares`` ('000): the count to use (NEPSE's listed shares, see
+        ``_share_basis``). A bonus listed after the quarter end is already in the
+        price, so the old count would overstate EPS and understate P/E.
+      * ``pref_capital`` (Rs '000): preference capital inside paid-up (six commercial
+        banks carry Rs 2-5 bn). It is not ordinary equity, so it leaves book value.
+      * ``face``: SHL is Rs 10 and HATHY Rs 50 a share.
+    Left at their defaults the function behaves as the workbook does (paid-up / 100).
     """
     paidup = _pick(items, _ROLE_PATTERNS["paidup"])
     np_ytd = _pick(items, _ROLE_PATTERNS["net_profit"])
@@ -378,7 +449,10 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
                 if amt is not None and _EQUITY_PART_RE.search(code))
         reserves = equity - paidup
 
-    shares = paidup / 100.0                       # Rs '000 / Rs100 face → '000 shares
+    pref_capital = min(max(pref_capital or 0.0, 0.0), paidup * 0.6)
+    filed_shares = (paidup - pref_capital) / face  # Rs '000 / face → '000 ordinary shares
+    shares = shares if shares and shares > 0 else filed_shares
+    equity_ord = equity - pref_capital            # book value belonging to ordinary shares
     np_ann, basis = np_ytd * 4.0 / quarter, "annualised"
     if ttm:
         if quarter == 4:
@@ -391,9 +465,9 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
             else:
                 basis = "annualised (no prior-year data)"
     eps = np_ann / shares
-    bv = equity / shares
-    roe = (eps / max(bv, 100.0) if roe_on_par else eps / bv) if bv > 0 else 0.0
-    dps_v = dps if dps is not None else 0.0
+    bv = equity_ord / shares
+    roe = (eps / max(bv, face) if roe_on_par else eps / bv) if bv > 0 else 0.0
+    dps_v = dps if dps is not None else 0.0       # % of face value
 
     m = {
         "net_profit": np_ann,
@@ -402,11 +476,11 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
         "dps": dps_v,
         "reserve_paidup": reserves / paidup,
         "bvps": bv,
-        "market_cap": paidup * price / 1e5,        # Rs mn
+        "market_cap": shares * price / 1e3,        # Rs mn
         "pe": (price / eps) if eps > 0 else SENTINEL,
         "pbv": (price / bv) if bv > 0 else SENTINEL,
         "p_r": (price / (reserves / shares)) if reserves > 0 else SENTINEL,
-        "div_yield": dps_v / price * 100.0,        # % (DPS on Rs100 face)
+        "div_yield": dps_v * face / price,         # % (DPS is a % of face value)
     }
     if kind == "bfi":
         m["npl"] = npl
@@ -426,7 +500,9 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
         m["debt_equity"] = None if borrow is None else ((borrow / equity) if equity > 0 else SENTINEL)
 
     inputs = {"paidup": paidup, "equity": equity, "reserves": reserves, "np_ytd": np_ytd,
-              "bv": bv, "price": price, "earnings_basis": basis}
+              "bv": bv, "price": price, "earnings_basis": basis,
+              "shares": shares, "filed_shares": filed_shares, "pref_capital": pref_capital,
+              "face": face}
     return m, inputs
 
 
@@ -514,7 +590,7 @@ def build_sector_grading(sector):
     config = SECTOR_CONFIG.get(sector)
     if not config:
         return {"ok": False, "error": f"No grading model for {sector}."}
-    ck = "sector_grading_v2_" + re.sub(r"\W+", "_", sector)
+    ck = "sector_grading_v3_" + re.sub(r"\W+", "_", sector)
     hit = cache.get(ck)
     if hit is not None:
         return hit
@@ -546,6 +622,11 @@ def _compute(sector, config):
     divs = _latest_dividends(tickers)
     npl = _latest_npl(sector, tickers) if config["kind"] == "bfi" else {}
     names = dict(CompanyProfile.objects.filter(symbol__in=tickers).values_list("symbol", "security_name"))
+    try:
+        basis = _share_basis(sector, chosen, data)
+    except Exception:  # pragma: no cover - fall back to paid-up / 100
+        logger.exception("share basis failed for %s", sector)
+        basis = {}
 
     companies, excluded = [], []
     for t in sorted(tickers):
@@ -559,13 +640,17 @@ def _compute(sector, config):
                                        npl.get(t), config["kind"],
                                        prior_annual=data[t].get((_prev_fy(fy), 4)),
                                        ttm=config.get("ttm", False),
-                                       roe_on_par=config.get("roe_on_par", False))
+                                       roe_on_par=config.get("roe_on_par", False),
+                                       shares=basis.get(t, (None,))[0],
+                                       pref_capital=basis.get(t, (None, 0.0))[1],
+                                       face=basis.get(t, (None, 0.0, 100.0))[2])
         if metrics is None:
             excluded.append({"ticker": t, "reason": info})
             continue
         companies.append({
             "ticker": t, "name": names.get(t, ""), "period": f"{fy} Q{q}",
             "dps_fy": dps_fy, "metrics": metrics, "inputs": info,
+            "share_note": basis.get(t, (None, 0.0, 100.0, ""))[3],
         })
     if len(companies) < 2:
         return {"ok": False, "error": (
@@ -589,6 +674,7 @@ def _compute(sector, config):
             "scores": c["scores"],
             "price": c["inputs"]["price"],
             "earnings_basis": c["inputs"].get("earnings_basis"),
+            "share_note": c.get("share_note") or "",
         })
 
     def _label(k):

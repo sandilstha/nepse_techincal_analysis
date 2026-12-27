@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import render_to_string
-from django.test import Client, RequestFactory, SimpleTestCase, TestCase
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from core_analysis.models import (
@@ -3050,6 +3050,94 @@ class SectorGradingInputsTests(SimpleTestCase):
         self.assertIn("paid-up", why)
 
 
+class MarketDepthDailySyncTests(TestCase):
+    """The daily close sync loads market depth with --days N."""
+
+    def test_days_window_and_unreachable_feed(self):
+        from datetime import date
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        import requests
+        from core_analysis.management.commands import sync_market_depth as cmd
+
+        seen = []
+        with patch.object(cmd.Command, "_sync_day", autospec=True,
+                          side_effect=lambda self, s, base, day, *a: seen.append(day) or 0), \
+             patch.object(cmd.timezone, "localdate", return_value=date(2026, 12, 23)):
+            call_command("sync_market_depth", days=3)
+        self.assertEqual(seen, [date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 23)])
+
+        with patch.object(requests.Session, "get", side_effect=requests.ConnectionError("down")) as g:
+            with self.assertRaises(CommandError):
+                call_command("sync_market_depth", days=3)
+        self.assertEqual(g.call_count, 1)                 # stops at the first failed connection
+
+
+class ShareBasisTests(TestCase):
+    """Per-share figures use the ordinary shares listed today, not paid-up / 100."""
+
+    BANK = {"cb_bs_310_paid_up_capital": 32058000.0,            # incl. Rs 5 bn preference
+            "cb_bs_320_reserves_and_surpluses": 30000000.0,
+            "cb_is_450_profit_loss_for_the_period": 2433000.0}
+
+    def test_preference_capital_is_out_of_eps_and_book_value(self):
+        from core_analysis.services.sector_grading import company_inputs
+        gross, _ = company_inputs(self.BANK, {}, 1, 555.0, 10.0, None, "bfi")
+        m, inp = company_inputs(self.BANK, {}, 1, 555.0, 10.0, None, "bfi",
+                                shares=270580.0, pref_capital=5000000.0)
+        self.assertAlmostEqual(gross["eps"], 2433000 * 4 / 320580, places=3)
+        self.assertAlmostEqual(m["eps"], 2433000 * 4 / 270580, places=3)
+        self.assertAlmostEqual(inp["bv"], (32058000 + 30000000 - 5000000) / 270580, places=3)
+        self.assertLess(m["pe"], gross["pe"])
+
+    def test_face_value_and_later_bonus(self):
+        from core_analysis.services.sector_grading import company_inputs
+        items = {"hp_bs_310_paid_up_capital": 1000000.0, "hp_bs_320_reserves": 500000.0,
+                 "hp_is_490_net_profit": 50000.0}
+        hundred, _ = company_inputs(items, {}, 4, 200.0, 10.0, None, "general")
+        ten, inp = company_inputs(items, {}, 4, 200.0, 10.0, None, "general", face=10.0)
+        self.assertAlmostEqual(hundred["eps"], 5.0)
+        self.assertAlmostEqual(ten["eps"], 0.5)                       # ten times the shares
+        self.assertAlmostEqual(ten["div_yield"], 10 * 10 / 200.0)    # 10% of a Rs 10 share
+        bonus, _ = company_inputs(items, {}, 4, 200.0, 10.0, None, "general", shares=12000.0)
+        self.assertAlmostEqual(bonus["eps"], 50000 / 12000)
+
+    def test_morningstar_restates_only_when_more_shares_are_listed(self):
+        from types import SimpleNamespace
+        from core_analysis.models import ListedShares
+        from core_analysis.services import morningstar as ms
+
+        def tk(filed):
+            return SimpleNamespace(extra={}, cur={}, c=lambda fs, key: filed if key == "outstanding_shares" else None)
+
+        ListedShares.objects.create(symbol="UPX", listed_shares=1_500_000)
+        ListedShares.objects.create(symbol="SAMEX", listed_shares=1_010_000)
+        ListedShares.objects.create(symbol="LOWX", listed_shares=800_000)
+        ts = {"UPX": tk(1000.0), "SAMEX": tk(1000.0), "LOWX": tk(1000.0)}
+        with patch.object(ms, "_par_value", return_value=100.0):
+            ms._attach_share_scale(ts)
+        self.assertAlmostEqual(ts["UPX"].extra["share_scale"], 1 / 1.5)
+        self.assertIn("50% more shares", ts["UPX"].extra["share_note"])
+        self.assertNotIn("share_scale", ts["SAMEX"].extra)             # inside the 3% tolerance
+        self.assertNotIn("share_scale", ts["LOWX"].extra)              # never scaled up
+
+
+class ChecklistPrivateNumberTests(TestCase):
+    PAYLOAD = {"ok": True, "as_of": "2026-12-23", "checks": [], "rows": []}
+
+    @override_settings(CHECKLIST_WHATSAPP="9800000000")
+    def test_default_number_goes_to_staff_only(self):
+        from django.contrib.auth import get_user_model
+        with patch("core_analysis.services.daily_checklist.build_checklist", return_value=dict(self.PAYLOAD)):
+            self.assertNotIn("whatsapp", self.client.get("/fundamentals/checklist/").json())
+            u = get_user_model().objects.create_user("plain", password="x")
+            self.client.force_login(u)
+            self.assertNotIn("whatsapp", self.client.get("/fundamentals/checklist/").json())
+            u.is_staff = True
+            u.save()
+            self.assertEqual(self.client.get("/fundamentals/checklist/").json()["whatsapp"], "9800000000")
+
+
 class SectorGradingApiTests(SimpleTestCase):
     _PAYLOAD = {
         "ok": True, "sector": "Commercial Banks", "kind": "bfi", "periods": ["2026/27 Q1"],
@@ -3928,6 +4016,14 @@ class NeaEnergyTests(TestCase):
         ne.sync(self.HTML.replace("30,722", "31,000"), today=date(2026, 12, 2))   # same day -> update
         self.assertEqual(NeaEnergyDay.objects.get().ipp_mwh, 31000.0)
         self.assertEqual(ne.latest(1)[0]["published_on"], "2026-12-02")
+        # NEA left the panel unrefreshed: no copy under the next date
+        res = ne.sync(self.HTML.replace("30,722", "31,000"), today=date(2026, 12, 3))
+        self.assertTrue(res["unchanged"])
+        self.assertEqual(NeaEnergyDay.objects.count(), 1)
+        # an old stored repeat is skipped when reading
+        NeaEnergyDay.objects.create(published_on=date(2026, 12, 4), nea_mwh=6991.0, ipp_mwh=31000.0,
+                                    export_mwh=7761.0, total_peak_mw=2573.0)
+        self.assertEqual([r["published_on"] for r in ne.latest(2)], ["2026-12-02"])
         with self.assertRaises(ValueError):
             ne.parse("<html><h3>Something else</h3></html>")
 

@@ -8,6 +8,7 @@ feed's own ``id`` so re-running a day is a no-op for rows already stored
 (``bulk_create(ignore_conflicts=True)`` — MySQL-safe, see the upsert memory).
 
     python manage.py sync_market_depth                       # today
+    python manage.py sync_market_depth --days 3              # today and the two days before (daily job)
     python manage.py sync_market_depth --from-date 2026-08-05 --to-date 2026-09-09
     python manage.py sync_market_depth --symbol MNBBL --from-date 2026-09-01
 """
@@ -91,6 +92,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--from-date", type=date.fromisoformat, dest="from_date")
         parser.add_argument("--to-date", type=date.fromisoformat, dest="to_date")
+        parser.add_argument("--days", type=int, default=0,
+                            help="Sync the last N calendar days up to today (daily job: re-reads "
+                                 "recent days so a missed run heals itself).")
         parser.add_argument("--symbol", default="", help="Only this script (feed-side filter).")
         parser.add_argument("--api-base-url", default=DEFAULT_API_BASE_URL)
         parser.add_argument("--page-size", type=int, default=PAGE_SIZE)
@@ -100,6 +104,9 @@ class Command(BaseCommand):
         d_from, d_to = options.get("from_date"), options.get("to_date")
         if d_from and d_to and d_from > d_to:
             raise CommandError("--from-date is after --to-date")
+        if options.get("days") and not d_from and not d_to:
+            d_to = timezone.localdate()
+            d_from = d_to - timedelta(days=max(1, options["days"]) - 1)
         d_to = d_to or d_from or timezone.localdate()
         d_from = d_from or d_to
         base = options["api_base_url"].rstrip("/") + DEPTH_PATH
@@ -130,6 +137,9 @@ class Command(BaseCommand):
                 resp = session.get(url, params=params if pages == 0 else None, timeout=120)
                 resp.raise_for_status()
                 payload = resp.json()
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                # Feed host is off or unreachable: every other day would wait and fail too.
+                raise CommandError(f"market depth feed unreachable at {base}: {type(exc).__name__}")
             except (requests.RequestException, ValueError) as exc:
                 self.stderr.write(self.style.WARNING(f"  {day}: feed error on page {pages + 1}: {exc}"))
                 break

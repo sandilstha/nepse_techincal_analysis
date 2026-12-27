@@ -96,8 +96,10 @@
       var tone = SIGNAL_TONE[r.signal] || "mid";
       var main = "<tr class='ms-row sg-row' data-i='" + i + "'>" +
         "<td class='num'>" + r.rank + "</td>" +
-        "<td><a href='" + CFG.stockUrl + encodeURIComponent(r.ticker) + "/' onclick='event.stopPropagation()'><b>" +
-          esc(r.ticker) + "</b></a><span class='ms-name'>" + esc(r.name) + "</span></td>" +
+        "<td><a class='sg-tk' href='" + CFG.stockUrl + encodeURIComponent(r.ticker) + "/' onclick='event.stopPropagation()'><b>" +
+          esc(r.ticker) + "</b></a>" +
+          (r.share_note ? " <span class='ms-chip ms-derived' title='" + esc(r.share_note) + "'>shares adj.</span>" : "") +
+          "<span class='ms-name'>" + esc(r.name) + "</span></td>" +
         "<td>" + esc(r.size) + "</td>" +
         "<td><span class='" + (r.period === d.periods[0] ? "" : "sg-stale") + "'>" + esc(r.period) + "</span></td>" +
         "<td class='num'>" + gradeNum(r.f_grade) + "</td><td class='num'>" + gradeNum(r.v_grade) + "</td>" +
@@ -121,6 +123,7 @@
           "<th class='num'>Weight</th><th>Rank score (0-100)</th></tr></thead><tbody>" + lines + "</tbody></table></div>";
       }).join("");
       var div = r.dps_fy ? "<div class='ms-dim'>DPS source: " + esc(r.dps_fy) + "</div>" : "";
+      if (r.share_note) div += "<div class='ms-dim'>Share basis: " + esc(r.share_note) + "</div>";
       return main + "<tr class='ms-detail' data-for='" + i + "' hidden><td colspan='16'>" + detail + div + "</td></tr>";
     }).join("");
     t.innerHTML = head + "<tbody>" + body + "</tbody>";
@@ -148,7 +151,9 @@
           "hydro Q1 is the wet-season peak and many plants lose money in the dry months, so Q1 × 4 overstates the year. "
         : "Net profit is annualised (YTD × 4 / quarter); ") +
       (d.roe_on_par ? "ROE uses book value or Rs 100 face value, whichever is higher, so accumulated losses cannot inflate it. " : "") +
-      "EPS = annual profit ÷ (paid-up ÷ 100); PE/PBV/P/R show n/m and rank worst when EPS, book value or reserves are ≤ 0. " +
+      "EPS and book value are per <b>ordinary share listed on NEPSE</b>: preference capital is taken out, the real face value is used " +
+      "(not always Rs 100), and bonus shares listed after the quarter end are counted; rows marked <i>shares adj.</i> say what changed. " +
+      "PE/PBV/P/R show n/m and rank worst when EPS, book value or reserves are ≤ 0. " +
       "DPS = last declared total dividend (bonus + cash, % of face) from the two latest fiscal years. Click a row for its full breakdown.";
     if (d.periods.length > 1) {
       html += "<br><span class='sg-stale'>Highlighted periods</span> are older than the sector's latest (" + esc(d.periods[0]) +

@@ -483,6 +483,9 @@
       if (r.ks_derived) {
         quality += "<span class='ms-chip ms-derived' title='" + esc(r.ks_derived) + "'>KS derived</span>";
       }
+      if (r.share_note) {
+        quality += "<span class='ms-chip ms-derived' title='" + esc(r.share_note) + "'>shares adj.</span>";
+      }
       html += "<tr class='ms-row' data-i='" + i + "' title='Click for the factor breakdown'>" +
         "<td><span class='ms-ticker'>" + esc(r.ticker) + "</span>" +
         (r.name ? "<span class='ms-name'>" + esc(r.name) + "</span>" : "") + "</td>" +

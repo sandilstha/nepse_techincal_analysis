@@ -9,11 +9,14 @@ was scored on the previous year's Q4).
 What is derived, and how it was checked against the 30 banks that DID file
 2026/27 Q1 KS:
 
-  * outstanding shares = paid-up capital / 100 ('000 shares at Rs 100 par)  24/30 exact
-  * EPS (annualised)   = YTD net profit x 4/q / shares                      24/30 exact
-  * book value / share = shareholders' equity / shares                      24/30 exact
-    (the other 6 are banks whose filed share count differs from paid-up / 100,
-    usually a bonus issue in progress)
+  * outstanding shares = (paid-up capital - preference capital) / 100       28/30 exact
+  * EPS (annualised)   = YTD net profit x 4/q / shares                      27/30 exact
+  * book value / share = (shareholders' equity - preference capital) / shares  28/30 exact
+    Preference capital (NABIL Rs 5 bn, ADBL 5.4 bn, SBL 3.5 bn, NMB 3 bn) is read
+    off the last filed KS: its ordinary share count against that quarter's
+    paid-up / 100. Misses: MBL and SANIMA issued theirs (Rs 3 bn, 2 bn) in the very
+    quarter being derived, so no earlier KS shows it; and ADBL's filed EPS (0.78)
+    does not follow from its own filed profit and shares (3.05).
   * ROA (TTM)          = trailing-12-month profit / mean(total assets now,
                          same quarter last year)                            29/30 within 0.2 pp
   * ROE (TTM)          = trailing-12-month profit / mean equity over the
@@ -178,7 +181,18 @@ def derive(sector, tickers, fy, q):
         ni_eps = _f(is_, NI_EPS)
         if not paid or paid <= 0 or equity is None or ni_eps is None:
             continue
-        shares = paid / 100.0
+        # Preference capital sits inside paid-up at six commercial banks (Rs 2-5 bn) and is
+        # not ordinary equity. The last filed KS gives the ordinary share count, so the gap
+        # between it and that quarter's paid-up / 100 is the preference capital to remove.
+        pref = 0.0
+        if t in carried:
+            (cfy, cq), cks = carried[t]
+            c_sh = _f(cks, "outstanding_shares")
+            c_paid = _f(st.get((t, cfy, cq, "BS")), "_paid_up_capital", "share_capital")
+            if c_sh and c_paid and c_sh < c_paid / 100.0 * 0.97:
+                pref = min(c_paid - c_sh * 100.0, paid * 0.6)
+        shares = (paid - pref) / 100.0
+        equity -= pref
         ks = {
             f"{prefix}_ks_derived_total_revenue_rs_000": _f(is_, "_interest_income"),
             f"{prefix}_ks_derived_gross_profit_rs_000": _f(is_, "_net_interest_income"),
