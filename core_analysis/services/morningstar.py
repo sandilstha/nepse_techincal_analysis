@@ -28,7 +28,7 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 CACHE_TTL = 600
-SCAN_VERSION = 12
+SCAN_VERSION = 13
 
 # A company with no close within this many calendar days of the newest stored
 # business date is treated as no longer trading and is left out of the scan.
@@ -41,6 +41,9 @@ STALE_DAYS = 30
 # losses have eaten into the capital shareholders paid in.
 PAR_VALUE = 100.0
 PAR_EXCEPTIONS = {"SHL": 10.0, "HATHY": 50.0}
+# A bonus issue that uses up the reserves leaves book value AT par; restating it to the
+# listed share count can then land a few paisa under (KDL: Rs 99.98). Not "below par".
+PAR_TOLERANCE = 0.5
 
 
 def _par_value(ticker):
@@ -141,8 +144,15 @@ class T:
         """
         return _pos(self.extra.get("live_price")) or _pos(self.c("KS", "market_value_per_share"))
 
+    def scale(self):
+        """Filed shares / shares listed now (<= 1). The KS per-share figures are on the
+        count at the statement date; a bonus listed since then is already in the price,
+        so EPS and book value are restated to today's count (see _attach_share_scale)."""
+        return self.extra.get("share_scale") or 1.0
+
     def eps(self):
-        return _num(self.c("KS", "eps_an"))
+        v = _num(self.c("KS", "eps_an"))
+        return v * self.scale() if v is not None else None
 
     def pe(self):
         """P/E on the live price, or the filed one where there is no live price.
@@ -152,13 +162,18 @@ class T:
         so re-dividing by the same EPS keeps the source's own method. Without
         this the price row and the P/E row would disagree.
         """
-        live, eps = _pos(self.extra.get("live_price")), _num(self.c("KS", "eps_an"))
+        live, eps = _pos(self.extra.get("live_price")), self.eps()
         if live is not None and eps:
             return _pos(live / eps)
         return _pos(self.c("KS", "reported_pe"))
 
+    def bv(self):
+        """Book value per share on today's share count; may be zero or negative."""
+        v = _num(self.c("KS", "book_value_per_share"))
+        return v * self.scale() if v is not None else None
+
     def bvps(self):
-        return _pos(self.c("KS", "book_value_per_share"))
+        return _pos(self.bv())
 
     def pb(self):
         return _ratio(self.price(), self.bvps())
@@ -554,12 +569,12 @@ def _quality(sector, t):
     # finance, insurance, hotel and development-bank names do too. Gate it in
     # every sector so neither pillar can carry such a company, and so the
     # quadrant map cannot call it High Growth or High Value.
-    bv = _num(t.c("KS", "book_value_per_share"))
+    bv = t.bv()
     if bv is not None:
         par = _par_value(t.ticker)
         if bv <= 0:
             gates.append(f"Negative book value (Rs {bv:,.1f} per share)")
-        elif bv < par:
+        elif bv < par - PAR_TOLERANCE:
             gates.append(f"Book value Rs {bv:,.1f} below Rs {par:,.0f} par")
 
     if sector in ("Commercial Banks", "Development Banks", "Finance", "Microfinance"):
@@ -1070,6 +1085,38 @@ def sector_scan(sector):
     return result
 
 
+SHARE_TOLERANCE = 0.03
+
+
+def _attach_share_scale(tickers):
+    """Set extra["share_scale"] where more shares are listed now than at the statement.
+
+    Filed count: the KS block's outstanding shares (ordinary shares only, so preference
+    capital is already out), else paid-up capital / face value from the balance sheet.
+    Listed count: NEPSE's own register (ListedShares), else the exchange's cap / close.
+    Only an INCREASE is applied: a listed count below the filed one means capital not
+    yet listed, and the filed per-share figures already include it.
+    """
+    from core_analysis.models import ListedShares
+    from core_analysis.services.sector_grading import _ROLE_PATTERNS, _pick
+
+    listed = {s: n for s, n in ListedShares.objects.filter(symbol__in=list(tickers))
+              .values_list("symbol", "listed_shares") if n}
+    for tk, t in tickers.items():
+        now = listed.get(tk) or _pos(t.extra.get("eod_shares"))
+        filed = _pos(t.c("KS", "outstanding_shares"))
+        if filed is None:
+            paidup = _pos(_pick(t.cur.get("BS") or {}, _ROLE_PATTERNS["paidup"]))
+            filed = paidup / _par_value(tk) if paidup else None
+        if not now or not filed:
+            continue
+        ratio = (now / 1000.0) / filed
+        if ratio > 1 + SHARE_TOLERANCE:
+            t.extra["share_scale"] = 1.0 / ratio
+            t.extra["share_note"] = (f"{(ratio - 1) * 100:.0f}% more shares listed since the "
+                                     f"statement: EPS and book value restated to today's count")
+
+
 def _period_key(p):
     try:
         return int(str(p[0]).split("/")[0]) * 4 + int(p[1])
@@ -1164,6 +1211,11 @@ def _sector_scan_uncached(sector):
             if sh:
                 tickers[tk].extra["eod_shares"] = sh
 
+    try:
+        _attach_share_scale(tickers)
+    except Exception:
+        logger.exception("Share-count restatement failed for %s", sector)
+
     growth_specs, value_specs = spec_fn()
     g_scores, g_detail = _pillar(tickers, growth_specs)
     v_scores, v_detail = _pillar(tickers, value_specs)
@@ -1193,7 +1245,8 @@ def _sector_scan_uncached(sector):
             "combined": round(combined, 1) if combined is not None else None,
             "stars": _stars_from_combined(combined, gates, flags),
             "style": _style(g, v),
-            "bvps": round(_bv, 1) if (_bv := _num(t.c("KS", "book_value_per_share"))) is not None else None,
+            "bvps": round(_bv, 1) if (_bv := t.bv()) is not None else None,
+            "share_note": t.extra.get("share_note") or "",
             "size": sizes.get(tk, "—"),
             "confidence": f"{gp + vp} of {gt + vt} factors",
             "low_confidence": (gp + vp) < (gt + vt) * 0.6,

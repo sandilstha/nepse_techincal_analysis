@@ -115,22 +115,45 @@ def fetch() -> str:
     return r.text
 
 
+def _same(a: dict, b: dict) -> bool:
+    return all(a.get(f) == b.get(f) for f in LABEL_TO_FIELD.values())
+
+
 def sync(html: str | None = None, today: date | None = None) -> dict:
-    """Read the panel and upsert today's row. Returns the stored figures."""
+    """Read the panel and upsert today's row. Returns the stored figures.
+
+    NEA does not refresh the panel every day (weekends, holidays). When the figures are the
+    same as the last stored earlier day, nothing is stored: a copy under a new date would
+    show as a real day with a 0% change on every figure.
+    """
     from core_analysis.models import NeaEnergyDay
 
     figures = parse(html if html is not None else fetch())
     day = today or date.today()
+    fields = list(LABEL_TO_FIELD.values())
+    prev = NeaEnergyDay.objects.filter(published_on__lt=day).order_by("-published_on").values("published_on", *fields).first()
+    if prev and _same({f: figures.get(f) for f in fields}, prev):
+        return {"published_on": prev["published_on"].isoformat(), "unchanged": True, **figures}
     NeaEnergyDay.objects.update_or_create(published_on=day, defaults=figures)
     return {"published_on": day.isoformat(), **figures}
 
 
 def latest(n: int = 2) -> list[dict]:
-    """The last ``n`` stored days, newest first, as plain dicts."""
+    """The last ``n`` distinct days, newest first, as plain dicts.
+
+    A row that repeats the day before it is a re-read of an unrefreshed panel; the earlier
+    date is kept and the repeat is skipped.
+    """
     from core_analysis.models import NeaEnergyDay
 
     fields = ["published_on"] + list(LABEL_TO_FIELD.values())
-    rows = list(NeaEnergyDay.objects.order_by("-published_on").values(*fields)[:n])
-    for r in rows:
+    rows = list(NeaEnergyDay.objects.order_by("-published_on").values(*fields)[:n * 3 + 3])
+    out = []
+    for i, r in enumerate(rows):
+        if i + 1 < len(rows) and _same(r, rows[i + 1]):
+            continue
+        out.append(r)
+    out = out[:n]
+    for r in out:
         r["published_on"] = r["published_on"].isoformat()
-    return rows
+    return out

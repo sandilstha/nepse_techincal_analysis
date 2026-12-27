@@ -232,8 +232,6 @@ def build_checklist(force=False, today=None):
             save_snapshot(payload)
         except Exception:  # pragma: no cover - the list still shows if the write fails
             logger.exception("checklist snapshot failed")
-        from django.conf import settings
-        payload["whatsapp"] = getattr(settings, "CHECKLIST_WHATSAPP", "")
     cache.set(key, payload, CACHE_TTL if payload.get("ok") else 60)
     return payload
 

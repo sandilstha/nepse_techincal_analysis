@@ -12,6 +12,11 @@ from core_analysis.services import daily_checklist
 def daily_checklist_api(request):
     data = daily_checklist.build_checklist(force=request.GET.get("refresh") == "1")
     if request.GET.get("format") != "csv":
+        # The default WhatsApp recipient is a private mobile number: staff only, and never
+        # stored in the shared cached payload (the public site serves this API to anyone).
+        if data.get("ok") and request.user.is_authenticated and request.user.is_staff:
+            from django.conf import settings
+            data = dict(data, whatsapp=getattr(settings, "CHECKLIST_WHATSAPP", ""))
         return JsonResponse(data)
     resp = HttpResponse(content_type="text/csv")
     resp["Content-Disposition"] = f'attachment; filename="daily_checklist_{data.get("as_of", "")}.csv"'
