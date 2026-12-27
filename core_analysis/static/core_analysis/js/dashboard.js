@@ -938,10 +938,10 @@
       };
       box.addEventListener('input', apply);
     })();
-    setupFlatpickrRange('t3FromDate', 't3ToDate', { defaultMonthRange: true });
-    setupFlatpickrRange('emaFromDate', 'emaToDate', { defaultMonthRange: true });
-    setupFlatpickrRange('cciFromDate', 'cciToDate', { defaultMonthRange: true });
-    setupFlatpickrRange('rsiFromDate', 'rsiToDate', { defaultMonthRange: true });
+    setupFlatpickrRange('t3FromDate', 't3ToDate');
+    setupFlatpickrRange('emaFromDate', 'emaToDate');
+    setupFlatpickrRange('cciFromDate', 'cciToDate');
+    setupFlatpickrRange('rsiFromDate', 'rsiToDate');
     setupFlatpickrRange('msvFromDate', 'msvToDate', { defaultMonthRange: true });
     // SOP tabs need a long lookback (indicators want up to ~90 bars); default to
     // the 1-year range, not one month, so a fresh load isn't "insufficient data".
@@ -2061,6 +2061,14 @@
       var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
       var equity = pts.map(function (p) { return [p.x, p.equity]; });
       var buyhold = pts.map(function (p) { return [p.x, p.buyhold]; });
+      var yLo = Infinity, yHi = -Infinity;
+      pts.forEach(function (p) {
+        [p.equity, p.buyhold].forEach(function (v) {
+          if (typeof v === 'number' && isFinite(v)) { if (v < yLo) yLo = v; if (v > yHi) yHi = v; }
+        });
+      });
+      if (!isFinite(yLo)) { yLo = 0; yHi = 1; }
+      var yPad = Math.max((yHi - yLo) * 0.06, 1);
       // Contiguous bear-regime runs → shaded x-axis bands.
       var bands = [], cur = null;
       pts.forEach(function (p) {
@@ -2082,7 +2090,10 @@
         legend: { show: true, position: 'top', horizontalAlign: 'left', fontSize: '11px' },
         grid: { borderColor: isDark ? 'rgba(148,163,184,.14)' : 'rgba(15,23,42,.08)', strokeDashArray: 3 },
         xaxis: { type: 'datetime', labels: { datetimeUTC: true } },
-        yaxis: { labels: { formatter: function (v) { return v == null ? '' : Math.round(v).toLocaleString(); } }, tickAmount: 5 },
+        // One explicit scale over BOTH lines. Left to itself ApexCharts scaled the
+        // axis from part of the data and both lines ran off the top of the plot.
+        yaxis: { min: yLo - yPad, max: yHi + yPad, forceNiceScale: true,
+          labels: { formatter: function (v) { return v == null ? '' : Math.round(v).toLocaleString(); } }, tickAmount: 5 },
         tooltip: { shared: true, x: { format: 'dd MMM yyyy' },
           y: { formatter: function (v) { return v == null ? '—' : 'NPR ' + Math.round(v).toLocaleString(); } } },
         annotations: { xaxis: bands }

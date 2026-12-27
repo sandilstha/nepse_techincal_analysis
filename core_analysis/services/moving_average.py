@@ -1,6 +1,16 @@
 import pandas as pd
 
 
+def _entry_allowed(dt, trade_from):
+    """True when ``dt`` is on/after the user's From date (always, when none is given)."""
+    if not trade_from:
+        return True
+    try:
+        return pd.Timestamp(dt) >= pd.Timestamp(str(trade_from)[:10])
+    except (TypeError, ValueError):
+        return True
+
+
 def run_ema_50_200_long_only_simulation(
     data_source,
     initial_capital=100000.0,
@@ -8,6 +18,7 @@ def run_ema_50_200_long_only_simulation(
     stop_loss_pct=7.0,
     fast_ema_period=50,
     slow_ema_period=200,
+    trade_from=None,
 ):
     """
     Long-only strategy:
@@ -17,6 +28,10 @@ def run_ema_50_200_long_only_simulation(
        - stop loss hit
        - Fast EMA crosses below Slow EMA
     3. No short-selling
+
+    ``trade_from`` (ISO date): the frame may start earlier so the indicators are warm;
+    no position is opened before this date, so the result no longer depends on how
+    much history happened to sit inside the chosen window.
     """
     if fast_ema_period <= 0 or slow_ema_period <= 0:
         return {"error": "EMA periods must be positive integers."}, pd.DataFrame()
@@ -102,12 +117,16 @@ def run_ema_50_200_long_only_simulation(
                     "pnl": round(pnl, 2),
                     "pnl_pct": round(pnl_pct, 2),
                     "exit_reason": exit_reason,
+                    "entry_signal": f"EMA {fast_ema_period} > EMA {slow_ema_period}",
+                    "exit_signal": {"stop_loss": f"Stop loss {stop_loss_pct:g}%",
+                                    "take_profit": f"Take profit {take_profit_pct:g}%",
+                                    "ema_bear_cross": f"EMA {fast_ema_period} < EMA {slow_ema_period}"}[exit_reason],
                 })
                 position = 0
                 entry_price = 0.0
                 entry_date = None
 
-        if position == 0 and buy_cross.iloc[i - 1]:
+        if position == 0 and buy_cross.iloc[i - 1] and _entry_allowed(dt, trade_from):
             shares = int(cash // entry_exec_price)
             if shares > 0:
                 cash -= shares * entry_exec_price
@@ -131,6 +150,8 @@ def run_ema_50_200_long_only_simulation(
             "pnl": round(pnl, 2),
             "pnl_pct": round(pnl_pct, 2),
             "exit_reason": "end_of_data",
+            "entry_signal": f"EMA {fast_ema_period} > EMA {slow_ema_period}",
+            "exit_signal": "Still open (marked at last close)",
         })
 
     trades_df = pd.DataFrame(trades)

@@ -147,6 +147,18 @@
             </div>
           </div>
 
+          {% if sopc_equity %}
+          <div class="panel-outer mb-3">
+            <div class="p-3 bg-raised border-bottom">
+              <h6 class="m-0 text-muted" style="font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.06em;">Equity Curve — Combined vs Buy &amp; Hold</h6>
+            </div>
+            <div class="p-2">
+              <div id="sopcEquityChart" style="min-height:360px;"></div>
+            </div>
+          </div>
+          {{ sopc_equity|json_script:"sopc-equity-data" }}
+          {% endif %}
+
           <div class="panel-outer">
             <div class="p-3 bg-raised border-bottom">
               <h6 class="m-0 text-muted" style="font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.06em;">Combined Trade Log: {{ sopc_selected_symbol }} · {{ sopc_backtest_metrics.indicator_label }}</h6>

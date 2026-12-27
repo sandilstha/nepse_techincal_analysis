@@ -1,4 +1,5 @@
 import pandas as pd
+from core_analysis.services.moving_average import _entry_allowed
 import numpy as np
 
 def _calc_t3_internal(close: pd.Series, period: int, vfactor: float) -> pd.Series:
@@ -18,7 +19,7 @@ def _calc_t3_internal(close: pd.Series, period: int, vfactor: float) -> pd.Serie
 
     return c1*e6 + c2*e5 + c3*e4 + c4*e3
 
-def run_t3ma_macd_ribbon_simulation(data_source, initial_capital=100000.0, use_ribbon_filter=True):
+def run_t3ma_macd_ribbon_simulation(data_source, initial_capital=100000.0, use_ribbon_filter=True, trade_from=None):
     """
     STRICT STRATEGY EXPERIMENTATION ENGINE
     Runs the Tillson T3MA Ribbon + MACD Crossover backtest rules completely in memory.
@@ -106,7 +107,7 @@ def run_t3ma_macd_ribbon_simulation(data_source, initial_capital=100000.0, use_r
             position = 0
 
         # Allocation Route
-        if bull.iloc[i - 1] and position == 0:
+        if bull.iloc[i - 1] and position == 0 and _entry_allowed(dt, trade_from):
             shares = cash // price
             if shares > 0:
                 cash -= shares * price

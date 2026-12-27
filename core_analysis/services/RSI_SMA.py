@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+from core_analysis.services.moving_average import _entry_allowed
 
 
 def _compute_rsi(close: pd.Series, length: int) -> pd.Series:
@@ -25,12 +26,17 @@ def run_rsi_sma_long_only_simulation(
     initial_capital=100000.0,
     rsi_length=14,
     rsi_sma_length=9,
+    trade_from=None,
 ):
     """
     RSI/RSI-SMA long-only strategy for one-way markets (NEPSE):
     1. BUY when RSI crosses above RSI SMA.
     2. Hold long until RSI crosses below RSI SMA.
     3. No short entries.
+
+    ``trade_from`` (ISO date): the frame may start earlier so the indicators are warm;
+    no position is opened before this date, so the result no longer depends on how
+    much history happened to sit inside the chosen window.
     """
     if rsi_length <= 0 or rsi_sma_length <= 0:
         return {"error": "RSI length and RSI SMA length must be positive integers."}, pd.DataFrame()
@@ -100,7 +106,7 @@ def run_rsi_sma_long_only_simulation(
             entry_price = 0.0
             entry_date = None
 
-        if position == 0 and buy_cross.iloc[i - 1]:
+        if position == 0 and buy_cross.iloc[i - 1] and _entry_allowed(dt, trade_from):
             shares = int(cash // exec_price)
             if shares > 0:
                 cash -= shares * exec_price

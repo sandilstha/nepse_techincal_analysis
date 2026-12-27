@@ -193,6 +193,8 @@
   fundamentalApi: "{% url 'fundamental_data_api' %}",
   fundamentalPage: "{% url 'fundamental_analysis' %}"
 };</script>
+{# ApexCharts draws the SOP equity curves in dashboard.js. It used to load only inside the staff-only seasonal tab, so visitors got an empty chart box. #}
+<script src="{% static 'core_analysis/vendor/apexcharts.min.js' %}"></script>
 <script src="{% static 'core_analysis/js/dashboard.js' %}?v={{ dashboard_asset_version }}"></script>
 <script src="{% static 'core_analysis/js/workbench-ajax.js' %}?v={{ dashboard_asset_version }}"></script>
 <script src="{% static 'core_analysis/js/fundamentals-panel.js' %}?v={{ dashboard_asset_version }}"></script>
