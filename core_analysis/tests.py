@@ -5564,6 +5564,312 @@ class ProposedDividendPageTests(TestCase):
         self.assertContains(r, 'id="dvData"')
         self.assertContains(r, "2082/2083")
 
+    def test_one_company_keeps_every_year(self):
+        """ShareSansar's id is the company's: a second year must not replace the first."""
+        from core_analysis.dividend_views import dividend_rows
+        from core_analysis.models import ProposedDividend
+        today = date(2026, 12, 23)
+        self._price(1, "BANKA", Decimal("400"), today)
+        for fy in ("2082/2083", "2081/2082", "2080/2081"):
+            ProposedDividend.objects.create(source_id=7, symbol="BANKA", company_name="Bank",
+                                            fiscal_year=fy, cash_percent=10, total_percent=10)
+        for n in range(11, 17):                    # a busy newest year must not crowd out the older ones
+            self._div(n, f"CO{n}", None, Decimal("5"), bookclose_date=today - timedelta(days=n))
+        rows = {r["fy"]: r for r in dividend_rows(today=today)[0] if r["symbol"] == "BANKA"}
+        self.assertEqual(len(rows), 3)
+        self.assertEqual((rows["2081/2082"]["status"], rows["2081/2082"]["cash_yield"]), ("awaiting", 2.5))
+        old = rows["2080/2081"]                    # long settled: no yield on today's price
+        self.assertEqual((old["status"], old["cash_yield"]), ("closed", None))
+
+
+class BankForecastTests(TestCase):
+    """The walk-forward test must only use what was known, and score quarters alone."""
+
+    def _data(self):
+        """One bank: loans 1,000, NII 10 a month, costs 6 and provision 3 a quarter."""
+        from core_analysis.services import bank_forecast as b
+        pub, nrb = {}, {}
+        for t in range(b.quarter_no(2078, 1), b.quarter_no(2083, 1) + 1):
+            q = b.split(t)[1]
+            pub[("NABIL", t)] = {"nii": 30.0 * q, "op": 21.0 * q, "provision": 3.0 * q, "profit": 13.65 * q}
+        for y in range(2080, 2084):
+            for m in range(1, 13):
+                k = (m - 4) % 12 + 1                       # months into the fiscal year
+                nrb[("NABIL", f"{y}-{m:02d}")] = {"ii": 25.0 * k, "ie": 15.0 * k, "loans": 1000.0, "np": 4.55 * k, "nl": 0}
+        return b, pub, nrb
+
+    def test_steady_bank_is_forecast_exactly_at_every_stage(self):
+        b, pub, nrb = self._data()
+        fc = b.Forecaster(pub, nrb)
+        t = b.quarter_no(2082, 2)
+        self.assertEqual(b.months(t), ["2082-07", "2082-08", "2082-09"])
+        self.assertEqual(b.months(b.quarter_no(2082, 4)), ["2083-01", "2083-02", "2083-03"])
+        self.assertEqual(fc.actual("NABIL", t, "nii"), 30.0)     # the quarter alone, not 60 to date
+        for n in b.STAGES:
+            f = fc.forecast("NABIL", t, n)
+            self.assertAlmostEqual(f["nii"], 30.0)
+            self.assertAlmostEqual(f["provision"], 3.0)
+            self.assertAlmostEqual(f["profit"], 0.65 * 21)
+
+    def test_no_look_ahead(self):
+        b, pub, nrb = self._data()
+        t = b.quarter_no(2082, 2)
+        want = [b.Forecaster(pub, nrb).forecast("NABIL", t, n) for n in b.STAGES]
+        for k in list(pub):
+            if k[1] >= t:
+                pub[k] = {x: 1e6 for x in pub[k]}
+        for n in b.STAGES:                                    # wipe every month not yet out
+            cut = {k: v for k, v in nrb.items() if k[1] <= f"2082-{6 + n:02d}"}
+            self.assertEqual(b.Forecaster(pub, cut).forecast("NABIL", t, n), want[n])
+
+    def test_score_and_verdict(self):
+        b, pub, nrb = self._data()
+        s = b.score([(110, 100), (45, 50), (None, 7)])
+        self.assertEqual((s["n"], s["in10"]), (2, 100.0))
+        self.assertAlmostEqual(s["miss"], 10.0)
+        d = b.accuracy_test((pub, nrb, {}, {}))
+        self.assertEqual((d["early"], d["late"]), (["2081/82 Q1", "2081/82 Q4"], ["2082/83 Q1", "2083/84 Q1"]))
+        self.assertEqual(d["nrb_match"][0], d["nrb_match"][1])
+        self.assertFalse(b._gains({"own": {"miss": 9.5}, "last": {"miss": 10}, "avg4": {"miss": 12}}))
+        self.assertTrue(b._gains({"own": {"miss": 8.9}, "last": {"miss": 10}, "avg4": {"miss": 12}}))
+
+    def test_next_quarter(self):
+        b, pub, nrb = self._data()
+        for k in [k for k in nrb if k[1] > "2083-07"]:
+            del nrb[k]
+        x = b.next_quarter(b.Forecaster(pub, nrb))
+        self.assertEqual((x["label"], x["months_in"]), ("2083/84 Q2", 1))
+        r = x["rows"][0]
+        self.assertAlmostEqual(r["nii"], 30.0)
+        self.assertAlmostEqual(r["low"], 13.65)                # never missed, so no range
+        self.assertAlmostEqual(r["ytd_high"], 27.3)            # published Q1 + this quarter
+        self.assertEqual(x["held"][0], x["held"][1])
+        # Once NRB's quarter-end month is in, its own profit replaces the range.
+        for m, k in (("08", 5), ("09", 6)):
+            nrb[("NABIL", f"2083-{m}")] = {"ii": 25.0 * k, "ie": 15.0 * k, "loans": 1000.0, "np": 5.0 * k, "nl": 0}
+        x = b.next_quarter(b.Forecaster(pub, nrb))
+        self.assertEqual(x["months_in"], 3)
+        self.assertAlmostEqual(x["rows"][0]["high"], 30.0 - 13.65)
+
+    def test_statement_lines_add_up(self):
+        b, pub, nrb = self._data()
+        for (s, t), f in pub.items():                         # 30 nii + 8 income - 14 costs = 24
+            q = b.split(t)[1]
+            f.update({k: v * q for k, v in dict(
+                ii=75.0, ie=45.0, fee_in=6.0, fee_out=1.0, trading=2.0, other_in=1.0, income=38.0, staff=8.0,
+                office=4.0, depreciation=2.0, nonop_in=1.0, nonop_out=0.5, pbt=21.5, distributable=9.0).items()})
+        for k in [k for k in nrb if k[1] > "2083-07"]:
+            del nrb[k]
+        d = b.statement("NABIL", (pub, nrb, {}, {}))
+        r = {x["key"]: x for x in d["rows"]}
+        v = {k: x["value"] for k, x in r.items()}
+        self.assertAlmostEqual(v["ii"] - v["ie"], v["nii"])
+        self.assertAlmostEqual(v["nii"] + v["fee_in"] - v["fee_out"] + v["trading"] + v["other_in"], v["income"])
+        self.assertAlmostEqual(v["income"] - v["staff"] - v["office"] - v["depreciation"], v["ppop"])
+        self.assertAlmostEqual(v["ppop"] - v["provision"], v["op"])
+        self.assertAlmostEqual(v["op"] + v["nonop_in"] - v["nonop_out"] - v["tax"], v["profit"])
+        self.assertAlmostEqual(r["income"]["ytd"], 76.0)
+        self.assertEqual((v["distributable"], r["distributable"]["last_year"]), (None, 9.0))
+        self.assertFalse(b.statement("NLIC", (pub, nrb, {}, {}))["ok"])
+        self.assertFalse(self.client.get(reverse("nrb_forecast_statement_api"), {"symbol": "NLIC"}).json()["ok"])
+
+    def test_latest_nrb_month_is_laid_out_as_the_statement(self):
+        b, pub, nrb = self._data()
+        for p in ("2083-06", "2083-07"):
+            k = {"2083-06": 3, "2083-07": 4}[p]
+            nrb[("NABIL", p)] = {n: v * k for n, v in dict(
+                ii=25.0, ie=15.0, commission=3.0, commission_out=1.0, fx_deal=1.0, other_op=0.5, non_op=0.5, staff=2.0,
+                bonus=1.0, office=2.0, risk=4.0, write_back=3.0, recovery=0.5, written_off=0.5, tax=2.0, np=6.0).items()}
+            nrb[("NABIL", p)].update(loans=1000.0, nl=0)
+        for k in [k for k in nrb if k[1] > "2083-07"]:
+            del nrb[k]
+        fc = b.Forecaster(pub, nrb)
+        fc.pub[("NABIL", b.quarter_no(2083, 1))].update(fee_in=9.0, trading=60.0)
+        m = b.latest_month(fc, "NABIL")
+        self.assertEqual(m["period"], "2083-07")
+        self.assertAlmostEqual(m["lines"]["ii"], 25.0)            # Kartik alone, not four months
+        self.assertAlmostEqual(m["lines"]["staff"], 3.0)          # bonus is a staff cost in the reports
+        self.assertAlmostEqual(m["lines"]["provision"], 1.0)
+        self.assertAlmostEqual(m["lines"]["profit"], 6.0)         # ends at NRB's own net profit
+        self.assertIn("trading", m["rough"])
+        self.assertNotIn("fee_in", m["rough"])
+        row = {r["key"]: r for r in b.statement("NABIL", (pub, nrb, {}, {}))["rows"]}
+        self.assertAlmostEqual(row["nii"]["month"], 10.0)
+        self.assertIsNone(row["depreciation"]["month"])
+
+    def test_profit_range_follows_the_banks_own_misses(self):
+        from core_analysis.services import bank_forecast as b
+        steady = [("NABIL", t, 0.01 * (-1) ** t) for t in range(20)]
+        wild = [("NICA", t, 0.5 * (-1) ** t) for t in range(20)]
+        r = b.profit_ranges(steady + wild)
+        self.assertLess(r["NABIL"][1], r["NICA"][1])
+        self.assertLess(r["NICA"][0], 0)
+
+    def test_api_without_data(self):
+        with patch("core_analysis.services.bank_forecast.load", return_value=({}, {}, {}, {})):
+            self.assertFalse(self.client.get(reverse("nrb_forecast_test_api")).json()["ok"])
+
+
+class BankYearTests(TestCase):
+    """Full-year projection: a steady bank repeats itself, and the lines add up."""
+
+    def _data(self, last_month=4):
+        from core_analysis.services import bank_forecast as b
+        flow = dict(ii=75.0, ie=45.0, nii=30.0, fee_in=6.0, fee_out=1.0, trading=2.0, other_in=1.0, income=38.0, staff=8.0,
+                    office=4.0, depreciation=2.0, provision=3.0, op=21.0, nonop_in=1.0, nonop_out=1.0, pbt=21.0, profit=14.7)
+        pub = {("NABIL", t): {**{k: v * b.split(t)[1] for k, v in flow.items()}, "paid_up": 1000.0}
+               for t in range(b.quarter_no(2078, 1), b.quarter_no(2083, 1) + 1)}
+        nrb = {}
+        for y in range(2080, 2084):
+            for m in range(1, 13):
+                k = (m - 4) % 12 + 1
+                nrb[("NABIL", f"{y}-{m:02d}")] = dict(ii=25.0 * k, ie=15.0 * k, commission=2.0 * k, commission_out=k / 3, staff=8 * k / 3,
+                                                      office=2.0 * k, np=4.9 * k, nl=0, loans=4000.0, deposits=5000.0)
+        end = f"2083-{3 + last_month:02d}"
+        return pub, {k: v for k, v in nrb.items() if k[1] <= end}
+
+    def test_steady_bank_repeats_last_year(self):
+        from core_analysis.services import bank_year as y
+        pub, nrb = self._data()
+        d = y.full_year({"NABIL": 588.0}, (pub, nrb, {}, {}), {})
+        self.assertEqual((d["fy"], d["q"], d["months"], d["month"]), ("2083/84", 1, 4, "2083-07"))
+        b = d["banks"][0]
+        v = {r["key"]: r for r in b["lines"]}
+        self.assertAlmostEqual(v["nii"]["booked"], 40.0)          # the Q1 report carried on to Kartik
+        self.assertAlmostEqual(v["nii"]["same"], 40.0)
+        self.assertEqual((v["nii"]["months"], v["trading"]["months"]), (4, 3))
+        for key, want in (("ii", 300), ("ie", 180), ("nii", 120), ("fee_in", 24), ("staff", 32), ("trading", 8)):
+            self.assertAlmostEqual(v[key]["total"], want)
+        self.assertAlmostEqual(v["provision"]["total"], 3 + 9 * y.CHARGE_CUT)
+        t = {k: r["total"] for k, r in v.items()}
+        self.assertAlmostEqual(t["income"] - t["staff"] - t["office"] - t["depreciation"] - t["provision"]
+                               + t["nonop_in"] - t["nonop_out"] - t["tax"], t["profit"])
+        self.assertAlmostEqual(b["best"], (t["profit"] + 58.8) / 2)
+        self.assertAlmostEqual(b["pe"], 588 / (b["best"] / 10))
+        for f in pub.values():                                     # a fifth of paid-up is preference shares
+            f["shares"] = 8.0
+        b = y.full_year({}, (pub, nrb, {}, {}), {})["banks"][0]
+        self.assertAlmostEqual(b["eps"], b["best"] / 8)
+        self.assertEqual([r["fy"] for r in b["track"]], ["2082/83", "2081/82", "2080/81"])
+
+    def test_unusual_tax_rate_is_not_carried_on(self):
+        from core_analysis.services.bank_year import tax_rate
+        f = lambda pbt, tax: {"pbt": pbt, "tax": tax}
+        self.assertAlmostEqual(tax_rate(f(100, 31), f(100, 37))[0], 0.31)
+        self.assertAlmostEqual(tax_rate(f(100, 16), f(100, 37))[0], 0.37)       # NBL: far below its usual rate
+        self.assertAlmostEqual(tax_rate(f(100, 48), f(100, 115))[0], 0.30)      # Prabhu: both unusable
+        self.assertAlmostEqual(tax_rate(f(-5, 1), f(-9, 2))[0], 0.30)
+
+    def test_eps_after_preference_dividend_and_new_shares(self):
+        from core_analysis.services import bank_forecast as b, bank_year as y
+        pub, nrb = self._data()
+        for (s, t), f in pub.items():
+            f.update(shares=8.0, eps=(58.8 - 4.0) / 8 / 1000)                  # the reports leave out Rs 4 mn a year
+        d = y.full_year({}, (pub, nrb, {}, {}), {}, {})["banks"][0]
+        self.assertAlmostEqual(d["pref"], 4.0)
+        self.assertAlmostEqual(d["eps"], (d["best"] - 4) / 8)
+        self.assertAlmostEqual(d["eps_last"], 54.8 / 8)
+        self.assertFalse(d["issued"])
+        d = y.full_year({}, (pub, nrb, {}, {}), {}, {"NABIL": 12_000_000})["banks"][0]
+        self.assertTrue(d["issued"])
+        self.assertAlmostEqual(d["eps"], (d["best"] - 4) / 12)
+        pub[("NABIL", b.quarter_no(2083, 1))]["eps"] = 58.8 / 8 / 1000          # only one report shows a gap: ignore it
+        self.assertEqual(y.full_year({}, (pub, nrb, {}, {}), {}, {})["banks"][0]["pref"], 0)
+
+    def test_rates_move_interest_and_growth_moves_loans(self):
+        from core_analysis.services import bank_forecast as b, bank_year as y
+        pub, nrb = self._data()
+        rates = {("NABIL", f"2083-{m:02d}"): {"spread": 3.0, "base_rate": 5.0} for m in range(4, 8)}
+        flat = y.Year(b.Forecaster(pub, nrb), rates).project("NABIL", 2083, 1, 4)["total"]["nii"]
+        rates[("NABIL", "2083-08")] = {"spread": 2.7, "base_rate": 5.0}
+        self.assertLess(y.Year(b.Forecaster(pub, nrb), rates).project("NABIL", 2083, 1, 4)["total"]["nii"], flat)
+        rates[("NABIL", "2083-09")] = {"spread": 9.0, "base_rate": 5.0}     # not out yet: must not be used
+        self.assertLess(y.Year(b.Forecaster(pub, nrb), rates).project("NABIL", 2083, 1, 4)["total"]["nii"], flat)
+        nrb[("NABIL", "2082-07")]["loans"] = 3600.0
+        fc = b.Forecaster(pub, nrb)
+        self.assertAlmostEqual(fc.loan_growth("NABIL", "2083-07"), 4000 / 3600 - 1)
+        self.assertGreater(fc.loans("NABIL", b.quarter_no(2083, 2), 1), 4000)
+
+    def test_report_ahead_of_nrb_and_api(self):
+        from core_analysis.services import bank_year as y
+        pub, nrb = self._data(last_month=2)                        # Q1 is published, NRB's Ashwin file is not
+        self.assertTrue(y.full_year({}, (pub, nrb, {}, {}), {})["ok"])
+        with patch("core_analysis.services.bank_forecast.load", return_value=({}, {}, {}, {})):
+            self.assertFalse(self.client.get(reverse("nrb_full_year_api")).json()["ok"])
+
+
+class ExpectedDividendTests(TestCase):
+    """Capacity, the two estimates and the copied-lines guard."""
+
+    def _fig(self, dist, retained, stat=100.0, reg=10.0):
+        return {"distributable": dist, "retained": retained, "paid_up": 1000.0,
+                "statutory": stat, "regulatory": reg, "profit": dist + stat + reg}
+
+    def _figs(self):
+        return {
+            ("NABIL", 2082, 4): self._fig(200.0, 160.0, 41),      # retained earnings bind: 16%
+            ("NABIL", 2083, 1): self._fig(30.0, 500.0, 42),       # 3% a quarter: 12% a year
+            ("PRVU", 2082, 4): self._fig(-50.0, -20.0, 43),
+            ("NBL", 2082, 4): self._fig(120.0, 300.0, 44),
+            ("EBL", 2082, 4): self._fig(900.0, 100.0, 50, 5),     # same transfers as HBL: copied
+            ("HBL", 2082, 4): self._fig(5.0, 80.0, 50, 5),
+        }
+
+    def _report(self):
+        from core_analysis.services import expected_dividend as e
+        return e.report(self._figs(), {("NABIL", 2081): (0.0, 8.0), ("NABIL", 2082): (5.0, 7.0),
+                                       ("NBL", 2078): (0.0, 6.0)},
+                        {"NABIL": (12.5, "2083-03"), "HBL": (10.5, "2083-03")}, {"NABIL": 500.0})
+
+    def test_estimates(self):
+        d = self._report()
+        rows = {r["symbol"]: r for r in d["rows"]}
+        n = rows["NABIL"]
+        self.assertAlmostEqual(n["capacity"], 16.0)
+        self.assertAlmostEqual(n["estimate"], 0.75 * 16 + 0.25 * 8)
+        self.assertEqual((n["declared"], n["gap"]), (12.0, -2.0))
+        self.assertAlmostEqual(n["next"], 0.5 * 12 + 0.5 * 12)    # Q1 pace and the declared 12%
+        self.assertAlmostEqual(n["next_yield"], 2.4)
+        self.assertEqual((rows["PRVU"]["estimate"], rows["PRVU"]["nil"]), (0.0, True))
+        self.assertIn("since 2078/79", rows["NBL"]["notes"][0])
+        self.assertEqual((d["fy"], d["next_fy"], d["next_q"]), ("2082/83", "2083/84", 1))
+
+    def test_capacity_is_on_ordinary_shares(self):
+        from core_analysis.services import expected_dividend as e
+        figs = {("NABIL", 2082, 3): {**self._fig(90.0, 160.0, 41), "shares": 8.0},       # Rs 200 of 1,000 is preference
+                ("NABIL", 2082, 4): {**self._fig(200.0, 160.0, 42), "shares": 10.0},     # year-end counted them all
+                ("SCB", 2082, 4): self._fig(200.0, 160.0, 43)}                           # no count filed
+        m = e.Model(figs, {})
+        self.assertAlmostEqual(m.capacity("NABIL", 2082), 20.0)
+        self.assertAlmostEqual(m.capacity("SCB", 2082), 16.0)
+        rows = {r["symbol"]: r for r in e.report(figs, {}, {}, {})["rows"]}
+        self.assertAlmostEqual(rows["NABIL"]["preference"], 0.02)
+        self.assertNotIn("preference", rows["SCB"])
+
+    def test_preference_dividend_is_paid_first(self):
+        from core_analysis.services import expected_dividend as e
+        fig = {**self._fig(200.0, 160.0), "shares": 8.0, "eps": (310.0 - 16.0) / 8}        # Rs 16 a year is missing from EPS
+        figs = {("ADBL", 2081, 4): dict(fig), ("ADBL", 2082, 4): dict(fig)}
+        self.assertAlmostEqual(e.Model(figs, {}).capacity("ADBL", 2082), (160 - 16) / 8)
+        figs[("ADBL", 2082, 4)]["eps"] = 310.0 / 8                                         # one report alone proves nothing
+        self.assertAlmostEqual(e.Model(figs, {}).capacity("ADBL", 2082), 20.0)
+
+    def test_copied_reserve_lines_fall_back_to_retained_earnings(self):
+        rows = {r["symbol"]: r for r in self._report()["rows"]}
+        self.assertAlmostEqual(rows["HBL"]["capacity"], 8.0)      # not 0.5% from the copied line
+        self.assertIn("copied", rows["HBL"]["notes"][0])
+        self.assertTrue(any("10.50%" in n for n in rows["HBL"]["notes"]))
+        self.assertIsNone(rows["SCB"]["estimate"])                # nothing filed
+
+    def test_page(self):
+        from core_analysis.services import expected_dividend as e
+        with patch.object(e, "report", return_value=self._report()):
+            r = self.client.get(reverse("expected_dividends"))
+        self.assertContains(r, "NABIL")
+        self.assertContains(r, "FY 2083/84 outlook, from Q1")
+        with patch.object(e, "report", return_value=None):
+            self.assertContains(self.client.get(reverse("expected_dividends")), "No full-year bank statements")
+
 
 class KsDeriveTests(SimpleTestCase):
     """Bank KS derived from BS + IS when the KS block is not filed yet."""
@@ -5751,3 +6057,72 @@ class PortfolioNetWorthTests(TestCase):
         from core_analysis.templatetags.money import npr
         self.assertEqual([npr(v) for v in (0, 999, 1000, 100000, "10085212.88", -438417.75, None)],
                          ["0.00", "999.00", "1,000.00", "1,00,000.00", "1,00,85,212.88", "-4,38,417.75", ""])
+
+
+class BankSpreadTests(TestCase):
+    """Monthly interest spreads read from the banks' own pages (services/bank_spreads)."""
+
+    def test_month_names_the_banks_use(self):
+        from core_analysis.services.bank_spreads import month_no, period_in
+        for n, words in {1: "Baisakh Baishakh", 2: "Jestha Jeth", 3: "Ashadh Ashad Asar Ashar Asadh", 4: "Shrawan",
+                         5: "Bhadra", 6: "Ashwin Aswin Asoj Ashoj Aashoj", 7: "Kartik", 8: "Mangsir Mangshir Magsir",
+                         9: "Poush Paush", 10: "Magh", 11: "Falgun", 12: "Chaitra"}.items():
+            for w in words.split():
+                self.assertEqual(month_no(w), n, w)
+        self.assertEqual(period_in("Interest Spread for the period ended Kartik 2083 (as per NRB Regulation)"), "2083-07")
+        self.assertEqual(period_in("Mangsir End 2083"), "2083-08")
+        self.assertIsNone(period_in("Average Base Rate"))
+
+    def test_closing_date_gives_the_month(self):
+        from datetime import date
+        from core_analysis.services.bank_spreads import ended_by
+        self.assertEqual(ended_by(date(2026, 12, 15)), "2083-08")
+        self.assertEqual(ended_by(date(2026, 1, 14)), "2082-09")
+        self.assertEqual(ended_by(date(2026, 4, 13)), "2082-12")
+        self.assertEqual(ended_by(date(2026, 1, 5)), "2082-08")
+
+    def test_table_layouts(self):
+        from core_analysis.services.bank_spreads import by_fiscal_year, by_month
+        row = lambda *c: "<tr>" + "".join(f"<td>{x}</td>" for x in c) + "</tr>"
+        self.assertEqual(by_month(row("2083", "Mangsir", "3.44%"), ["spread"]), {"2083-08": {"spread": 3.44}})
+        self.assertEqual(by_month("<h3>Spread Rates of 2082</h3><table>" + row("Mangsir", "3.42%"), ["spread"]),
+                         {"2082-08": {"spread": 3.42}})
+        self.assertEqual(by_month(row("2083", "Kartik", "4.51%", "4.40%", "2.91%"), [None, "base_rate", "spread"]),
+                         {"2083-07": {"base_rate": 4.40, "spread": 2.91}})
+        fy = row("FY", "Mangsir", "Average", "Baisakh") + row("2082/83", "3.89", "9.99", "3.67") + row("2083/84", "3.32", "-", "-")
+        self.assertEqual(by_fiscal_year(fy, "spread"),
+                         {"2082-08": {"spread": 3.89}, "2083-01": {"spread": 3.67}, "2083-08": {"spread": 3.32}})
+
+    def test_store_and_read(self):
+        from datetime import date
+        from core_analysis.services.bank_spreads import clean, latest_for, store
+        found = clean({"2083-08": {"spread": 3.35}, "2083-09": {"spread": 3.3}, "2083-07": {"spread": 335.0}}, date(2026, 12, 28))
+        self.assertEqual(found, {"2083-08": {"spread": 3.35}})       # Poush not over; 335 is a typing slip
+        store("NMB", found, "bank")
+        self.assertEqual(store("NMB", {"2083-08": {"spread": 9}}, "file"), [])   # the file never beats the bank
+        store("SBL", {"2083-07": {"spread": 3.5}}, "file")
+        got = latest_for(["NMB", "SBL"])
+        self.assertEqual((got["NMB"]["spread"], got["NMB"]["spread_period"]), (3.35, "2083-08"))
+        self.assertEqual((got["SBL"]["spread_period"], got["SBL"]["spread_origin"]), ("2083-07", "file"))
+        self.assertNotIn("NMB", latest_for(["NMB"], upto="2083-07"))
+
+    def test_backup_fills_gaps_only(self):
+        from core_analysis.models import BankSpread
+        from core_analysis.services.bank_spreads import parse_backup, store
+        row = lambda cat, i, month, *v: (f'<tr data-name="x"><td><span class="stale-month-badge fresh-month-badge">{month}</span></td>' +
+            "".join('<td class="num x">' + (f'<span class="rate-value" style="font-size:16px">{x}%</span><span>+0.01</span>' if x else "—") + "</td>" for x in v) +
+            f'<td><a class="inst-site-btn" href="https://b.np/a?x=1&amp;y=2"></a><button data-cat="{cat}" data-id="{i}"></button></td></tr>')
+        found, links, unknown = parse_backup(row("commercial_banks", "nmb", "Mangsir 2083", "4.80", "4.75", None) +
+                                             row("development_banks", "garima", "Kartik 2083", "5.16", "5.08", "4.03") +
+                                             row("finance_companies", "brandnew", "Kartik 2083", "5", "5", "4"))
+        self.assertEqual(found, {"NMB": {"2083-08": {"base_rate": 4.75}},
+                                 "GBBL": {"2083-07": {"base_rate": 5.08, "spread": 4.03}}})
+        self.assertEqual((links["NMB"], unknown), ("https://b.np/a?x=1&y=2", ["brandnew"]))
+        store("NMB", {"2083-08": {"spread": 3.35}}, "bank")
+        store("NMB", {"2083-08": {"spread": 9.0, "base_rate": 4.75}}, "site")          # base filled, spread kept
+        r = BankSpread.objects.get(symbol="NMB", period="2083-08")
+        self.assertEqual((float(r.spread), r.origin, float(r.base_rate), r.base_origin), (3.35, "bank", 4.75, "site"))
+        store("SBL", {"2083-08": {"spread": 3.45, "base_rate": 4.9}}, "file")
+        store("SBL", {"2083-08": {"spread": 3.45, "base_rate": 4.8}}, "site")          # agrees / disagrees
+        r = BankSpread.objects.get(symbol="SBL", period="2083-08")
+        self.assertEqual((r.origin, float(r.base_rate), r.base_origin), ("site", 4.9, "file"))

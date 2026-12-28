@@ -35,9 +35,9 @@ from .views import (
 )
 from .seasonal_views import seasonal_export
 from .grading_views import sector_grading_api
-from .nrb_views import nrb_bank_api, nrb_ranking_api
+from .nrb_views import nrb_bank_api, nrb_forecast_statement_api, nrb_forecast_test_api, nrb_full_year_api, nrb_ranking_api
 from .order_flow_views import order_flow_api, order_flow_stock_api, order_flow_view
-from .dividend_views import proposed_dividends_view
+from .dividend_views import expected_dividends_view, proposed_dividends_view
 from .quant_views import quant_corr_api, quant_forecast_api, quant_forecast_excel, quant_desk_view, quant_profile_api, quant_screen_api
 from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
                           hydro_research_edit_api, hydro_series_api)
@@ -144,6 +144,7 @@ urlpatterns = [
     # Statistics desk: return / risk / correlation from our own adjusted prices
     path('order-flow/', order_flow_view, name='order_flow'),
     path('dividends/', proposed_dividends_view, name='proposed_dividends'),
+    path('dividends/expected/', expected_dividends_view, name='expected_dividends'),
     path('order-flow/api/', order_flow_api, name='order_flow_api'),
     path('order-flow/api/stock/', order_flow_stock_api, name='order_flow_stock_api'),
     path('statistics/', quant_desk_view, name='quant_desk'),
@@ -154,6 +155,9 @@ urlpatterns = [
     path('statistics/api/forecast.xlsx', quant_forecast_excel, name='quant_forecast_excel'),
     path('nrb/api/bank/', nrb_bank_api, name='nrb_bank_api'),
     path('nrb/api/ranking/', nrb_ranking_api, name='nrb_ranking_api'),
+    path('nrb/api/forecast-statement/', nrb_forecast_statement_api, name='nrb_forecast_statement_api'),
+    path('nrb/api/full-year/', nrb_full_year_api, name='nrb_full_year_api'),
+    path('nrb/api/forecast-test/', nrb_forecast_test_api, name='nrb_forecast_test_api'),
     path('hydro/', hydro_desk_view, name='hydro_desk'),
     path('hydro/api/', hydro_api, name='hydro_api'),
     path('hydro/api/series/', hydro_series_api, name='hydro_series_api'),

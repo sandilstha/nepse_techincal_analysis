@@ -1,0 +1,120 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Expected Dividends · commercial banks</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mi-theme');
+        if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/tokens.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/stock360.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/dividends.css' %}?v={{ asset_version }}">
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <a class="brand" href="{% url 'market_insights' %}" title="Back to Market Insights"><span class="dot">D</span>Expected&nbsp;Dividends</a>
+    <a class="icon-btn home-btn" href="{% url 'market_insights' %}">← Home</a>
+    <a class="icon-btn" href="{% url 'proposed_dividends' %}" style="margin-left:auto">Proposed dividends</a>
+  </div>
+</header>
+
+<div class="wrap dv">
+{% if not d %}
+  <section class="panel card"><p class="dv-empty">No full-year bank statements are stored yet.</p></section>
+{% else %}
+  <section class="panel card">
+    <div class="phead card-header">
+      <h2>Commercial banks: distributable profit and dividend</h2>
+      <span class="oc-note">% of par (Rs 100){% if price_as_of %} · priced at the {{ price_as_of|date:"Y-m-d" }} close{% endif %}</span>
+    </div>
+    <div class="dv-scroll">
+      <table class="dv-table dv-static">
+        <thead>
+          <tr class="dv-group">
+            <th scope="col"></th>
+            {% if d.next_q %}<th scope="colgroup" colspan="2">FY {{ d.next_fy }} outlook, from Q{{ d.next_q }}</th>{% endif %}
+            <th scope="colgroup" colspan="5">FY {{ d.fy }}, full year</th>
+            <th scope="colgroup" colspan="3">Behind the FY {{ d.fy }} estimate</th>
+          </tr>
+          <tr>
+            <th scope="col">Bank</th>
+            {% if d.next_q %}<th class="n" scope="col">Expected</th>
+            <th class="n" scope="col" title="Expected dividend ÷ price. Any bonus part is shares, not cash.">÷ price</th>{% endif %}
+            <th class="n" scope="col">Estimate</th>
+            <th class="n" scope="col">Declared</th>
+            <th class="n" scope="col" title="Declared minus estimate, in percentage points">Gap</th>
+            <th class="n" scope="col" title="Dividend for FY {{ d.prev_fy }}">Year before</th>
+            <th class="n" scope="col" title="The lower of distributable profit and retained earnings, less any preference dividend, ÷ ordinary share capital">Could pay</th>
+            <th class="n" scope="col" title="Net profit − statutory reserve − regulatory reserve, Rs crore">Distributable, cr</th>
+            <th class="n" scope="col" title="Rs crore">Retained, cr</th>
+            <th class="n" scope="col" title="Capital fund to risk-weighted assets, newest NRB figure. Minimum 11%.">Capital ratio</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in d.rows %}
+          <tr>
+            <td><a class="dv-sym" href="{% url 'stock360_symbol' r.symbol %}">{{ r.symbol }}</a>{% for n in r.notes %}<span class="dv-note">{{ n }}</span>{% endfor %}</td>
+            {% if d.next_q %}
+            <td class="n b">{% if r.next is None %}–{% elif r.next == 0 %}Nil{% else %}{{ r.next|floatformat:1 }}%{% if r.next_band %}<span class="dv-sub">{{ r.next_band.0|floatformat:0 }} to {{ r.next_band.1|floatformat:0 }}%</span>{% endif %}{% endif %}</td>
+            <td class="n">{% if r.next_yield is None %}–{% else %}{{ r.next_yield|floatformat:1 }}%{% endif %}</td>
+            {% endif %}
+            <td class="n b">{% if r.estimate is None %}–{% elif r.nil %}Nil{% else %}{{ r.estimate|floatformat:1 }}%{% if r.band %}<span class="dv-sub">{{ r.band.0|floatformat:0 }} to {{ r.band.1|floatformat:0 }}%</span>{% endif %}{% endif %}</td>
+            <td class="n">{% if r.declared is None %}<span class="dv-tag awaiting">none yet</span>{% else %}{{ r.declared|floatformat:2 }}%<span class="dv-sub">{{ r.bonus|floatformat:-2 }} bonus + {{ r.cash|floatformat:-2 }} cash</span>{% endif %}</td>
+            <td class="n">{% if r.gap is None %}–{% else %}{% if r.gap > 0 %}+{% endif %}{{ r.gap|floatformat:1 }}{% endif %}</td>
+            <td class="n">{% if r.last %}{{ r.last|floatformat:-2 }}%{% else %}–{% endif %}</td>
+            <td class="n" title="Ordinary share capital Rs {{ r.ordinary|floatformat:1 }} crore">{% if r.capacity is None %}–{% else %}{{ r.capacity|floatformat:1 }}%{% if r.preference %}<span class="dv-sub">excl. {{ r.preference|floatformat:0 }} cr pref.</span>{% endif %}{% if r.preference_dividend %}<span class="dv-sub">after {{ r.preference_dividend|floatformat:1 }} cr pref. dividend</span>{% endif %}{% endif %}</td>
+            <td class="n" title="Net profit {{ r.profit|floatformat:1 }} − statutory {{ r.statutory|floatformat:1 }} − regulatory {{ r.regulatory|floatformat:1 }}">{% if r.distributable is None %}–{% else %}{{ r.distributable|floatformat:1 }}{% endif %}</td>
+            <td class="n">{% if r.retained is None %}–{% else %}{{ r.retained|floatformat:1 }}{% endif %}</td>
+            <td class="n">{% if r.car is None %}–{% else %}{{ r.car|floatformat:2 }}%{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="dv-foot">
+      Could pay is measured on ordinary shares, the ones dividends are declared on. Where a bank also has preference shares, "excl." shows the capital left out;
+      their fixed dividend is paid first and is taken off where the bank's reported EPS shows it (ADBL).
+      The small range is where 4 out of 5 past results fell. An estimate is a sum on filed figures, not a promise:
+      the board and NRB decide the dividend.
+    </p>
+  </section>
+
+  <section class="panel card">
+    <div class="phead card-header"><h2>How close it has been</h2></div>
+    <div class="dv-scroll">
+      <table class="dv-table dv-static">
+        <thead><tr>
+          <th scope="col">Method</th><th class="n" scope="col">Average miss</th><th class="n" scope="col">Typical miss</th>
+          <th class="n" scope="col">4 in 5 within</th><th class="n" scope="col">Pays or not: right</th><th class="n" scope="col">Cases</th>
+        </tr></thead>
+        <tbody>
+          {% if d.bt %}<tr><td>Full-year estimate</td><td class="n b">{{ d.bt.mean|floatformat:1 }}</td><td class="n">{{ d.bt.median|floatformat:1 }}</td><td class="n">{{ d.bt.p80|floatformat:1 }}</td><td class="n">{{ d.bt.right|floatformat:0 }}%</td><td class="n">{{ d.bt.n }}</td></tr>{% endif %}
+          {% if d.bt_next %}<tr><td>Outlook from Q{{ d.next_q }}</td><td class="n b">{{ d.bt_next.mean|floatformat:1 }}</td><td class="n">{{ d.bt_next.median|floatformat:1 }}</td><td class="n">{{ d.bt_next.p80|floatformat:1 }}</td><td class="n">{{ d.bt_next.right|floatformat:0 }}%</td><td class="n">{{ d.bt_next.n }}</td></tr>{% endif %}
+          {% if d.bt %}<tr><td>Just repeating last year's dividend</td><td class="n b">{{ d.bt.naive_mean|floatformat:1 }}</td><td class="n">{{ d.bt.naive_median|floatformat:1 }}</td><td class="n">–</td><td class="n">–</td><td class="n">{{ d.bt.n }}</td></tr>{% endif %}
+        </tbody>
+      </table>
+    </div>
+    <p class="dv-foot">
+      Misses are in percentage points{% if d.bt %}, FY {{ d.bt.first }} to {{ d.bt.last }}{% endif %}. The weights below were chosen on these same years, so expect new years to miss by a little more.
+      NIMB and LSL are left out before their mergers. A bank with no announcement counts as nil, except in the newest year, where it is left out because it may still declare.{% if d.bt.nil %} When the full-year estimate said nil, {{ d.bt.nil_right }} of {{ d.bt.nil }} paid nothing.{% endif %}<br>
+      Full year: ¾ of what the bank could pay + ¼ of last year's dividend, or nil when it could pay under 1%.
+      Outlook: half of what it could pay at the current pace + half of the latest dividend (the estimate stands in where none is declared).
+    </p>
+  </section>
+{% endif %}
+</div>
+</body>
+</html>

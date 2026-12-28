@@ -172,7 +172,9 @@ def sync(years=2, all_years=False, year="", on_progress=None):
     Lives here rather than in the management command so the nightly price sync
     can call the same implementation — one code path, one set of behaviours.
 
-    Rows are keyed on the upstream ``source_id``, so re-running updates the
+    Rows are keyed on company + fiscal year. The upstream ``id`` is the COMPANY's
+    number, not the dividend's: keyed on it alone (as it was until Dec 2026) each
+    year overwrote the one before. Re-running updates the
     existing row as the book-closure / distribution / bonus-listing dates fill
     in on an already-announced dividend.
     """
@@ -208,11 +210,11 @@ def sync(years=2, all_years=False, year="", on_progress=None):
         kept = 0
         for row in rows:
             parsed = parse_row(row)
-            # source_id is the unique key; a repeat inside one batch would make
-            # bulk_create reject the whole thing.
-            if not parsed or parsed["source_id"] in seen:
+            # the feed sometimes repeats a line; one row per company and year
+            key = parsed and (parsed["source_id"], parsed["fiscal_year"])
+            if not parsed or key in seen:
                 continue
-            seen.add(parsed["source_id"])
+            seen.add(key)
             objs.append(ProposedDividend(**parsed))
             kept += 1
         if on_progress:
@@ -225,7 +227,7 @@ def sync(years=2, all_years=False, year="", on_progress=None):
         # rejects unique_fields on backends without native support.
         kw = {"update_conflicts": True, "update_fields": _UPDATE_FIELDS}
         if connection.features.supports_update_conflicts_with_target:
-            kw["unique_fields"] = ["source_id"]
+            kw["unique_fields"] = ["source_id", "fiscal_year"]
         ProposedDividend.objects.bulk_create(objs, batch_size=500, **kw)
 
     return {

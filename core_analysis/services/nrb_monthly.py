@@ -551,6 +551,13 @@ def ranking(period=None, group="Commercial Bank"):
     # Newest quarterly KFI at or before this month (spread, NPL, CAR). Quarterly, so a
     # month between quarter-ends shows the previous quarter's figures.
     kfi = nrb_kfi.latest_for(insts.values_list("nrb_code", flat=True), period)
+    # The banks publish the spread monthly, ahead of NRB: with NRB's newest month on screen show
+    # each bank's newest figure (it carries its own month); with an older month, that month's.
+    from core_analysis.services import bank_spreads
+    newest = NrbMonthlyFile.objects.values_list("period", flat=True).first()
+    upto = None if period == newest else period
+    symbols = [s or code for s, code in insts.values_list("symbol", "nrb_code")]
+    monthly = bank_spreads.latest_for(symbols, upto)
     out = []
     for inst in insts:
         s = metrics(inst.nrb_code, [period, yoy])
@@ -572,12 +579,23 @@ def ranking(period=None, group="Commercial Bank"):
                for k in ("spread", "npl", "car", "ccar", "base_rate", "cd_ratio")},
             "kfi_period": (kfi.get(inst.nrb_code) or {}).get("period"),
         })
+        r, m = out[-1], monthly.get(inst.symbol or inst.nrb_code) or {}
+        r["spread_url"] = m.get("spread_url", "")
+        for k, per in (("spread", "spread_period"), ("base_rate", "base_period")):
+            if m.get(per) and m[per] >= (r["kfi_period"] or ""):
+                r[k], r[per] = m[k], m[per]
+            else:
+                r[per] = r["kfi_period"] if r[k] is not None else None
+        r["spread_origin"] = m.get("spread_origin") if r["spread_period"] == m.get("spread_period") else "nrb"
+        r["base_origin"] = m.get("base_origin") if r["base_period"] == m.get("base_period") else "nrb"
+        r["avg_base_rate"] = m.get("avg_base_rate") if r["base_period"] == m.get("base_period") else None
     out.sort(key=lambda r: -(r.get("total_assets") or 0))
     labels = dict(NrbMonthlyFile.objects.values_list("period", "label"))
     groups = sorted({g for g in NrbInstitution.objects.values_list("group", flat=True) if g})
     kfi_periods = sorted({r["kfi_period"] for r in out if r.get("kfi_period")})
     return {"ok": True, "period": period, "label": labels.get(period, period),
             "kfi_period": kfi_periods[-1] if kfi_periods else None,
+            "spread_months": bank_spreads.recent_months(symbols, 6, upto),
             "yoy_period": yoy, "group": group, "groups": groups, "rows": out,
             "periods": list(NrbMonthlyFile.objects.values_list("period", flat=True)),
             "units": "Rs million"}
