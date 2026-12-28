@@ -100,12 +100,12 @@
     <tr><td>52w position</td><td>0% is the 52-week low close and 100% is the high.</td><td>(close − low) ÷ (high − low)</td></tr>
     <tr><td>Volatility</td><td>Daily standard deviation as a yearly rate.</td><td>daily standard deviation × √(sessions per year, counted from NEPSE)</td></tr>
     <tr><td>CVaR 95%</td><td>The average loss on the worst 1 day in 20.</td><td>average of daily returns at or below VaR 95%</td></tr>
-    <tr><td>Sharpe</td><td>Reward per unit of risk. Below 0 means it did worse than a 6% risk-free return.</td><td>(yearly return − 6%) ÷ yearly volatility, weekly returns</td></tr>
-    <tr><td>Sortino</td><td>Like Sharpe, but only downside moves count as risk.</td><td>(yearly return − 6%) ÷ downside deviation, weekly returns</td></tr>
+    <tr><td>Sharpe</td><td>Reward per unit of risk. Below 0 means it did worse than the risk-free rate: NRB's 91-day Treasury bill, averaged over the same period.</td><td>(yearly return − risk-free rate) ÷ yearly volatility, weekly returns</td></tr>
+    <tr><td>Sortino</td><td>Like Sharpe, but only downside moves count as risk.</td><td>(yearly return − risk-free rate) ÷ downside deviation, weekly returns</td></tr>
     <tr><td>Calmar</td><td>Yearly return compared with the worst fall.</td><td>yearly return ÷ max drawdown</td></tr>
     <tr><td>Up days</td><td>Share of sessions that closed higher.</td><td>days with a positive return ÷ all days</td></tr>
     <tr><td>Correlation</td><td>How closely two securities move together, from −1 to 1.</td><td>covariance ÷ (standard deviation of one × the other), weekly returns</td></tr>
-    <tr><td>Alpha</td><td>Yearly return beyond what beta would explain.</td><td>return − [6% + weekly beta × (NEPSE return − 6%)]</td></tr>
+    <tr><td>Alpha</td><td>Yearly return beyond what beta would explain.</td><td>return − [risk-free rate + weekly beta × (NEPSE return − risk-free rate)]</td></tr>
     <tr><td>Tracking error</td><td>How far its returns stray from NEPSE's.</td><td>standard deviation of (its return − NEPSE's), weekly, as a yearly rate</td></tr>
     <tr><td>Info ratio</td><td>Extra return over NEPSE for each unit of tracking error.</td><td>(its yearly return − NEPSE's) ÷ tracking error</td></tr>
     <tr><td>Up / down capture</td><td>Share of NEPSE's average rise and fall it took part in. High up with low down is the best mix.</td><td>its average return in NEPSE's up (or down) weeks ÷ NEPSE's average in those weeks</td></tr>

@@ -26,9 +26,11 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core.cache import cache
+
+from core_analysis.services import risk_free
 
 logger = logging.getLogger(__name__)
 
@@ -60,14 +62,12 @@ LIQUIDITY_RISK_LABELS = {
     "illiquid": "High",
     "untradeable": "Very High",
 }
-# Annual risk-free rate used by every risk-adjusted performance measure
-# (Sharpe / Treynor / M² / Jensen's alpha). 6% ≈ the 91-day T-bill; Stock 360
-# carries the same figure as DEFAULT_RISK_FREE. If one moves, move both — a
-# mismatch would make the same book score differently on two pages.
-RISK_FREE_ANNUAL = 0.06
+# The risk-free rate for Sharpe / Treynor / M² / Jensen's alpha is NRB's 91-day
+# T-bill averaged over the weeks measured (services/risk_free), the same source
+# the Statistics desk uses, so one book scores the same on both pages.
 
 CACHE_TTL = 180
-PAYLOAD_VERSION = 10  # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading · 10: adjusted returns, stale day move, thin_names
+PAYLOAD_VERSION = 11  # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading · 10: adjusted returns, stale day move, thin_names · 11: T-bill risk-free
 
 # Default investment-policy limits monitored on every portfolio. "warn" raises a
 # watch, "breach" a violation. Sensible institutional defaults tuned for a
@@ -970,7 +970,7 @@ def _performance_block(weight_frac, stock_wret, index_wret, port_beta):
     if p_ret is None or p_vol is None or b_ret is None:
         return {"ok": False, "reason": "Return series could not be annualised."}
 
-    rf = RISK_FREE_ANNUAL
+    rf = risk_free.rate(date.fromisocalendar(*weeks[0], 1), date.fromisocalendar(*weeks[-1], 5))
     excess = p_ret - rf
 
     sharpe = (excess / p_vol) if p_vol else None

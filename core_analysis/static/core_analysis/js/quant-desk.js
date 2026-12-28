@@ -64,7 +64,7 @@
     pos52: ["52w position", "0% = at the 52-week low close, 100% = at the high", "pct", 0],
     vol: ["Volatility", "Yearly volatility of daily returns", "pct", 1], mdd: ["Max drawdown", "Deepest fall from a peak in the period", "chg", 1],
     dd_now: ["Drawdown now", "Below the period's highest close", "chg", 1], var95: ["VaR 95%", "On 1 day in 20 the loss was this much or worse", "chg", 2],
-    cvar95: ["CVaR 95%", "Average loss on those worst days", "chg", 2], sharpe: ["Sharpe", "Return above 6% per unit of risk", "num", 2],
+    cvar95: ["CVaR 95%", "Average loss on those worst days", "chg", 2], sharpe: ["Sharpe", "Return above the Treasury bill rate per unit of risk", "num", 2],
     sortino: ["Sortino", "Like Sharpe, counting only downside risk", "num", 2], calmar: ["Calmar", "Yearly return divided by max drawdown", "num", 2],
     skew: ["Skew", "Above 0: the biggest moves were mostly up", "num", 2], pos_days: ["Up days", "Share of sessions that closed higher", "pct", 0],
     beta: ["Beta", "Move for each 1% move in NEPSE", "num", 2], corr: ["Correlation", "With NEPSE, from -1 to 1", "num", 2],
@@ -321,6 +321,7 @@
         return "<tr><td>" + y.year + "</td>" + y.months.map(function (v) { return "<td class='h'" + heat(v, 15) + ">" + (v == null ? "" : num(v, 1)) + "</td>"; }).join("") + "<td><b>" + chg(y.total) + "</b></td></tr>";
       }).join("") + "</tbody></table></div>");
     html += "<p class='qd-note'>" + (d.breaks ? d.breaks + " one-day move(s) beyond the 15% limit were left out of the risk figures. " : "") + "Period " + esc(d.start) + " to " + esc(d.end) + ", " + num(d.n, 0) + " daily returns." +
+      (d.rf == null ? "" : " Risk-free rate " + num(d.rf, 2) + "% a year: NRB's 91-day Treasury bill, averaged over the period.") +
       (isIdx ? "" : " Prices are adjusted for bonus and rights; cash dividends are not included.") + "</p>";
     $("qdProfile").innerHTML = html;
     drawCharts();

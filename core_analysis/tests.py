@@ -5636,3 +5636,59 @@ class FundaKeyStatsQuarterGuardTests(SimpleTestCase):
         from core_analysis.services.funda_financials import _latest_ks_entry
         ks = [{"Year": "2025/26", "Quarter": 4}, {"Year": "2026/27", "Quarter": 1, "NetIncome": 3}]
         self.assertEqual(_latest_ks_entry(self._st(ks))["NetIncome"], 3)
+
+
+class RiskFreeRateTests(TestCase):
+    """Sharpe, Sortino and alpha use NRB's 91-day T-bill averaged over the return period."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        from core_analysis.models import NrbRate, NrbRateValue
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.bill = NrbRate.objects.create(rate_id=59, rate_type="SHORT_TERM_RATE", section="tbill", name="91 Days")
+        self.add = lambda d, v, seq=0: NrbRateValue.objects.create(rate=self.bill, date=d, seq=seq, value=v)
+
+    def test_no_readings_uses_the_fallback(self):
+        from core_analysis.services import risk_free
+        self.assertEqual(risk_free.rate(date(2026, 1, 1), date(2026, 12, 1)), risk_free.FALLBACK)
+
+    def test_each_reading_holds_until_the_next(self):
+        from core_analysis.services import risk_free
+        self.add(date(2026, 1, 1), 4)
+        self.add(date(2026, 1, 11), 0)              # no auction: not a 0% rate
+        self.add(date(2026, 1, 21), 9, seq=0)
+        self.add(date(2026, 1, 21), 2, seq=1)       # NRB's later value for the day is the current one
+        # 1-20 Jan at 4%, 21-30 Jan at 2%
+        self.assertAlmostEqual(risk_free.rate(date(2026, 1, 1), date(2026, 1, 30)), (20 * 0.04 + 10 * 0.02) / 30)
+        # before the first reading and after the last one, the nearest reading stands
+        self.assertAlmostEqual(risk_free.rate(date(2025, 12, 1), date(2025, 12, 31)), 0.04)
+        self.assertAlmostEqual(risk_free.rate(date(2026, 3, 1), date(2026, 3, 31)), 0.02)
+        self.assertAlmostEqual(risk_free.rate(date(2026, 1, 16), date(2026, 2, 4)), (5 * 0.04 + 15 * 0.02) / 20)
+
+    def test_statistics_sharpe_uses_the_period_rate(self):
+        import numpy as np
+        import pandas as pd
+        from core_analysis.services import quant_stats
+        self.add(date(2020, 1, 1), 2)
+        days = pd.bdate_range("2024-01-01", "2025-06-30")
+        rng = np.random.default_rng(1)
+        bench = pd.Series(1000 * np.cumprod(1 + rng.normal(0.0004, 0.01, len(days))), index=days)
+        stock = pd.Series(500 * np.cumprod(1 + rng.normal(0.0006, 0.02, len(days))), index=days)
+        out = quant_stats.risk_stats(stock, bench, 12, 240, days[-1])
+        self.assertEqual(out["rf"], 2.0)
+        w = quant_stats.weekly_pair(*[s[s.index >= pd.Timestamp(out["start"])] for s in (stock, bench)])
+        ws = w["s"].to_numpy()
+        yearly = np.prod(1 + ws) ** (52 / len(ws)) - 1
+        self.assertAlmostEqual(out["sharpe"], (yearly - 0.02) / (ws.std(ddof=1) * 52 ** 0.5), places=2)
+
+    def test_portfolio_uses_the_same_rate(self):
+        from core_analysis.services import portfolio_analytics as pa
+        self.add(date(2020, 1, 1), 2.5)
+        weeks = [(2026, w) for w in range(1, 41)]
+        idx = {w: 0.002 * ((i % 5) - 2) for i, w in enumerate(weeks)}
+        stock = {"AAA": {w: 0.003 * ((i % 7) - 3) for i, w in enumerate(weeks)}}
+        out = pa._performance_block({"AAA": 1.0}, stock, idx, 1.0)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["risk_free_pct"], 2.5)
+

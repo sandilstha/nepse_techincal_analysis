@@ -755,7 +755,7 @@ tracking error    = stdev(r_p − r_m) × √52               annualised
 information ratio = (R_p − R_m) / tracking error</span>
         <div class="sop-facts">
           <div class="sop-fact"><b>Frequency</b><span>Weekly returns, annualised ×52 / ×√52</span></div>
-          <div class="sop-fact"><b>Risk-free</b><span>6% p.a. (≈ 91-day T-bill)</span></div>
+          <div class="sop-fact"><b>Risk-free</b><span>NRB 91-day T-bill, averaged over the weeks measured</span></div>
           <div class="sop-fact"><b>Benchmark</b><span>NEPSE Index</span></div>
           <div class="sop-fact"><b>Minimum history</b><span>26 shared weeks</span></div>
         </div>
@@ -766,7 +766,7 @@ information ratio = (R_p − R_m) / tracking error</span>
 
         <h4>What each number on the card means</h4>
         <p>Every figure below is annualised. The worked example in each row uses a real book on the
-          desk today — 52 weeks of history, risk-free 6.00%, β 0.93 — so you can follow the
+          desk — 52 weeks of history, risk-free 6.00%, β 0.93 — so you can follow the
           arithmetic straight through.</p>
 
         <p><b>Portfolio return &mdash; <span class="sop-eg">−12.52%</span></b><br>
@@ -834,9 +834,10 @@ information ratio = (R_p − R_m) / tracking error</span>
           estimation frequency matters so much.</p>
 
         <p><b>Risk-free rate &mdash; <span class="sop-eg">6.00%</span></b><br>
-          What you could earn with no risk at all (≈ the 91-day T-bill). Every ratio measures return
+          What you could earn with no risk at all: NRB's 91-day Treasury bill rate, averaged over the
+          same weeks as the returns (the example uses 6.00%; the card shows the rate it used). Every ratio measures return
           <i>in excess of</i> this, because return you could have had for free is not a reward for
-          taking risk. It is a fixed assumption in this build, not a live rate.</p>
+          taking risk.</p>
 
         <p class="sop-note">Reading the example as a whole: the book fell 12.52% while NEPSE fell
           7.34%, so it lost more than the market <i>and</i> was more volatile (22.91% vs 17.37%).
