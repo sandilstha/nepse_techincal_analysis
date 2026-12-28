@@ -797,6 +797,34 @@ def _as_float(value):
     return float(value) if value is not None else None
 
 
+SPENT_CASH_SHARE = Decimal("0.05")   # later purchases below this share of the cash are ignored (bonus shares)
+
+
+def bought_after_ledger(portfolio, dashboard):
+    """Holdings bought after the ledger's last entry, if they cost enough to matter.
+
+    The ledger's closing cash is then out of date: it still holds the money that paid for these
+    shares, so adding it to today's holdings would count the same money twice. A holding counts
+    when we hold more than the ledger explains and its WACC changed after the last entry.
+    """
+    last, cash = dashboard["last_transaction_date"], dashboard["all_time"]["closing_balance"]
+    if not last or not cash:
+        return []
+    changed = {}
+    for cost in portfolio.costs.all():
+        try:
+            changed[cost.symbol] = datetime.fromisoformat(cost.modified or "").date()
+        except ValueError:
+            pass
+    symbols, spent = [], ZERO
+    for row in dashboard["reconciliation"]:
+        on = changed.get(row["symbol"])
+        if row["variance"] > QTY and row["reported_wacc"] is not None and on and on > last:
+            symbols.append(row["symbol"])
+            spent += row["variance"] * row["reported_wacc"]
+    return symbols if spent > abs(cash) * SPENT_CASH_SHARE else []
+
+
 def ledger_payload(portfolio, fiscal_year=None):
     """Compact, JSON-safe accounting block for the main portfolio payload."""
     dashboard = build_ledger_dashboard(portfolio, fiscal_year=fiscal_year, row_limit=0)
@@ -830,4 +858,5 @@ def ledger_payload(portfolio, fiscal_year=None):
             if dashboard["last_transaction_date"] else None
         ),
         "stale_against_snapshot": dashboard["stale_against_snapshot"],
+        "bought_after_ledger": bought_after_ledger(portfolio, dashboard),
     }

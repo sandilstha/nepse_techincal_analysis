@@ -228,6 +228,12 @@ Total P/L = all-time realised P/L + current WACC-based unrealised P/L</span>
           My Shares snapshot; WACC reconciliation compares ledger-derived remaining average cost
           where the quantity path is complete. A newer Holdings/WACC snapshot than the ledger is
           explicitly marked stale rather than treated as reconciled.</p>
+        <p><b>Old broker cash.</b> If shares were bought after the ledger's last entry, its closing
+          cash has already been spent on them. Net Worth then shows market value only, so the same
+          money is not counted twice. Import a newer ledger to include cash again.</p>
+        <p><b>Cost of exactly Rs 100.</b> Meroshare shows Rs 100 (Rs 10 for fund units) until a
+          purchase price is entered. That is right for IPO shares, but overstates profit on shares
+          bought on the market. The desk says so when it covers 25% or more of the value.</p>
         <p><b>Cost-basis coverage.</b> Realised P/L is confirmed when earlier ledger buys supply the
           sold quantity. If an opening lot is absent but a WACC row exists, the missing portion uses
           that WACC as a visibly labelled estimate. Without either source, the quantity and its P/L

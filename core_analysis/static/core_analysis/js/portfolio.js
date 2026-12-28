@@ -361,13 +361,16 @@
     var daySub = dayPct == null ? "daily change unavailable" :
       (dayPct >= 0 ? "+" : "") + dayPct.toFixed(2) + "% vs previous value" + dayCoverage;
     var unrealizedSub = cost.paper_pl_pct == null ? "import WACC to calculate" :
-      (cost.paper_pl_pct >= 0 ? "+" : "") + cost.paper_pl_pct.toFixed(2) + "%";
+      (cost.paper_pl_pct >= 0 ? "+" : "") + cost.paper_pl_pct.toFixed(2) + "%" +
+      (cost.face_cost_pct >= 25 ? " · " + cost.face_cost_pct.toFixed(0) + "% of value is costed at face value (Rs 100), so profit may be overstated" : "");
     var realized = accounting.has_ledger ? accounting.realized_pl : null;
     var html = tile("Investment", cost.has_cost ? rsCompact(cost.book_value) : na,
       cost.has_cost ? cost.covered_count + " costed holdings" : "WACC not imported");
     html += tile("Latest Market Value", rsCompact(d.total_value), d.holdings_count + " holdings");
     html += tile("Net Worth", rsCompact(netWorth),
-      accounting.has_ledger ? "market value + broker cash" : "market value");
+      !accounting.has_ledger ? "market value" :
+        accounting.cash_counted ? "market value + broker cash" + (accounting.last_transaction_date ? " of " + accounting.last_transaction_date : "") :
+        "market value only: broker cash of " + accounting.last_transaction_date + " left out, shares were bought since. Import a newer ledger.");
     html += tile("Day Gain/Loss", dayPl == null ? na : signedRs(dayPl), daySub,
       dayPl == null ? "" : (dayPl >= 0 ? "num-pos" : "num-neg"));
     html += tile("Unrealized Gain/Loss", cost.paper_pl == null ? na : signedRs(cost.paper_pl),
