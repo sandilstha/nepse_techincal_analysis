@@ -4,6 +4,8 @@ from django.utils import timezone
 
 from .models import (
     AccountApproval,
+    BankSpread,
+    BankSpreadSource,
     BondValuation,
     BrokerLedgerImport,
     BrokerLedgerTransaction,
@@ -253,6 +255,20 @@ class MarginEligibleCompanyAdmin(admin.ModelAdmin):
     def delete_model(self, request, obj):
         super().delete_model(request, obj)
         _bust_margin_cache()
+
+
+@admin.register(BankSpread)
+class BankSpreadAdmin(admin.ModelAdmin):
+    """Monthly interest spread; add a month by hand for banks whose site refuses scripts."""
+    list_display = ("symbol", "period", "spread", "origin", "base_rate", "base_origin", "updated_at")
+    list_filter = ("origin", "period", "symbol")
+    search_fields = ("symbol", "period")
+
+
+@admin.register(BankSpreadSource)
+class BankSpreadSourceAdmin(admin.ModelAdmin):
+    list_display = ("symbol", "url", "automatic", "checked_at", "error")
+    list_filter = ("automatic",)
 
 
 @admin.register(BondValuation)

@@ -905,13 +905,13 @@ class ProposedDividend(models.Model):
     AGM or distributed yet — that is exactly why the dates are nullable: a fresh
     announcement has no book-closure, distribution or bonus-listing date, and
     they fill in over the following weeks. Re-syncing updates the same row
-    (keyed on the upstream ``source_id``) as those dates land.
+    (keyed on company + fiscal year) as those dates land.
 
     ``ltp`` / ``price_as_of`` are the upstream's own price snapshot at scrape
     time — kept for provenance only. Never use them for analytics: the local
     NepseDailyStockPrice table is the price source and is split/bonus adjusted.
     """
-    source_id = models.IntegerField(unique=True, help_text="ShareSansar row id")
+    source_id = models.IntegerField(help_text="ShareSansar COMPANY id: the same number every year")
 
     symbol = models.CharField(max_length=20, db_index=True)
     company_name = models.CharField(max_length=255, blank=True, default="")
@@ -939,6 +939,7 @@ class ProposedDividend(models.Model):
     class Meta:
         db_table = "proposed_dividends"
         ordering = ["-announcement_date", "symbol"]
+        unique_together = (("source_id", "fiscal_year"),)
         indexes = [
             models.Index(fields=["symbol", "fiscal_year"]),
             models.Index(fields=["fiscal_year", "-announcement_date"]),
@@ -2039,3 +2040,45 @@ class KalashChange(models.Model):
         db_table = "kalash_change"
         unique_together = (("ticker", "fs_type", "fiscal_year_ad", "quarter", "item_code"),)
         ordering = ["ticker", "fiscal_year_ad", "quarter", "fs_type", "item_code"]
+
+
+class BankSpread(models.Model):
+    """A bank's (or finance company's) published interest spread and base rate for one BS month.
+
+    Filled by ``manage.py sync_bank_spreads`` (services/bank_spreads.py). ``origin``:
+    bank = read from the bank's website; file = typed in or from the analyst's
+    spreadsheet; site = bankstatsnepal.com, the backup for what we cannot read.
+    ``symbol`` is the NRB code for a bank that is not listed (RBB). Percentages, as published.
+    """
+    ORIGINS = [("bank", "Bank's website"), ("file", "Analyst's file / by hand"), ("site", "BankStatsNepal (backup)")]
+    symbol = models.CharField(max_length=20)
+    period = models.CharField(max_length=7, db_index=True, help_text="BS year-month, e.g. 2083-08 = Mangsir 2083")
+    spread = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True)
+    base_rate = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True)
+    origin = models.CharField(max_length=6, choices=ORIGINS, default="file", help_text="Where the spread came from")
+    base_origin = models.CharField(max_length=6, choices=ORIGINS, default="file", help_text="Where the base rate came from")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "bank_spread"
+        unique_together = (("symbol", "period"),)
+        ordering = ["-period", "symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.period} {self.spread}"
+
+
+class BankSpreadSource(models.Model):
+    """Where each bank publishes its spread, and how the last reading went."""
+    symbol = models.CharField(max_length=20, primary_key=True)
+    url = models.URLField(max_length=500, help_text="Page people can open to check the figure")
+    automatic = models.BooleanField(default=False, help_text="Off = we do not read this site (it refuses scripts, or only the backup is used)")
+    checked_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        db_table = "bank_spread_source"
+        ordering = ["symbol"]
+
+    def __str__(self):
+        return self.symbol

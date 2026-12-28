@@ -21,6 +21,10 @@ echo ================ %DATE% %TIME% : NRB monthly sync ================ >> "%LOG
 set "RC=%ERRORLEVEL%"
 "%PY%" manage.py sync_nrb_rates >> "%LOG%" 2>&1
 set "RC2=%ERRORLEVEL%"
-echo exit codes: monthly=%RC% rates=%RC2% >> "%LOG%"
+REM each bank's own monthly interest spread (about 1 minute, only sites that allow scripts)
+"%PY%" manage.py sync_bank_spreads >> "%LOG%" 2>&1
+set "RC3=%ERRORLEVEL%"
+echo exit codes: monthly=%RC% rates=%RC2% spreads=%RC3% >> "%LOG%"
 if "%RC%"=="0" set "RC=%RC2%"
+if "%RC%"=="0" set "RC=%RC3%"
 endlocal & exit /b %RC%

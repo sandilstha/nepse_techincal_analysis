@@ -52,3 +52,10 @@
   .dv-filters label:not(.dv-find) { flex: 1 1 45%; }
   .dv-filters select { width: 100%; }
 }
+
+/* Expected dividends (/dividends/expected/) */
+.dv-static th { cursor: default; position: static; }
+.dv-static th.n { text-align: right; }
+.dv-static .dv-group th { text-transform: none; letter-spacing: 0; color: var(--ink-1); border-bottom: 0; }
+.dv-static .dv-group th + th { border-left: 1px solid var(--line); }
+.dv-note { display: block; min-width: 150px; max-width: 230px; white-space: normal; color: var(--warn); font-size: var(--fs-xs); }

@@ -187,7 +187,16 @@
   </section>
 
   <!-- ── Banks (NRB): every bank's monthly figures from NRB's own statistics ── -->
-  <section class="dsx-panel" id="panel-nrb"><div id="nrb-rank-host"></div></section>
+  <section class="dsx-panel" id="panel-nrb">
+    <div class="nrb-subtabs" role="tablist" aria-label="Banks (NRB)">
+      <button type="button" role="tab" id="nrb-st-rank" aria-selected="true" aria-controls="nrb-rank-host">Monthly figures</button>
+      <button type="button" role="tab" id="nrb-st-test" aria-selected="false" aria-controls="nrb-test-host">Quarter forecast</button>
+      <button type="button" role="tab" id="nrb-st-year" aria-selected="false" aria-controls="nrb-year-host">Full-year P&amp;L</button>
+    </div>
+    <div id="nrb-rank-host" role="tabpanel" aria-labelledby="nrb-st-rank"></div>
+    <div id="nrb-test-host" role="tabpanel" aria-labelledby="nrb-st-test" hidden></div>
+    <div id="nrb-year-host" role="tabpanel" aria-labelledby="nrb-st-year" hidden></div>
+  </section>
 
   <!-- ── Hydropower (DoED royalty register: plants, monthly energy sales, map) ── -->
   <section class="dsx-panel" id="panel-hydro">

@@ -27,7 +27,8 @@
   <div class="hero-inner">
     <a class="brand" href="{% url 'market_insights' %}" title="Back to Market Insights"><span class="dot">D</span>Proposed&nbsp;Dividends</a>
     <a class="icon-btn home-btn" href="{% url 'market_insights' %}">← Home</a>
-    <a class="icon-btn" href="{% url 'stock360' %}" style="margin-left:auto">Stock 360</a>
+    <a class="icon-btn" href="{% url 'expected_dividends' %}" style="margin-left:auto">Expected (banks)</a>
+    <a class="icon-btn" href="{% url 'stock360' %}">Stock 360</a>
   </div>
 </header>
 
@@ -53,7 +54,7 @@
     <div class="dv-filters" role="search">
       <label><span>Fiscal year</span>
         <select id="dvYear">
-          <option value="">All years</option>
+          <option value="">Last {{ years|length }} years</option>
           {% for y in years %}<option value="{{ y }}"{% if forloop.first %} selected{% endif %}>{{ y }}</option>{% endfor %}
         </select></label>
       <label><span>Sector</span>

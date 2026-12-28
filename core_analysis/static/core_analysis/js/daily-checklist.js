@@ -108,7 +108,6 @@
       lines.push("No stock passed all 7 checks today.");
     }
     lines.push("");
-    lines.push("Selected " + data.kpis.selected + " · Watch " + data.kpis.watch + " · " + data.kpis.universe + " stocks checked");
     lines.push("Research list only — not a buy signal.");
     return lines.join("\n");
   }
