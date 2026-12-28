@@ -20,7 +20,7 @@ BACKTEST = Path(__file__).resolve().parent.parent / "data" / "forecast_backtest.
 PATHS = (10000, 20000)
 MONTHS = {21: "1 month", 63: "3 months", 126: "6 months", 252: "12 months"}
 CACHE_TTL = 1800
-VERSION = 2
+VERSION = 3
 
 # One entry per model. "eq" is for the PDF (mathtext), "text" is the same formula for the web page.
 NOTES = {
@@ -223,10 +223,13 @@ def reading(d, h):
                     f"GBM's low levels were too pessimistic ({v['below5']['gbm']['21']:.1f}% and {v['below5']['gbm']['252']:.1f}%). Mean reversion was too optimistic over 12 months ({v['below5']['ou']['252']:.1f}%)."])
     g, he, t = d["models"]["garch"]["params"], d["models"]["heston"]["params"], d["history"]["tests"]
     yr = math.sqrt(d["year"]) * 100
-    now, usual = math.sqrt(g["v0"]) * yr, math.sqrt(g["long_run"]) * yr
+    # "Usual" is the volatility of the whole history. GARCH's own long-run level is not used
+    # in the sentence: with fat tails and persistence near 1 it is often far above anything
+    # the stock has shown (about 1 stock in 5 sits at the 2x cap in ``fit_garch``).
+    now, usual = math.sqrt(g["v0"]) * yr, 100 * d["history"]["ann_vol"]
     out.append(["Does it capture changing volatility?",
                 (f"Yes, and it matters here: large moves do cluster (test p {pv(t['lb2'])})." if t["lb2"] < 0.05 else f"This stock shows no clear clustering of large moves (test p = {t['lb2']:.2f}), so GARCH and Heston add little here.")
-                + f" GARCH puts volatility at {now:.0f}% a year now against a long-run {usual:.0f}%, so its near-term range is {'narrower' if now < usual * 0.97 else 'wider' if now > usual * 1.03 else 'about as wide as'} "
+                + f" GARCH puts volatility at {now:.0f}% a year now against {usual:.0f}% over the whole history, so its near-term range is {'narrower' if now < usual * 0.97 else 'wider' if now > usual * 1.03 else 'about as wide as'} "
                 + ("than usual." if abs(now / usual - 1) > 0.03 else "usual.") + " GBM, Merton, the bootstrap and ARIMA use one average volatility."])
     if d["models"]["ou"]["params"].get("half_life"):
         o = d["models"]["ou"]["params"]

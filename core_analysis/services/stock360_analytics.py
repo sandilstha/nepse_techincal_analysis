@@ -24,7 +24,7 @@ import math
 
 # Cost of equity / growth defaults for the justified-P/B model. Nepal-market
 # conventions: a ~12% required return and a risk-free anchored on the long
-# government bond. Both are overridable per request so the panel stays a model,
+# government bond (not the 91-day T-bill that services/risk_free uses for Sharpe). Both are overridable per request so the panel stays a model,
 # not a verdict handed down.
 DEFAULT_COST_OF_EQUITY = 0.12
 DEFAULT_RISK_FREE = 0.06

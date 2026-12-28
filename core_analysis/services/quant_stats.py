@@ -20,10 +20,10 @@ import pandas as pd
 from django.core.cache import cache
 from django.db.models import Max, Sum
 
-from core_analysis.services import saved_results
+from core_analysis.services import risk_free, saved_results
 from core_analysis.services.bs_calendar import month_number
 from core_analysis.services.portfolio_analytics import (
-    MIN_WEEKLY_RETURNS, RISK_FREE_ANNUAL, WEEKS_YEAR)
+    MIN_WEEKLY_RETURNS, WEEKS_YEAR)
 
 BENCHMARK = "NEPSE INDEX"
 PERIODS = {"1Y": 12, "2Y": 24, "3Y": 36, "ALL": None}      # months; None = all history
@@ -34,7 +34,7 @@ ACTIVE_DAYS = 30          # in the screener only if it traded within this many c
 FULL_WINDOW = 0.9         # history shorter than 90% of the period is marked "short"
 MAX_CORR = 15
 CACHE_TTL = 1800
-VERSION = 3
+VERSION = 4            # 4: risk-free rate from NRB's 91-day T-bill
 
 # Return intervals: daily, weekly, month (AD), month (BS) -> fewest returns before anything is shown.
 INTERVALS = {"D": MIN_DAILY, "W": MIN_WEEKLY_RETURNS, "M": 18, "B": 18}
@@ -241,13 +241,15 @@ def risk_stats(s, bench, months, sessions_year, as_of=None):
     a_s = float(np.prod(1 + ws) ** (WEEKS_YEAR / n) - 1.0)
     a_b = float(np.prod(1 + wb) ** (WEEKS_YEAR / n) - 1.0)
     v_s = ws.std(ddof=1) * math.sqrt(WEEKS_YEAR)
-    rf_w = (1 + RISK_FREE_ANNUAL) ** (1 / WEEKS_YEAR) - 1
+    rf = risk_free.rate(w.index[0], w.index[-1])          # 91-day T-bill averaged over the same dates
+    out["rf"] = _pct(rf)
+    rf_w = (1 + rf) ** (1 / WEEKS_YEAR) - 1
     down = math.sqrt(np.mean(np.minimum(ws - rf_w, 0.0) ** 2)) * math.sqrt(WEEKS_YEAR)
     full_year = days >= 350        # annualising a few months would invent extreme ratios
     if v_s and full_year:
-        out["sharpe"] = _r((a_s - RISK_FREE_ANNUAL) / v_s)
+        out["sharpe"] = _r((a_s - rf) / v_s)
     if down and full_year:
-        out["sortino"] = _r((a_s - RISK_FREE_ANNUAL) / down)
+        out["sortino"] = _r((a_s - rf) / down)
     active = ws - wb
     te = active.std(ddof=1) * math.sqrt(WEEKS_YEAR)
     var_b = wb.var(ddof=1)
@@ -257,7 +259,7 @@ def risk_stats(s, bench, months, sessions_year, as_of=None):
     corr = float(np.corrcoef(ws, wb)[0, 1])
     out.update(beta=_r(beta), corr=_r(corr), r2=_pct(corr ** 2, 1), te=_pct(te))
     if full_year:
-        out.update(alpha=_pct(a_s - (RISK_FREE_ANNUAL + beta * (a_b - RISK_FREE_ANNUAL))), ir=_r((a_s - a_b) / te))
+        out.update(alpha=_pct(a_s - (rf + beta * (a_b - rf))), ir=_r((a_s - a_b) / te))
     up, dn = wb > 0, wb < 0
     if up.sum() >= 8 and dn.sum() >= 8:
         out["up_cap"] = _pct(ws[up].mean() / wb[up].mean(), 0)
@@ -403,7 +405,8 @@ def screen(period="1Y"):
             kind = "fund" if p["sector_name"] == "Mutual Fund" else "stock"
             rows.append(_row(sym, p["security_name"], p["sector_name"] or "Others", kind, s, bench, months, spy, as_of))
     out = {"rows": rows, "period": period, "as_of": as_of.date().isoformat(), "floor": floor.date().isoformat(),
-           "sessions_year": _r(spy, 0), "rf": _pct(RISK_FREE_ANNUAL, 1)}
+           "sessions_year": _r(spy, 0),
+           "rf": _pct(risk_free.rate(floor if months is None else as_of - pd.DateOffset(months=months), as_of))}
     cache.set(key, out, CACHE_TTL)
     if rows:
         saved_results.save(slot, stamp, out, as_of.date())
@@ -455,7 +458,7 @@ def profile(symbol, period="1Y"):
     same = sym == BENCHMARK
     payload = {
         **row, "period": period, "as_of": as_of.date().isoformat(), "sector_index": sec_idx,
-        "history_from": s.index[0].date().isoformat(), "sessions_year": _r(spy, 0), "rf": _pct(RISK_FREE_ANNUAL, 1),
+        "history_from": s.index[0].date().isoformat(), "sessions_year": _r(spy, 0),
         "bench": risk_stats(bench, None, months, spy, as_of) if not same else None,
         "sector_stats": (risk_stats(idx[sec_idx], bench, months, spy, as_of)
                          if sec_idx and sec_idx in idx else None),

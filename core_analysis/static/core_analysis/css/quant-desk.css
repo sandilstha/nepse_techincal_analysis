@@ -77,6 +77,8 @@
 .qd-sop ol, .qd-sop ul { margin: 0 0 12px; padding-left: 22px; max-width: 88ch; }
 .qd-sop li { margin-bottom: 4px; }
 .qd-sop .qd-scroll { max-height: none; margin-bottom: 14px; }
+/* Detail-page tables are short: an inner scroll box hid the last rows of Measures (best and worst day). */
+#qdProfile .qd-scroll { max-height: none; }
 .qd-sop .qd-table td { white-space: normal; text-align: left; vertical-align: top; line-height: 1.5; }
 .qd-sop .qd-table th { text-align: left; }
 .qd-sop .qd-table td:first-child { font-weight: 700; min-width: 108px; }
