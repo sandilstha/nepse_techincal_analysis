@@ -5692,3 +5692,62 @@ class RiskFreeRateTests(TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual(out["risk_free_pct"], 2.5)
 
+
+class PortfolioNetWorthTests(TestCase):
+    """Broker cash already spent on later purchases is not counted; face-value costs are flagged."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        from core_analysis.models import BrokerLedgerImport, BrokerLedgerTransaction, Holding, Portfolio
+        cache.clear()
+        user = get_user_model().objects.create_user(username="networth", password="StrongPass123!")
+        self.pf = Portfolio.objects.create(user=user, name="Net worth", is_default=True)
+        batch = BrokerLedgerImport.objects.create(portfolio=self.pf, source_name="x", file_sha256="a" * 64)
+        BrokerLedgerTransaction.objects.create(
+            portfolio=self.pf, import_batch=batch, date_ad=date(2026, 3, 16), transaction_type="deposit",
+            particulars="Received from", credit=1000, balance=1000, fingerprint="b" * 64)
+        Holding.objects.create(portfolio=self.pf, symbol="AAA", quantity=10, ltp=120)
+
+    def _payload(self, wacc, modified):
+        from core_analysis.models import HoldingCost
+        from core_analysis.services.portfolio_analytics import build_portfolio_payload
+        HoldingCost.objects.create(portfolio=self.pf, symbol="AAA", quantity=10, wacc_rate=wacc, modified=modified)
+        return build_portfolio_payload(self.pf)
+
+    def test_cash_is_left_out_when_shares_were_bought_later(self):
+        acc = self._payload(90, "2026-07-09 13:16:44")["accounting"]
+        self.assertEqual(acc["bought_after_ledger"], ["AAA"])
+        self.assertFalse(acc["cash_counted"])
+        self.assertEqual(acc["total_equity"], 1200.0)
+        self.assertEqual(acc["cash_balance"], 1000.0)      # still reported
+
+    def test_cash_is_counted_when_holdings_are_older_than_the_ledger(self):
+        acc = self._payload(90, "2025-07-09 13:16:44")["accounting"]
+        self.assertTrue(acc["cash_counted"])
+        self.assertEqual(acc["total_equity"], 2200.0)
+
+    def test_a_small_later_change_such_as_bonus_shares_keeps_the_cash(self):
+        acc = self._payload(4, "2026-07-09 13:16:44")["accounting"]     # Rs 40 against Rs 1,000
+        self.assertTrue(acc["cash_counted"])
+
+    def test_face_value_cost_is_flagged(self):
+        d = self._payload(100, "2025-07-09 13:16:44")
+        self.assertEqual(d["cost"]["face_cost_pct"], 100.0)
+        self.assertEqual(next(i for i in d["reliability"]["items"] if i["key"] == "pl")["grade"], "amber")
+
+    def test_real_cost_is_not_flagged(self):
+        d = self._payload(90, "2025-07-09 13:16:44")
+        self.assertEqual(d["cost"]["face_cost_pct"], 0.0)
+        self.assertEqual(next(i for i in d["reliability"]["items"] if i["key"] == "pl")["grade"], "green")
+
+    def test_no_reconciliation_issues_without_a_ledger(self):
+        self.client.force_login(self.pf.user)
+        url = reverse("portfolio")
+        self.assertContains(self.client.get(url), "WACC reconciliation ·")
+        self.pf.ledger_imports.all().delete()
+        self.assertNotContains(self.client.get(url), "WACC reconciliation ·")
+
+    def test_rupee_amounts_use_lakh_commas(self):
+        from core_analysis.templatetags.money import npr
+        self.assertEqual([npr(v) for v in (0, 999, 1000, 100000, "10085212.88", -438417.75, None)],
+                         ["0.00", "999.00", "1,000.00", "1,00,000.00", "1,00,85,212.88", "-4,38,417.75", ""])

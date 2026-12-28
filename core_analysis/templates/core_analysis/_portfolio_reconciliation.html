@@ -1,4 +1,4 @@
-{% if ledger.reconciliation_mismatches %}
+{% if ledger.has_ledger and ledger.reconciliation_mismatches %}
 <details class="pf-reconciliation pf-ledger-collapse" open>
   <summary>
     <span>Holdings/WACC reconciliation · {{ ledger.reconciliation_mismatches|length }} issue{{ ledger.reconciliation_mismatches|length|pluralize }}</span>

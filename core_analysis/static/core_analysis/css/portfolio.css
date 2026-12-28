@@ -980,6 +980,10 @@
 }
 .pf-snap-r2 { color: var(--ink-2); }
 .pf-snap-r4 { min-width: 168px; }
+@media (max-width: 560px) {          /* two lines: name + price + day move, then gain/loss */
+  .pf-snap-card { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .pf-snap-r4 { grid-column: 1 / -1; min-width: 0; justify-content: space-between; }
+}
 .pf-snap-empty { padding: 10px 0; }
 .pf-snapshot .pf-var-note { padding: 0 12px; }
 
@@ -1029,6 +1033,7 @@
 }
 /* Correlation card: keep the pair bars readable when many rows stack up. */
 .pf-corr .pf-fac-srow .pf-sec-name { font-variant-numeric: tabular-nums; }
+.pf-perf, .pf-corr { padding: 10px 12px; }
 
 /* ── Stress scenarios card ───────────────────────────────────────────────── */
 .pf-stress { padding: 10px 12px; }

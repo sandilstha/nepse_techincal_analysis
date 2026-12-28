@@ -67,7 +67,7 @@ LIQUIDITY_RISK_LABELS = {
 # the Statistics desk uses, so one book scores the same on both pages.
 
 CACHE_TTL = 180
-PAYLOAD_VERSION = 11  # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading · 10: adjusted returns, stale day move, thin_names · 11: T-bill risk-free
+PAYLOAD_VERSION = 12  # 7: performance+correlation · 8: pl_snapshot · 9: reliability grading · 10: adjusted returns, stale day move, thin_names · 11: T-bill risk-free · 12: spent cash, face-value cost
 
 # Default investment-policy limits monitored on every portfolio. "warn" raises a
 # watch, "breach" a violation. Sensible institutional defaults tuned for a
@@ -486,6 +486,9 @@ def _cost_summary(rows):
     book = round(sum(r["cost_value"] for r in costed), 2)
     mkt = round(sum(r["value"] for r in costed), 2)
     pl = round(mkt - book, 2)
+    # Meroshare reports Rs 100 (Rs 10 for fund units) until the holder enters what they really
+    # paid. Right for IPO shares, badly wrong for shares bought on the market.
+    face = sum(r["value"] for r in costed if r.get("wacc") in FACE_VALUES)
     return {
         "has_cost": True,
         "covered_count": len(costed),
@@ -493,6 +496,7 @@ def _cost_summary(rows):
         "costed_market_value": mkt,
         "paper_pl": pl,
         "paper_pl_pct": round(100.0 * pl / book, 2) if book else None,
+        "face_cost_pct": round(100.0 * face / mkt, 1) if mkt else 0.0,
     }
 
 
@@ -510,6 +514,8 @@ TRADED_WEAK = 0.60      # 60-90% -> estimate; below that -> unreliable
 BETA_T_OK = 2.0         # |beta / se| below this is statistically indistinct from 0
 STALE_WEIGHT_WARN = 5.0     # % of book in stale names before vol/VaR is flagged
 STALE_WEIGHT_BAD = 20.0
+FACE_VALUES = (100.0, 10.0)  # share / fund unit
+FACE_COST_WARN = 25.0       # % of book costed at face value before P/L is flagged
 
 GRADE_LABELS = {"green": "Reliable", "amber": "Estimate", "red": "High model uncertainty"}
 
@@ -553,7 +559,7 @@ def _holding_quality(rows, stock_ret, stock_wret, index_wret, session_dates):
         r["quality_label"] = GRADE_LABELS[grade]
         r["quality_reasons"] = reasons
         r["traded_sessions"] = traded
-        r["traded_pct"] = round(100.0 * frac, 1) if sessions else None
+        r["traded_pct"] = round(min(100.0 * frac, 100.0), 1) if sessions else None   # the index can miss a day
         r["beta_se"] = round(se, 3) if se is not None else None
         r["beta_t"] = round(tstat, 2) if tstat is not None else None
         r["beta_ci"] = ([round(beta - 1.96 * se, 2), round(beta + 1.96 * se, 2)]
@@ -583,7 +589,7 @@ def _holding_quality(rows, stock_ret, stock_wret, index_wret, session_dates):
     }
 
 
-def _metric_reliability(q, cost_has, perf_ok):
+def _metric_reliability(q, cost_has, perf_ok, face_cost_pct=0.0):
     """Grade each METRIC GROUP by the quality of the data feeding it.
 
     The point of this block is that the desk currently presents a 2-decimal VaR
@@ -646,8 +652,12 @@ def _metric_reliability(q, cost_has, perf_ok):
                  "so no model uncertainty. Note HHI counts names, not economic exposure: "
                  "ten banks score as diversified.")},
         {"key": "pl", "label": "Book value · Unrealised P/L",
-         "grade": "green" if cost_has else "red",
-         "why": ("Arithmetic against the imported WACC cost basis."
+         "grade": g(not cost_has, face_cost_pct >= FACE_COST_WARN),
+         "why": (f"{face_cost_pct:.0f}% of the book has a cost of exactly Rs 100 (Rs 10 for fund "
+                 f"units), the figure Meroshare shows until a purchase price is entered. It is right "
+                 f"for IPO shares; for shares bought on the market the profit is overstated."
+                 if cost_has and face_cost_pct >= FACE_COST_WARN else
+                 "Arithmetic against the imported WACC cost basis."
                  if cost_has else "No WACC cost basis imported, so P/L cannot be computed.")},
     ]
     order = {"red": 0, "amber": 1, "green": 2}
@@ -1619,8 +1629,9 @@ def build_portfolio_payload(portfolio, participation_rate=PARTICIPATION_RATE,
     # needs the finished weights.
     try:
         quality = _holding_quality(rows, stock_ret, stock_wret, index_wret, index_ret.keys())
-        reliability = _metric_reliability(quality, _cost_summary(rows).get("has_cost", False),
-                                          bool(performance.get("ok")))
+        costs_now = _cost_summary(rows)
+        reliability = _metric_reliability(quality, costs_now["has_cost"], bool(performance.get("ok")),
+                                          costs_now.get("face_cost_pct", 0.0))
     except Exception:  # pragma: no cover - grading must never break the desk
         logger.exception("portfolio data-quality grading failed")
         quality, reliability = {}, {"items": [], "overall": "amber", "labels": GRADE_LABELS}
@@ -1631,13 +1642,15 @@ def build_portfolio_payload(portfolio, participation_rate=PARTICIPATION_RATE,
     accounting = ledger_payload(portfolio, fiscal_year=fiscal_year)
     cash_balance = accounting.get("cash_balance")
     unrealized_pl = cost_summary.get("paper_pl")
+    cash_counted = cash_balance is not None and not accounting["bought_after_ledger"]
     accounting.update({
         "unrealized_pl": unrealized_pl,
         "total_pl": (
             round((accounting.get("all_time_performance") or 0.0) + unrealized_pl, 2)
             if unrealized_pl is not None else None
         ),
-        "total_equity": round(total + (cash_balance or 0.0), 2),
+        "cash_counted": cash_counted,
+        "total_equity": round(total + (cash_balance if cash_counted else 0.0), 2),
     })
 
     payload = {
