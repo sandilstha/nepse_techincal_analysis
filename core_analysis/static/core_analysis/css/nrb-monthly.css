@@ -75,8 +75,8 @@
 .nrb-subtabs button { white-space: nowrap; }
 
 /* ---------------------------------------------------------------------------
-   Full-year P&L. The one loud element is the profit track: every bank's likely
-   range on the same scale, with last year marked. Everything else stays quiet. */
+   Projected P&L and dividends. The two P&L sub-tabs add .calm: plain tables, one
+   accent (the sub-tab itself) and no colour except on a fall. */
 .yr { display: grid; gap: var(--sp-6); font-size: .86rem; color: var(--ink-2); }
 .yr h3, .yr h4 { margin: 0; color: var(--ink-1); letter-spacing: 0; text-transform: none; text-wrap: balance; }
 .yr h3 { font-size: var(--fs-lg); font-weight: 700; line-height: 1.25; }
@@ -87,63 +87,7 @@
 .yr-tools, .yr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-6); }
 .yr-tools { margin-bottom: calc(var(--sp-3) * -1); }
 .yr .dsx-select { cursor: pointer; }
-.yr-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .78rem; }
-.yr-key { display: inline-flex; align-items: center; gap: 7px; }
-.yr-key i { position: static !important; transform: none !important; margin: 0 !important; }
-.yr-key .range { width: 26px; }
-
-.yr-list { border-top: 1px solid var(--line); }
-.yr-row { display: grid; grid-template-columns: minmax(150px, 1.15fr) minmax(260px, 3fr) 92px 78px 68px 56px 92px 82px; gap: 0 14px; align-items: center;
-          padding: 9px 10px; border-bottom: 1px solid var(--line-soft); cursor: pointer; font-variant-numeric: tabular-nums; }
-.yr-row:not(.head):hover { background: var(--accent-soft); }
-.yr-row.head { position: sticky; top: 0; z-index: 2; align-items: end; padding-block: 8px 6px; background: var(--surface); border-bottom-color: var(--line); color: var(--ink-3); font-size: .74rem; font-weight: 600; cursor: default; }
-.yr-row .n { text-align: right; }
-.yr-row .best { font-size: 1rem; font-weight: 800; color: var(--ink-1); }
-.yr-row .who { min-width: 0; }
-.yr-row .who button { font-size: .92rem; }
-.yr-row .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yr-scale { display: block; min-width: 0; padding: 0 14px; }
-.yr-scale b { display: block; margin: 0 -14px; font-weight: 600; }
-
-.yr-track { position: relative; display: block; height: 24px; }
-.yr-track i, .yr-key i { position: absolute; top: 50%; display: block; }
-.yr-track::before { content: ""; position: absolute; inset: 50% 0 auto; height: 1px; background: var(--line); }
-.yr .zero { width: 1px; top: 0; height: 100%; background: var(--ink-3); opacity: .55; }
-.yr .range { height: 10px; margin-top: -5px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 34%, var(--surface)); }
-.yr .was { width: 2px; height: 18px; margin: -9px 0 0 -1px; background: var(--ink-1); }
-.yr .dot { width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
-.yr-track.big { height: 44px; }
-.yr-track.big .range { height: 18px; margin-top: -9px; border-radius: 9px; }
-.yr-track.big .was { height: 34px; margin-top: -17px; }
-.yr-track.big .dot { width: 20px; height: 20px; margin: -10px 0 0 -10px; }
-.yr-axis { position: relative; display: block; height: 16px; font-size: .7rem; color: var(--ink-3); }
-.yr-axis i { position: absolute; transform: translateX(-50%); font-style: normal; white-space: nowrap; }
-
-.yr-hero { display: grid; grid-template-columns: minmax(260px, 1fr) auto; gap: var(--sp-5) var(--sp-8); align-items: end; }
-.yr-hero .yr-big { margin: 2px 0 0; font-size: var(--fs-2xl); font-weight: 800; line-height: 1.1; color: var(--ink-1); font-variant-numeric: tabular-nums; }
-.yr-herotrack { grid-column: 1 / -1; padding: 0 16px; }
-.yr-herotrack .yr-legend { margin: 10px -16px 0; }
-.yr-facts { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); margin: 0; }
-.yr-facts dt { font-size: .78rem; color: var(--ink-3); }
-.yr-facts dd { margin: 2px 0 0; font-size: var(--fs-lg); font-weight: 700; color: var(--ink-1); font-variant-numeric: tabular-nums; }
-.yr-facts small { display: block; }
-#nrb-ydoc { display: grid; gap: var(--sp-10); }
-.yr-pair { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--sp-8) var(--sp-10); }
 .yr-block { min-width: 0; }
-
-.yr .lane { position: relative; display: block; height: 18px; }
-.yr .lane i { position: absolute; top: 3px; height: 12px; border-radius: 3px; }
-.yr .lane i.zero { top: 0; height: 100%; border-radius: 0; }
-.yr .lane .up { background: var(--up); }
-.yr .lane .down { background: var(--down); }
-.yr .lane .sum { background: var(--flat); }
-.yr .lane .best { background: var(--accent); }
-.yr .lane .neg { opacity: .45; }
-.yr-bridge { margin-top: var(--sp-3); }
-.yr-bridge .step { display: grid; grid-template-columns: 220px minmax(0, 1fr) 72px; gap: 14px; align-items: center; padding: 4px 0; }
-.yr-bridge b, .yr-year b { text-align: right; font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
-.yr-bridge .total { color: var(--ink-1); font-weight: 700; }
-.yr-bridge .total b { font-weight: 800; }
 
 .yr-scroll { margin-top: var(--sp-3); overflow-x: auto; }
 .yr-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -164,37 +108,72 @@
 .yr-pl .total .yr-open { margin-left: 14px; }
 .yr :is(button, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
-.yr-test .yr-bar { width: 38%; padding-right: 0; }
-.yr-bar i { display: block; height: 12px; border-radius: 3px; background: var(--flat); }
-.yr-test .used td { font-weight: 700; }
-.yr-test .used .yr-bar i { background: var(--accent); }
-.yr-past { display: grid; gap: var(--sp-4); margin-top: var(--sp-3); }
-.yr-year { display: grid; grid-template-columns: 74px minmax(0, 1fr) 60px; gap: 1px 12px; align-items: center; }
-.yr-year strong { color: var(--ink-1); }
-.yr-year > small { grid-column: 2 / -1; }
+/* all sectors: projected P&L and expected dividends */
+.so-table .fc { background: var(--accent-soft); font-weight: 700; }
+.so-table td small { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.so-table td.fc small, .so-table td:not(:first-child) small { margin-left: auto; white-space: normal; }
+.so-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.so-sort:hover { color: var(--ink-1); }
+.yr .so-note { padding: 8px 12px; border-left: 3px solid var(--down); background: var(--down-soft); }
+[aria-busy="true"] > .yr { opacity: .5; }
+
+.calm { gap: var(--sp-5); max-width: 1080px; }
+.calm h3 { font-size: 1.05rem; font-weight: 600; }
+.calm .nrb-stmt-bar .dsx-select { min-width: 0; width: auto; }
+.calm-back { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.calm .nrb-stmt-bar a.calm-back { color: var(--ink-2); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line); }
+.calm .calm-back:hover { color: var(--ink-1); text-decoration-color: currentColor; }
+.calm .yr-scroll { margin-top: 0; }
+.calm .yr-table th { font-weight: 500; }
+.calm .yr-table th, .calm .yr-table td { padding: 7px 10px; }
+.calm .yr-table td { color: var(--ink-2); }
+.calm .yr-table td:first-child, .calm .calm-list td:nth-child(2) { color: var(--ink-1); }
+.calm-list tbody tr { cursor: pointer; }
+.calm-list tbody tr:hover td { background: var(--surface-2); }
+.calm-list .nrb-pick { color: var(--ink-1); font-weight: 600; text-align: left; }
+.calm-list td small { display: inline-block; max-width: 270px; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.calm .calm-list tr.weak td:not(:first-child) { color: var(--ink-3); }
+.calm .nrb-down { font-weight: 400; }
+.calm-facts { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.calm-facts dt { font-size: .76rem; color: var(--ink-3); }
+.calm-facts dd { margin: 2px 0 0; font-size: 1rem; font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.calm-facts small { display: block; }
+.calm .yr-pl .fc { background: none; font-weight: inherit; }
+.calm .yr-pl td.fc { color: var(--ink-1); }
+.calm .yr-pl .total td { font-weight: 600; color: var(--ink-1); }
+.calm .yr-pl .total.best td { border-top: 1px solid var(--ink-3); font-size: inherit; }
+.calm .yr-pl .line td:first-child { padding-left: 24px; }
+.calm .yr-pl .total .yr-open { margin-left: 0; }
+.calm .yr-open::before { content: none; }
+.calm .yr-pl .work td { color: var(--ink-3); }
+.calm #nrb-ydoc { display: grid; gap: var(--sp-5); }
+.calm > *, #nrb-ydoc > * { min-width: 0; }
+.calm-more { border-top: 1px solid var(--line-soft); padding-top: 12px; color: var(--ink-2); }
+.calm-more summary { width: fit-content; color: var(--ink-1); font-weight: 500; cursor: pointer; }
+.calm-more[open] summary { margin-bottom: 10px; }
+.calm-more ol { margin: 0; padding-left: 20px; max-width: 80ch; line-height: 1.6; }
+.calm-more p { font-size: .8rem; }
+.calm-more b { font-weight: 600; }
+.calm .calm-narrow { width: auto; min-width: min(420px, 100%); }
+.calm-narrow .total td { font-weight: 600; }
 
 @media (max-width: 1000px) {
-  .yr-pair, .yr-hero { grid-template-columns: minmax(0, 1fr); }
-  .yr-row.head { display: none; }
-  .yr-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; padding: 12px 4px; }
-  .yr-row .who { grid-column: 1 / 3; }
-  .yr-row .best { order: 1; }
-  .yr-row .grow { order: 2; }
-  .yr-row .yr-scale { order: 3; grid-column: 1 / -1; }
-  .yr-row .n:not(.best):not(.grow) { order: 4; text-align: left; color: var(--ink-1); }
-  .yr-row .n:not(.best):not(.grow)::before { content: attr(data-label); display: block; font-size: .7rem; color: var(--ink-3); }
+  .calm-list td small { display: block; max-width: 190px; margin-left: 0; }
 }
 @media (max-width: 560px) {
-  .yr-bridge .step { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 6px 0; }
-  .yr-bridge .lane { order: 3; grid-column: 1 / -1; }
   .yr-table th, .yr-table td { padding-inline: 7px; }
-  .yr-facts { gap: var(--sp-4) var(--sp-6); }
   /* the projected and last-year columns must fit without scrolling */
   .yr-pl { font-size: .78rem; }
   .yr-pl tr:not(.work) > :nth-child(3) { display: none; }
-  .yr-pl th, .yr-pl td, .yr-test th, .yr-test td { padding-inline: 4px; }
-  .yr-pl th, .yr-pl td:first-child, .yr-test th, .yr-test td:first-child { white-space: normal; }
-  .yr-pl .line td:first-child { padding-left: 18px; }
-  .yr-test .yr-bar { display: none; }
+  .calm .yr-pl :is(th, td) { padding-inline: 3px; }
+  .yr-pl th, .yr-pl td:first-child { white-space: normal; }
+  .calm .yr-pl .line td:first-child { padding-left: 14px; }
   .yr-drv .l { min-width: 190px; }
+  /* last year, range, EPS and P/E are on the company's own page */
+  .calm-list:has(th:nth-child(8)) :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7)) { display: none; }
+  .calm-list:has(th:nth-child(7):last-child) :is(th, td):is(:nth-child(2):not([colspan]), :nth-child(4), :nth-child(6)) { display: none; }
+  .calm .calm-list th, .calm .calm-list td { padding-inline: 5px; }
+  .calm .calm-list :is(td:first-child, th:last-child, td:last-child, td:nth-child(5)) { white-space: normal; }
+  .calm-list td small { max-width: 100px; white-space: nowrap; }
+  .calm-facts { gap: 12px 26px; }
 }

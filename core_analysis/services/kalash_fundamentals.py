@@ -392,6 +392,98 @@ def statement_problem(fs, items, previous=None, mapping=None, same_year=True):
     return ""
 
 
+def looks_like_full_year(items, last_q4):
+    """A Q1 income statement as big as the whole year before it (SMH, Q1 2083/84).
+
+    Three months of depreciation and expenses cannot match twelve; real growth
+    lifts income, not every line at once.
+    """
+    prev = dict(_keys(last_q4))
+    big = compared = 0
+    for kkey, i in _keys(items):
+        p = prev.get(kkey)
+        if p and i["value"] and p["value"] and i["value"] > 0 and p["value"] > 0:
+            compared += 1
+            big += i["value"] > 0.8 * p["value"]
+    return compared >= 5 and big > 0.7 * compared
+
+
+# Kalash's "Reserves and Surplus" leaves out "Other Equity", which our hydro line holds.
+# Learned from the many hydros without other equity, it was wrong for those that have it.
+NOT_SAME_LINE = {"hp_bs_120_reserves"}
+
+# Lines whose figures never match one for one, so learn_mapping cannot find them. Used only
+# to fill a quarter we lack. {sector: {fs: {our code: Kalash keys added, "-" = taken off}}}
+FILL_LINES = {
+    "Manufacturing And Processing": {
+        "BS": {
+            "mfg_bs_110_property_plant_and_equipment": ("2|Property, Plant and Equipment",),
+            "mfg_bs_111_intangible_assets": ("2|Intangible Assets",),
+            "mfg_bs_112_financial_assets": ("2|Investments",),
+            "mfg_bs_120_total_non_current_assets": ("1|Total Non-Current Assets",),
+            "mfg_bs_143_prepaid_loans_advances_deposits_and_other_receivables": ("2|Prepayments#2", "2|Advances#2"),
+            "mfg_bs_145_other_current_assets": ("2|Other Current Assets",),
+            "mfg_bs_150_total_current_assets": ("1|Total Current Assets",),
+            "mfg_bs_310_secured_loan": ("2|Borrowing",),
+            "mfg_bs_313_provisions": ("2|Retirement Benefit Obligation", "2|Provisions and Payables"),
+            "mfg_bs_340_trade_and_other_payables": ("2|Trade Payables",),
+            "mfg_bs_341_borrowings": ("2|Borrowing#2",),
+            "mfg_bs_342_provisions": ("2|Provisions and Payables#2",),
+            "mfg_bs_344_other_current_liabilities": ("2|Other Current Liabilities",),
+        },
+        "IS": {
+            "mfg_is_420_total_income": ("0|Revenue from Operation", "0|Other Income"),
+            "mfg_is_452_administrative_expenses": ("0|Administrative and Operating Expenses",
+                                                   "0|Employee Benefit Expenses"),
+            "mfg_is_484_current": ("1|Current Tax",),
+            "mfg_is_485_deferred": ("1|Deferred Tax",),
+        },
+    },
+    "Hydro Power": {
+        "BS": {
+            "hp_bs_120_reserves": ("0|Total Equity", "-0|Paid up Capital"),
+            "hp_bs_130_long_term_liabilities": ("0|Total Non Current Liabilities",),
+            "hp_bs_140_total_sources_of_funds": ("0|Sources of Fund",),
+            "hp_bs_170_net_fixed_assets": ("0|Property Plant and Equipment (Net)", "0|Intangible Assets"),
+            "hp_bs_190_investments": ("0|Financial Assets (Investments)",),
+            "hp_bs_200_work_in_progress": ("0|Capital Work In Progress",),
+            "hp_bs_220_receivables": ("0|Receivables",),
+            "hp_bs_230_advances_payments_loans_and_deposits": ("0|Other Current Assets", "0|Financial Assets"),
+            "hp_bs_260_short_term_liabilities": ("0|Total Current Liabilities (B)",),
+            "hp_bs_280_total_short_term_liabilities": ("0|Total Current Liabilities (B)",),
+            "hp_bs_290_application_of_funds": ("0|Application of Fund",),
+        },
+    },
+    "Microfinance": {
+        "BS": {
+            "mf_bs_120_reserves_and_surplus": ("0|Total Equity", "-1|Share Capital"),
+            "mf_bs_170_other_liabilities": ("1|Provisions", "1|Other Liabilities", "1|Deferred Tax Liabilities"),
+            "mf_bs_210_cash_and_bank_balance": (
+                "1|Cash and Cash Equivalent", "1|Statutory Balances and due from Nepal Rastra Bank",
+                "1|Placement with Bank & Financial Institutions"),
+            "mf_bs_230_investments": ("1|Investment Securities",),
+            "mf_bs_240_loan_and_advances": ("1|Loans and Advances to Customers",
+                                            "1|Loan and advances to MFIs & Cooperatives"),
+            "mf_bs_260_fixed_assets": ("1|Property and Equipment", "1|Goodwill and Intangible Assets"),
+            "mf_bs_280_other_assets": ("1|Current Tax Assets", "1|Deferred Tax Assets", "1|Other Assets"),
+        },
+    },
+}
+
+
+def fill_lines(sector, fs, items):
+    """{our code: figure} for a quarter we lack, from FILL_LINES. Lines Kalash lacks are left out."""
+    have = dict(_keys(items))
+    out = {}
+    for code, keys in FILL_LINES.get(sector, {}).get(fs, {}).items():
+        first = have.get(keys[0].lstrip("-"))
+        if not first or first["value"] is None:
+            continue
+        out[code] = round(sum((-1 if k.startswith("-") else 1) * float((have.get(k.lstrip("-")) or {}).get("value") or 0)
+                              for k in keys), 4)
+    return out
+
+
 def _figure_problem(new, old):
     if old in (None, 0):
         return ""
@@ -498,22 +590,29 @@ def apply(tickers=None, mapping=None, dry_run=False, details=None):
     try:
         for t, fs, fy, q, items in sorted(stmts, key=lambda s: (s[0], s[1], s[2], s[3])):
             sector = sectors.get(t)
-            lines = (mapping.get(sector) or {}).get(fs) or {}
+            lines = {k: c for k, c in ((mapping.get(sector) or {}).get(fs) or {}).items()
+                     if c not in NOT_SAME_LINE}
             if not lines:
                 counts["no mapping"] += 1
                 continue
             prev_key = (t, fs, fy, q - 1) if q > 1 else (t, fs, _previous_year(fy), 4)
             problem = statement_problem(fs, items, by_period.get(prev_key), lines, same_year=q > 1)
+            if not problem and fs == "IS" and q == 1 and by_period.get(prev_key) \
+                    and looks_like_full_year(items, by_period[prev_key]):
+                problem = "as large as the whole year before (should be three months)"
             if problem:
                 counts["statements refused"] += 1
             mine = ours.get((t, fy, q, fs), {})
-            if not mine and len(set(lines.values())) < MIN_FILL * len(template(sector, fs)):
+            extra = fill_lines(sector, fs, items) if not mine and not problem else {}
+            if not mine and len(set(lines.values()) | set(extra)) < MIN_FILL * len(template(sector, fs)):
                 counts["quarters skipped (too few lines)"] += 1
                 continue
             anchor_agrees = _anchor_agrees(fs, items, lines, mine)
             capital = _listed_capital(t) if fs == "BS" and newest.get(t) == (fy, q) else None
-            for kkey, i in _keys(items):
-                code, v = lines.get(kkey), i["value"]
+            figures = [(lines.get(kkey), i["value"], i["name"]) for kkey, i in _keys(items)]
+            figures += [(c, v, "worked out from Kalash lines") for c, v in extra.items()
+                        if c not in set(lines.values())]
+            for code, v, name in figures:
                 if code is None or v is None:
                     continue
                 v = round(float(v), 4)
@@ -533,7 +632,7 @@ def apply(tickers=None, mapping=None, dry_run=False, details=None):
                         reason = "paid-up capital off the listed shares"
                 if reason:
                     if old is not None:
-                        log(key, i["name"], old, v, "rejected", reason)
+                        log(key, name, old, v, "rejected", reason)
                         counts["refused"] += 1
                     continue
                 if old is None:
@@ -554,7 +653,7 @@ def apply(tickers=None, mapping=None, dry_run=False, details=None):
                         FS.objects.filter(ticker=t, fiscal_year_ad=fy, quarter=q, fs_type=fs, item_code=code,
                                           data_source="PUBLISHED").update(amount=v, remarks=REMARK)
                     counts["replaced"] += 1
-                log(key, i["name"], old, v, "applied")
+                log(key, name, old, v, "applied")
     finally:
         with connection.cursor() as cur:
             cur.execute("SET FOREIGN_KEY_CHECKS=1")

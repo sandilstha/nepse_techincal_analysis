@@ -12,6 +12,7 @@
   <link rel="stylesheet" media="print" onload="this.media='all'"
         href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="{% static 'core_analysis/css/nrb-monthly.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/company-fundamentals.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
@@ -46,6 +47,9 @@
   {% endcomment %}
   <div class="dsx-tabs" role="tablist">
     <button class="dsx-tab active" data-tab="industry" role="tab">Industry Analysis</button>
+    <button class="dsx-tab" data-tab="company" role="tab">Company Fundamentals</button>
+    <button class="dsx-tab" data-tab="compare" role="tab">Sector Comparison</button>
+    <button class="dsx-tab" data-tab="value" role="tab">Intrinsic Value</button>
     <button class="dsx-tab" data-tab="smart" role="tab">Smart Stock Score</button>
     <button class="dsx-tab" data-tab="morningstar" role="tab">Morning Star</button>
     <button class="dsx-tab" data-tab="grading" role="tab">Sector Grading</button>
@@ -96,6 +100,90 @@
       <div class="dsx-table-wrap"><table class="dsx-table ia-matrix" id="ia-table"></table></div>
       <div class="dsx-ad-note" id="ia-note"></div>
     </div>
+  </section>
+
+  <!-- ── Company fundamentals ──────────────────────────────────────────── -->
+  <section class="dsx-panel" id="panel-company">
+    <div class="dsx-controls cf-tools">
+      <label class="dsx-field">Company
+        <input id="cf-co-input" class="dsx-select" list="cf-co-list" autocomplete="off" spellcheck="false" placeholder="Symbol or name">
+        <datalist id="cf-co-list"></datalist>
+      </label>
+      <div class="dsx-seg" data-cf="basis" role="group" aria-label="Profit used for EPS, P/E, ROE and ROA">
+        <button type="button" class="dsx-pill active" data-val="ttm" aria-pressed="true">Last 12 months</button>
+        <button type="button" class="dsx-pill" data-val="ann" aria-pressed="false">Annualised</button>
+      </div>
+      <div class="dsx-seg" data-cf="fs" role="group" aria-label="Statement">
+        <button type="button" class="dsx-pill active" data-val="KS" aria-pressed="true">Key stats</button>
+        <button type="button" class="dsx-pill" data-val="IS" aria-pressed="false">Income statement</button>
+        <button type="button" class="dsx-pill" data-val="BS" aria-pressed="false">Balance sheet</button>
+      </div>
+      <div class="dsx-seg" data-cf="view" role="group" aria-label="Quarterly or yearly">
+        <button type="button" class="dsx-pill active" data-val="q" aria-pressed="true">Quarterly</button>
+        <button type="button" class="dsx-pill" data-val="y" aria-pressed="false">Yearly</button>
+      </div>
+      <div class="dsx-seg" data-cf="alone" role="group" aria-label="Year to date or each quarter" hidden>
+        <button type="button" class="dsx-pill active" data-val="0" aria-pressed="true">Year to date</button>
+        <button type="button" class="dsx-pill" data-val="1" aria-pressed="false">Each quarter</button>
+      </div>
+      <label class="dsx-field">Periods
+        <select id="cf-co-n" class="dsx-select" style="min-width:90px">
+          <option>5</option><option selected>8</option><option>12</option><option value="all">All</option>
+        </select>
+      </label>
+      <button type="button" id="cf-co-csv" class="dsx-csv" disabled>Download CSV</button>
+    </div>
+    <div class="cf-body" id="cf-co-body"><p class="cf-empty">Loading…</p></div>
+  </section>
+
+  <!-- ── Sector comparison ─────────────────────────────────────────────── -->
+  <section class="dsx-panel" id="panel-compare">
+    <div class="dsx-controls cf-tools">
+      <label class="dsx-field">Sector
+        <select id="cf-se-sector" class="dsx-select">
+          {% for s in sectors %}<option value="{{ s.sector }}">{{ s.sector }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="dsx-seg" data-cf="basis" role="group" aria-label="Profit used for EPS, P/E, ROE and ROA">
+        <button type="button" class="dsx-pill active" data-val="ttm" aria-pressed="true">Last 12 months</button>
+        <button type="button" class="dsx-pill" data-val="ann" aria-pressed="false">Annualised</button>
+      </div>
+      <div class="dsx-seg" data-cf="group" role="group" aria-label="Columns">
+        <button type="button" class="dsx-pill active" data-val="key" aria-pressed="true">Key figures</button>
+        <button type="button" class="dsx-pill" data-val="own" aria-pressed="false">Banking ratios</button>
+        <button type="button" class="dsx-pill" data-val="size" aria-pressed="false">Size and growth</button>
+        <button type="button" class="dsx-pill" data-val="all" aria-pressed="false">All</button>
+      </div>
+      <button type="button" id="cf-se-csv" class="dsx-csv" disabled>Download CSV</button>
+    </div>
+    <div class="cf-body" id="cf-se-body"><p class="cf-empty">Loading…</p></div>
+  </section>
+
+  <!-- ── Intrinsic value ───────────────────────────────────────────────── -->
+  <section class="dsx-panel" id="panel-value">
+    <div class="dsx-controls cf-tools">
+      <label class="dsx-field">Company
+        <input id="cf-iv-input" class="dsx-select" list="cf-co-list" autocomplete="off" spellcheck="false" placeholder="Symbol or name">
+      </label>
+      <label class="dsx-field">Sector
+        <select id="cf-iv-sector" class="dsx-select">
+          <option value="">All sectors</option>
+          {% for s in sectors %}<option value="{{ s.sector }}">{{ s.sector }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="dsx-field">Verdict
+        <select id="cf-iv-verdict" class="dsx-select">
+          <option value="">All verdicts</option>
+          <option>Undervalued</option><option>Fairly valued</option><option>Overvalued</option><option>Loss-making</option><option>Not enough data</option>
+        </select>
+      </label>
+      <div class="dsx-seg" data-cf="ivview" role="group" aria-label="Columns">
+        <button type="button" class="dsx-pill active" data-val="verdict" aria-pressed="true">Verdict</button>
+        <button type="button" class="dsx-pill" data-val="methods" aria-pressed="false">Value by method</button>
+      </div>
+      <button type="button" id="cf-iv-csv" class="dsx-csv" disabled>Download CSV</button>
+    </div>
+    <div id="cf-iv-body"><p class="cf-empty">Loading…</p></div>
   </section>
 
   <!-- ── Smart Stock Score (CAN SLIM) ──────────────────────────────────── -->
@@ -192,10 +280,15 @@
       <button type="button" role="tab" id="nrb-st-rank" aria-selected="true" aria-controls="nrb-rank-host">Monthly figures</button>
       <button type="button" role="tab" id="nrb-st-test" aria-selected="false" aria-controls="nrb-test-host">Quarter forecast</button>
       <button type="button" role="tab" id="nrb-st-year" aria-selected="false" aria-controls="nrb-year-host">Full-year P&amp;L</button>
+      <button type="button" role="tab" id="nrb-st-pl" aria-selected="false" aria-controls="nrb-pl-host">P&amp;L, all sectors</button>
+      <button type="button" role="tab" id="nrb-st-dv" aria-selected="false" aria-controls="nrb-dv-host">Dividends, all sectors</button>
     </div>
     <div id="nrb-rank-host" role="tabpanel" aria-labelledby="nrb-st-rank"></div>
     <div id="nrb-test-host" role="tabpanel" aria-labelledby="nrb-st-test" hidden></div>
     <div id="nrb-year-host" role="tabpanel" aria-labelledby="nrb-st-year" hidden></div>
+    <div id="nrb-pl-host" role="tabpanel" aria-labelledby="nrb-st-pl" hidden></div>
+    <div id="nrb-dv-host" role="tabpanel" aria-labelledby="nrb-st-dv" hidden></div>
+    <script type="application/json" id="so-sectors">[{% for s in sectors %}"{{ s.sector|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]</script>
   </section>
 
   <!-- ── Hydropower (DoED royalty register: plants, monthly energy sales, map) ── -->
@@ -587,11 +680,14 @@
   };
 </script>
 <script defer src="{% static 'core_analysis/js/fundamentals-desk.js' %}?v={{ asset_version }}"></script>
+<script>window.CF_CONFIG = { company: "{% url 'company_fundamentals_api' %}", sector: "{% url 'sector_comparison_api' %}", value: "{% url 'intrinsic_value_api' %}" };</script>
+<script defer src="{% static 'core_analysis/js/company-fundamentals.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/canslim.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/morningstar.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/sector-grading.js' %}?v={{ asset_version }}"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script defer src="{% static 'core_analysis/js/hydro-desk.js' %}?v={{ asset_version }}"></script>
+<script defer src="{% static 'core_analysis/js/sector-outlook.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/nrb-monthly.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/daily-checklist.js' %}?v={{ asset_version }}"></script>
 <script defer src="{% static 'core_analysis/js/debenture-auction.js' %}?v={{ asset_version }}"></script>

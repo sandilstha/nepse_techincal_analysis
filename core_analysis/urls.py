@@ -34,8 +34,9 @@ from .views import (
     market_cycle_sop_view,
 )
 from .seasonal_views import seasonal_export
+from .company_fundamentals_views import company_fundamentals_api, intrinsic_value_api, sector_comparison_api
 from .grading_views import sector_grading_api
-from .nrb_views import nrb_bank_api, nrb_forecast_statement_api, nrb_forecast_test_api, nrb_full_year_api, nrb_ranking_api
+from .nrb_views import nrb_bank_api, nrb_forecast_statement_api, nrb_forecast_test_api, nrb_full_year_api, nrb_ranking_api, sector_outlook_api
 from .order_flow_views import order_flow_api, order_flow_stock_api, order_flow_view
 from .dividend_views import expected_dividends_view, proposed_dividends_view
 from .quant_views import quant_corr_api, quant_forecast_api, quant_forecast_excel, quant_desk_view, quant_profile_api, quant_screen_api
@@ -156,6 +157,7 @@ urlpatterns = [
     path('nrb/api/bank/', nrb_bank_api, name='nrb_bank_api'),
     path('nrb/api/ranking/', nrb_ranking_api, name='nrb_ranking_api'),
     path('nrb/api/forecast-statement/', nrb_forecast_statement_api, name='nrb_forecast_statement_api'),
+    path('nrb/api/outlook/', sector_outlook_api, name='sector_outlook_api'),
     path('nrb/api/full-year/', nrb_full_year_api, name='nrb_full_year_api'),
     path('nrb/api/forecast-test/', nrb_forecast_test_api, name='nrb_forecast_test_api'),
     path('hydro/', hydro_desk_view, name='hydro_desk'),
@@ -181,6 +183,9 @@ urlpatterns = [
     path('fundamentals/matrix/', fundamental_matrix_api, name='fundamental_matrix_api'),
     path('fundamentals/model/', fundamental_model_api, name='fundamental_model_api'),
     path('fundamentals/morningstar/', morningstar_scan_api, name='morningstar_scan_api'),
+    path('fundamentals/company/', company_fundamentals_api, name='company_fundamentals_api'),
+    path('fundamentals/sector-compare/', sector_comparison_api, name='sector_comparison_api'),
+    path('fundamentals/intrinsic/', intrinsic_value_api, name='intrinsic_value_api'),
     path('fundamentals/grading/', sector_grading_api, name='sector_grading_api'),
     path('fundamentals/checklist/', daily_checklist_api, name='daily_checklist_api'),
     path('fundamentals/auction/', debenture_auction_api, name='debenture_auction_api'),

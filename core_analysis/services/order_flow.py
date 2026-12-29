@@ -28,10 +28,13 @@ Setup (per stock, chosen timeframe, previous session + today), smart-money style
   OB              order block: the last opposite candle before the move that broke structure
   SWEEP           a bar that pokes past the last swing and closes back inside (stops taken)
   RETEST          price has come back into the order block since and held it
-Levels: classic floor pivots from the previous session (P, R1-R3, S1-S3); past R3/S3
-there is no target and no reward-to-risk. Zone = the order
-block if there is one, else the day's VWAP to the last price. Stop just beyond the zone,
-target the next pivot beyond R1/S1; risk and reward-to-risk from those.
+Levels: support and resistance from the daily chart's turning points over about six months
+(``support_resistance``). One session's floor pivots were used before: tested on 19,644 past
+stock-days their S1-R1 gap was 2.5% and only 16% held the next five closes, against 9.2% and
+76% here. (A wider gap holds more by itself: prices turned at these levels no more often
+than at random ones as far away, so read them as a map, not as a signal.)
+Zone = the order block if there is one, else the day's VWAP to the last price. Stop just
+beyond the zone; targets R1 and R2 (S1, S2 in a fall); reward-to-risk is to the first.
 """
 from __future__ import annotations
 
@@ -41,7 +44,7 @@ from datetime import date, timedelta
 
 from django.core.cache import cache
 
-PAYLOAD_VERSION = 1
+PAYLOAD_VERSION = 3
 CACHE_LIVE, CACHE_PAST = 30, 3600
 TIMEFRAMES = (5, 15, 30, 45)
 DAY_START = 11 * 60            # continuous session; pre-open trades (10:45-11:00) join the first bar
@@ -51,6 +54,8 @@ MIN_TURNOVER = 1_000_000       # Rs 10 lakh traded before a stock is ranked
 LIST_SIZE = 20
 SWING = 2
 PROFILE_BINS = 18
+LEVEL_DAYS, MIN_LEVEL_DAYS = 120, 10     # sessions behind support and resistance
+LEVEL_SWING = 3                # a turning point tops (undercuts) this many sessions either side
 
 _memo = {}                     # day -> (n trades, per-stock rows, source, trades); newest few days
 
@@ -184,10 +189,54 @@ def structure(bs):
             "swing_hi": [bs[k][2] for k in hi][-3:], "swing_lo": [bs[k][3] for k in lo][-3:]}
 
 
-def _pivots(h, l, c):
-    p = (h + l + c) / 3
-    return {"P": p, "R1": 2 * p - l, "S1": 2 * p - h, "R2": p + (h - l), "S2": p - (h - l),
-            "R3": h + 2 * (p - l), "S3": l - 2 * (h - p)}
+def support_resistance(daily, price):
+    """{"S1", "S2", "R1", "R2", "est"} around ``price`` from daily (high, low, close) rows, oldest first.
+
+    Levels are the turning points (and the highest / lowest price) of the last LEVEL_DAYS
+    sessions; turning points within half a normal day's range of each other are one level.
+    S1 / R1 are the nearest at least one normal day's range (ATR) from the price, S2 / R2 the
+    next at least that far on. Where the price has none left, 1.5 ATR steps stand in (``est``).
+    """
+    daily = daily[-LEVEL_DAYS:]
+    if len(daily) < MIN_LEVEL_DAYS:
+        return None
+    ranges = [max(h, c0) - min(l, c0) for (h, l, _c), (_h, _l, c0) in zip(daily[1:], daily)][-14:]
+    atr = max(sum(ranges) / len(ranges), price * 0.005)
+    k = LEVEL_SWING
+    points = [max(d[0] for d in daily), min(d[1] for d in daily)]
+    for i in range(k, len(daily) - k):
+        around = daily[i - k:i] + daily[i + 1:i + k + 1]
+        if daily[i][0] >= max(d[0] for d in around):
+            points.append(daily[i][0])
+        if daily[i][1] <= min(d[1] for d in around):
+            points.append(daily[i][1])
+    groups = []
+    for v in sorted(points):
+        if groups and v - groups[-1][0] <= atr / 2:
+            groups[-1].append(v)
+        else:
+            groups.append([v])
+    found = [sum(g) / len(g) for g in groups]
+    out = {"est": []}
+    for side, d in (("R", 1), ("S", -1)):
+        at = price
+        for n in ("1", "2"):
+            beyond = [v for v in found if (v - at) * d >= atr]
+            if not beyond:
+                out["est"].append(side + n)
+            at = min(beyond, key=lambda v: abs(v - at)) if beyond else at + d * 1.5 * atr
+            out[side + n] = at
+    return out
+
+
+def _daily(sym, day, prev_day, prev):
+    """Adjusted (high, low, close) of the sessions before ``day``, in that day's own prices."""
+    from core_analysis.models import AdjustedPrice as P
+    rows = list(P.objects.filter(symbol=sym, business_date__lt=day).order_by("-business_date")
+                .values_list("business_date", "high_price_adj", "low_price_adj", "close_price_adj")[:LEVEL_DAYS])[::-1]
+    # On a book-close day NEPSE lowers the previous close: bring the older prices down with it.
+    k = prev / float(rows[-1][3]) if rows and prev and rows[-1][3] and rows[-1][0] == prev_day else 1
+    return [(float(h) * k, float(l) * k, float(c) * k) for _d, h, l, c in rows if h and l and c]
 
 
 def _previous_session(day):
@@ -407,15 +456,15 @@ def detail(day, sym, tf=15, _given=None):
     bs = old + today
     st = structure(bs)
     hlc = _prev_hlc(prev_day).get(sym)
-    piv = _pivots(*hlc) if hlc else None
     last = rows[-1][2]
     qty = sum(q for _m, q, _r in rows)
     vwap = sum(q * r for _m, q, r in rows) / qty if qty else last
     prev = mr._official_prev(day).get(sym) or (hlc[2] if hlc else None)
+    lv = support_resistance(_daily(sym, day, prev_day, prev), last)
     d = 1 if prev and last > prev else -1 if prev and last < prev else 0
     ob = st["ob"] if st["ob"] and st["ob"]["dir"] == (d or st["ob"]["dir"]) else None
     zone = (ob["lo"], ob["hi"]) if ob else (min(vwap, last), max(vwap, last))
-    levels = trade_plan(d, last, zone, piv)
+    plan = trade_plan(d, last, zone, lv)
     flags = {"SWEEP": st["sweep"] == d and d != 0, "CHoCH": st["choch"] == d and d != 0,
              "OB": bool(ob), "RETEST": st["retest"] == d and d != 0, "BOS": st["bos"] == d and d != 0}
     return {
@@ -425,28 +474,26 @@ def detail(day, sym, tf=15, _given=None):
         "events": [dict(e, i=e["i"]) for e in st["events"][-6:]],
         "ob": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in ob.items()} if ob else None,
         "flags": flags, "flag_count": sum(flags.values()),
-        "pivots": {k: round(v, 2) for k, v in piv.items()} if piv else None,
+        "levels": {k: v if k == "est" else round(v, 2) for k, v in lv.items()} if lv else None,
         "zone": [round(zone[0], 2), round(zone[1], 2)],
-        **levels,
+        **plan,
     }
 
 
-def trade_plan(d, last, zone, piv):
+def trade_plan(d, last, zone, lv):
     """Stop, targets, risk % and reward:risk for the stock's direction."""
-    if not piv or not d:
+    if not lv or not d:
         return {"stop": None, "targets": [], "risk_pct": None, "rr": None}
     if d > 0:
-        stop = zone[0] * 0.998 if zone[0] < last else piv["S1"]
-        ups = sorted(v for k, v in piv.items() if k in ("P", "R1", "R2", "R3") and v > last * 1.001)
-        targets = ups[:2]
+        stop = zone[0] * 0.998 if zone[0] < last else lv["S1"]
+        targets = [lv["R1"], lv["R2"]]
         risk = last - stop
-        reward = targets[-1] - last if targets else 0
+        reward = targets[0] - last
     else:
-        stop = zone[1] * 1.002 if zone[1] > last else piv["R1"]
-        downs = sorted((v for k, v in piv.items() if k in ("P", "S1", "S2", "S3") and v < last * 0.999), reverse=True)
-        targets = downs[:2]
+        stop = zone[1] * 1.002 if zone[1] > last else lv["R1"]
+        targets = [v for v in (lv["S1"], lv["S2"]) if v > 0]
         risk = stop - last
-        reward = last - targets[-1] if targets else 0
+        reward = last - targets[0] if targets else 0
     rr = reward / risk if risk > 0 and reward > 0 else None
     return {"stop": round(stop, 2), "targets": [round(t, 2) for t in targets],
             "risk_pct": round(risk / last * 100, 2) if risk > 0 else None,

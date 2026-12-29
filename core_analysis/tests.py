@@ -5348,8 +5348,12 @@ class QuantDeskPageTests(TestCase):
         from core_analysis.services import accumulation
         ComputedResult.objects.create(key="forecast|OLD", stamp="x", payload="{}")
         out = StringIO()
-        with patch.object(accumulation, "SAVED_RANGES", ()):            # the raw floor sheet table is not in the test database
+        from core_analysis.services import intrinsic_value
+        # the raw floor sheet and statement tables are not in the test database
+        with patch.object(accumulation, "SAVED_RANGES", ()), patch.object(intrinsic_value, "saved_stamp", return_value="s"), \
+                patch.object(intrinsic_value, "inputs", return_value={"ok": True}) as inputs:
             call_command("build_saved_results", stdout=out)
+        inputs.assert_called_once_with()
         self.assertEqual(set(ComputedResult.objects.values_list("key", flat=True)),
                          {"screen|1Y", "screen|2Y", "screen|3Y", "screen|ALL"})
         self.assertIn("1 old forecast(s) removed", out.getvalue())
@@ -5469,6 +5473,21 @@ class KalashFundamentalsTests(TestCase):
         self.assertFalse(kf._fits_neighbours(388e6, 23.9e3, [None, 0]))
 
 
+class NonEquitySymbolTests(TestCase):
+    def test_fund_listed_under_a_bank_sector_is_not_a_stock(self):
+        from django.core.cache import cache
+
+        from core_analysis.models import CompanyProfile, ListedShares
+        from core_analysis.services.accumulation import _non_equity_symbols
+        for sym, name, kind in (("LSH12", "LS Horizon 12", "CDS"), ("LSL", "Laxmi Sunrise Bank Limited", "EQ"),
+                                ("NEWCO", "Newly Listed Limited", "")):
+            CompanyProfile.objects.create(symbol=sym, security_name=name, sector_name="Commercial Banks")
+            ListedShares.objects.create(symbol=sym, instrument=kind, listed_shares=1000)
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.assertEqual(_non_equity_symbols(), {"LSH12"})
+
+
 class OrderFlowTests(SimpleTestCase):
     """Order Flow board: bars, smart-money structure, trade plan and the API."""
 
@@ -5491,14 +5510,27 @@ class OrderFlowTests(SimpleTestCase):
         self.assertEqual(st["ob"]["dir"], 1)
         self.assertLess(bs[st["ob"]["i"]][4], bs[st["ob"]["i"]][1])      # a down candle
 
-    def test_trade_plan_stops_below_the_zone_and_targets_the_next_pivots(self):
+    def test_support_and_resistance_are_turning_points_a_days_move_away(self):
         from core_analysis.services import order_flow as of
-        piv = of._pivots(110.0, 100.0, 105.0)     # P 105, R1 110, R2 115, R3 120
+        path = [100, 104, 108, 112, 116, 120, 116, 112, 108, 104, 100, 96, 92, 90, 92, 96, 100, 104, 106, 104, 102, 100, 102, 103]
+        daily = [(p + 1.0, p - 1.0, float(p)) for p in path]
+        lv = of.support_resistance(daily, 103.0)
+        self.assertEqual((lv["S1"], lv["R1"], lv["R2"]), (89.0, 107.0, 121.0))
+        self.assertEqual(lv["est"], ["S2"])                       # nothing traded below 89
+        self.assertLess(lv["S2"], 89.0)
+        top = of.support_resistance(daily, 130.0)                 # above everything: resistance can only be estimated
+        self.assertEqual(top["est"], ["R1", "R2"])
+        self.assertEqual(top["S1"], 121.0)
+        self.assertIsNone(of.support_resistance(daily[:5], 103.0))
+
+    def test_trade_plan_stops_below_the_zone_and_targets_the_next_levels(self):
+        from core_analysis.services import order_flow as of
+        piv = {"S2": 95.0, "S1": 100.0, "R1": 110.0, "R2": 115.0, "est": []}
         plan = of.trade_plan(1, 106.0, (104.0, 105.0), piv)
         self.assertAlmostEqual(plan["stop"], 103.79, places=2)
         self.assertEqual(plan["targets"], [110.0, 115.0])
-        self.assertEqual(plan["rr"], round((115 - 106) / (106 - 103.792), 1))
-        self.assertEqual(of.trade_plan(1, 130.0, (128.0, 129.0), piv)["targets"], [])   # past R3
+        self.assertEqual(plan["rr"], round((110 - 106) / (106 - 103.792), 1))
+        self.assertEqual(of.trade_plan(-1, 106.0, (107.0, 108.0), piv)["targets"], [100.0, 95.0])
 
     def test_api_returns_the_board_and_a_stock(self):
         from core_analysis.services import order_flow as of
@@ -6126,3 +6158,273 @@ class BankSpreadTests(TestCase):
         store("SBL", {"2083-08": {"spread": 3.45, "base_rate": 4.8}}, "site")          # agrees / disagrees
         r = BankSpread.objects.get(symbol="SBL", period="2083-08")
         self.assertEqual((r.origin, float(r.base_rate), r.base_origin), ("site", 4.9, "file"))
+
+
+class CompanyFundamentalsTests(TestCase):
+    """Fundamentals -> Company fundamentals and Sector comparison."""
+
+    HYDRO = {"hp_bs_100_paid_up_capital": 1000.0, "hp_bs_110_share_premium": 50.0, "hp_bs_120_reserves": 40.0,
+             "hp_bs_130_long_term_liabilities": 500.0, "hp_bs_140_total_sources_of_funds": 1700.0,
+             "hp_bs_280_total_short_term_liabilities": 100.0, "hp_bs_290_application_of_funds": 1700.0,
+             "hp_is_400_income_from_sale_of_energy": 400.0, "hp_is_490_net_profit": 60.0}
+
+    def test_hydro_reserves_come_from_the_balance(self):
+        from core_analysis.services import company_fundamentals as cf
+        items = cf.balance_reserves(dict(self.HYDRO))
+        self.assertEqual(items["hp_bs_120_reserves"], 150.0)        # filed 40 left out other equity
+        self.assertEqual(cf.assets_of(items), 1800.0)               # current liabilities added back
+
+    def test_twelve_months_and_annualised_profit(self):
+        from core_analysis.services import company_fundamentals as cf
+        self.assertEqual(cf.twelve_months(60, 1, 100, 40), 120)
+        self.assertEqual(cf.twelve_months(60, 4, None, None), 60)
+        self.assertIsNone(cf.twelve_months(60, 1, None, 40))
+        items = cf.balance_reserves(dict(self.HYDRO))
+        r = cf.company_row(items, {"hp_is_490_net_profit": 40.0}, {"hp_is_490_net_profit": 100.0}, 1, 240.0,
+                           10.0, 0.0, 100.0, 5.0, {}, "general", "company")
+        self.assertEqual((r["ttm"]["eps"], r["ann"]["eps"], r["bvps"]), (12.0, 24.0, 120.0))
+        self.assertEqual((r["ttm"]["pe"], r["pb"]), (20.0, 2.0))
+        self.assertAlmostEqual(r["profit_growth"], 0.5)
+        self.assertAlmostEqual(r["net_margin"], 0.15)
+
+    def test_a_loss_has_no_pe_and_growth_from_a_loss_is_blank(self):
+        from core_analysis.services import company_fundamentals as cf
+        items = cf.balance_reserves({**self.HYDRO, "hp_is_490_net_profit": -10.0})
+        r = cf.company_row(items, {"hp_is_490_net_profit": -5.0}, {"hp_is_490_net_profit": -20.0}, 1, 240.0,
+                           10.0, 0.0, 100.0, None, {}, "general", "company")
+        self.assertIsNone(r["ttm"]["pe"])
+        self.assertIsNone(r["profit_growth"])
+
+    def test_unknown_names_answer_404(self):
+        from unittest.mock import patch
+        with patch("core_analysis.services.company_fundamentals.company", return_value={"ok": False, "error": "none"}) as c:
+            self.assertEqual(self.client.get("/fundamentals/company/?symbol=nope").status_code, 404)
+        c.assert_called_once_with("NOPE")
+        self.assertEqual(self.client.get("/fundamentals/sector-compare/?sector=Nope").status_code, 404)
+
+    def test_preference_dividend_comes_off_eps_and_roe(self):
+        from core_analysis.services import company_fundamentals as cf
+        items = {"cb_bs_100_share_capital": 1000.0, "cb_bs_110_paid_up_capital": 1000.0, "cb_bs_120_total_equity": 2000.0, "cb_is_400_net_profit": 200.0}
+        row = lambda **kw: cf.company_row(items, {}, {}, 4, 300.0, 10.0, 0.0, 100, None, {}, "bank", "bank", **kw)
+        plain, after = row(), row(pref_dividend=50.0)
+        self.assertAlmostEqual(plain["ann"]["eps"], 20.0)
+        self.assertAlmostEqual(after["ann"]["eps"], 15.0)
+        self.assertAlmostEqual(after["ann"]["roe"] / plain["ann"]["roe"], 0.75)
+
+    def test_kalash_fill_lines_and_full_year_check(self):
+        from core_analysis.services import kalash_fundamentals as kf
+        line = lambda n, v: {"name": n, "level": 0, "value": v}
+        got = kf.fill_lines("Hydro Power", "BS", [line("Paid up Capital", 300.0), line("Total Equity", 280.0),
+                                                 line("Sources of Fund", 460.0)])
+        self.assertEqual(got, {"hp_bs_120_reserves": -20.0, "hp_bs_140_total_sources_of_funds": 460.0})
+        year = [line(n, 100.0) for n in "abcdef"]
+        self.assertTrue(kf.looks_like_full_year([line(n, 98.0) for n in "abcdef"], year))
+        self.assertFalse(kf.looks_like_full_year([line(n, 27.0) for n in "abcdef"], year))
+
+
+class IntrinsicValueTests(SimpleTestCase):
+    """Fundamentals -> Intrinsic value (services/intrinsic_value.py)."""
+
+    @staticmethod
+    def _x(**over):
+        """A bank with 1 crore shares: EPS 20, book value 160, ROE 12.5%, price 400."""
+        return {"s": "AAA", "sector": "Commercial Banks", "financial": True, "shares": 10000.0, "eps": 20.0, "bvps": 160.0, "roe": 0.125,
+                "sales": 50.0, "eps_avg": 18.0, "growth": (0.05, 0.05, 2022), "forward": 22.0, "dividend": 10.0, "cash_payout": 0.4,
+                "intangible": 20000.0, "current": None, "liabilities": None, "cash_flows": [], "last_year": 2025, "price": 400.0, **over}
+
+    MED = {"Commercial Banks": {"pe": (15.0, 19, False), "pb": (1.5, 19, False), "ps": (4.0, 19, False)}}
+
+    def _values(self, x, **kw):
+        from core_analysis.services import intrinsic_value as iv
+        return {m["key"]: m for m in iv.methods(x, 0.045, self.MED, **kw)}
+
+    def test_every_method_by_hand(self):
+        m = self._values(self._x())                                  # r = 4.5% + 6.5% = 11%, g = 4%, payout = 1 - 4/12.5 = 68%
+        want = {"book": 160, "tangible": 158, "graham": (22.5 * 20 * 160) ** 0.5, "graham_growth": 20 * 18.5 * 4.4 / 4.5, "epv": 18 / 0.11,
+                "sector_pe": 300, "sector_pb": 240, "sector_ps": 200, "just_pe": 20 * 0.68 * 1.04 / 0.07, "just_fwd": 22 * 0.68 / 0.07,
+                "just_pb": 160 * 0.085 / 0.07, "ddm": 10 / 0.07}
+        for key, value in want.items():
+            self.assertAlmostEqual(m[key]["value"], value, places=6, msg=key)
+        self.assertIsNone(m["ncav"]["value"])                        # a bank has no current assets
+        self.assertIsNone(m["fcfe"]["value"])
+        self.assertIn("68.00% paid out × (1 + 4.00%) ÷ (11.00% − 4.00%)", m["just_pe"]["how"])
+        self.assertEqual({k: v["weight"] for k, v in m.items() if v["weight"]}["residual"], 3)
+
+    def test_residual_income_fades_to_the_return_asked_for(self):
+        from core_analysis.services import intrinsic_value as iv
+        rows = iv.residual_income(100.0, 0.21, 0.11, 0.04)
+        self.assertAlmostEqual(rows[0][1], 0.20)
+        self.assertAlmostEqual(rows[0][4], 9.0 / 1.11)
+        self.assertAlmostEqual(rows[1][2], 104.0)
+        self.assertAlmostEqual(rows[-1][3], 0.0)
+        self.assertAlmostEqual(iv.residual_income(100.0, -0.09, 0.11, 0.04)[1][2], 93.0)      # a loss shrinks the book
+
+    def test_a_loss_or_low_return_rules_methods_out(self):
+        m = self._values(self._x(eps=-5.0, roe=-0.03, forward=-4.0, dividend=0.0))
+        self.assertEqual({k for k, v in m.items() if v["value"] is not None}, {"book", "tangible", "epv", "sector_pb", "sector_ps", "residual"})
+        self.assertIn("loss", m["graham"]["why"])
+        m = self._values(self._x(roe=0.03))                          # growth is then held to its own 3%: nothing left to pay out
+        self.assertIsNone(m["just_pe"]["value"])
+        self.assertAlmostEqual(m["ddm"]["value"], 10 / 0.08)
+        self.assertIsNone(self._values(self._x(), r=0.05, g=0.045)["ddm"]["value"])           # the two are too close
+        m = self._values(self._x(roe=None))                          # a profit, but equity below zero on average over the year
+        self.assertEqual([m[k]["value"] for k in ("just_pe", "just_fwd", "just_pb", "residual")], [None] * 4)
+        self.assertAlmostEqual(m["sector_pe"]["value"], 300)
+
+    def test_blend_verdict_and_confidence(self):
+        from core_analysis.services import intrinsic_value as iv
+        ms = lambda *v: [{"key": str(i), "name": f"M{i}", "weight": w, "value": x} for i, (w, x) in enumerate(v)]
+        b = iv.blend(self._x(price=100.0), ms((1, 90.0), (1, 100.0), (2, 110.0), (0, 999.0), (1, -5.0), (1, None)))
+        self.assertAlmostEqual(b["value"], 102.5)
+        self.assertEqual((b["n"], b["verdict"], b["confidence"], b["driver"]), (3, "Fairly valued", "Low", None))
+        self.assertIsNone(iv.blend(self._x(), ms((1, 90.0), (1, 100.0)))["value"])
+        b = iv.blend(self._x(price=900.0), ms((1, 700.0), (1, 780.0), (1, 800.0), (1, 5000.0)))
+        self.assertEqual((b["verdict"], b["driver"]["name"], b["driver"]["verdict"]), ("Undervalued", "M3", "Overvalued"))
+        self.assertAlmostEqual(b["driver"]["without"], 760.0)
+        self.assertEqual(iv.blend(self._x(), ms(*[(1, 100.0 + i) for i in range(6)]))["confidence"], "High")
+        self.assertEqual([iv.verdict(p, 100.0, 1) for p in (85, 86, 114, 115)], ["Undervalued", "Fairly valued", "Fairly valued", "Overvalued"])
+        self.assertEqual(iv.verdict(10, 100.0, 0), "Loss-making")
+        self.assertEqual(iv.verdict(None, 100.0, 5), "Not enough data")
+
+    def test_medians_fall_back_to_the_whole_market(self):
+        from core_analysis.services import intrinsic_value as iv
+        cs = [self._x(price=p) for p in (200.0, 300.0, 400.0)] + [self._x(sector="Tradings", price=1000.0, eps=-1.0)]
+        m = iv.medians(cs)
+        self.assertEqual(m["Commercial Banks"]["pe"], (15.0, 3, False))
+        self.assertEqual(m["Tradings"]["pe"], (15.0, 3, True))
+        self.assertEqual(m["Tradings"]["pb"][1:], (4, True))
+
+    def test_balance_sheet_lines_of_each_layout(self):
+        from core_analysis.services.intrinsic_value import balance
+        got = balance({"hp_bs_170_net_fixed_assets": 900.0, "hp_bs_200_work_in_progress": 50.0, "hp_bs_250_total_current_assets": 80.0,
+                       "hp_bs_210_cash_at_hand": 30.0, "hp_bs_280_total_short_term_liabilities": 60.0, "hp_bs_130_long_term_liabilities": 400.0})
+        self.assertEqual(got, {"fixed": 950.0, "current": 80.0, "cash": 30.0, "owed": 60.0, "short": 0.0, "debt": 400.0})
+        maker = {"mfg_bs_120_total_non_current_assets": 700.0, "mfg_bs_112_financial_assets": 40.0, "mfg_bs_150_total_current_assets": 300.0,
+                 "mfg_bs_144_cash_and_cash_equivalents": 20.0, "mfg_bs_350_total_current_liabilities": 250.0, "mfg_bs_341_borrowings": 100.0,
+                 "mfg_bs_310_secured_loan": 60.0}
+        self.assertEqual(balance(maker)["fixed"], 660.0)             # some reports have no plant line
+        maker["mfg_bs_110_property_plant_and_equipment"] = 500.0
+        self.assertEqual(balance(maker), {"fixed": 500.0, "current": 300.0, "cash": 20.0, "owed": 250.0, "short": 100.0, "debt": 160.0})
+        self.assertEqual(balance(maker, whole=True)["fixed"], 660.0)
+        hotel = {"ht_bs_201_net_fixed_assets": 500.0, "ht_bs_217_total_current_assets": 90.0, "ht_bs_214_cash_and_bank": 10.0,
+                 "ht_bs_305_total_current_liabilities": 70.0, "ht_bs_304_short_term_loans": 20.0, "ht_bs_104_medium_and_long_term_loans": 200.0,
+                 "ht_bs_105_secured_loan": 200.0}
+        self.assertEqual(balance(hotel)["debt"], 220.0)              # the heading and its line are the same loan
+        self.assertIsNone(balance({"tr_bs_111_property_plant_and_equipment": 5.0}))
+
+    def test_free_cash_flow_and_growth(self):
+        from core_analysis.services import intrinsic_value as iv
+        sheet = lambda fixed, current, cash, owed, debt, **more: {"hp_bs_170_net_fixed_assets": fixed, "hp_bs_250_total_current_assets": current,
+            "hp_bs_210_cash_at_hand": cash, "hp_bs_280_total_short_term_liabilities": owed, "hp_bs_130_long_term_liabilities": debt, **more}
+        c = iv.cash_flow(sheet(920.0, 120.0, 50.0, 40.0, 380.0, hp_is_490_net_profit=100.0, hp_is_470_2_depreciation=30.0), sheet(900.0, 90.0, 40.0, 30.0, 400.0))
+        self.assertEqual((c["spending"], c["working"], c["borrowing"], c["free"]), (50.0, 10.0, -20.0, 50.0))
+        rows, after = iv.cash_projection(10.0, 0.10, 0.14, 0.02)
+        self.assertAlmostEqual(rows[0][1], 11.0)
+        self.assertAlmostEqual(after, 10 * 1.1 ** 5 * 1.02 / 0.12 / 1.14 ** 5)
+        self.assertAlmostEqual(iv.cash_growth({"roe": 0.08, "cash_payout": 0.5}, 0.02), 0.04)
+        self.assertEqual(iv.eps_growth({2020: 100.0, 2025: 400.0}, 2025)[0], 0.15)            # held to 15%
+        self.assertEqual(iv.eps_growth({2022: 100.0, 2025: 50.0}, 2025)[0], 0.0)
+        self.assertIsNone(iv.eps_growth({2023: 100.0, 2025: 50.0}, 2025))                      # under three years apart
+        self.assertIsNone(iv.eps_growth({2020: 100.0, 2025: -50.0}, 2025))
+
+    def test_company_inputs(self):
+        from core_analysis.services import intrinsic_value as iv
+        row = {"symbol": "AAA", "name": "A Ltd", "shares": 1000.0, "pref": 0.0, "pref_dividend": 20.0, "period": "2083/84 Q1", "behind": False,
+               "ttm": {"eps": 0.10}, "ann": {"eps": 0.2}, "bvps": 1.0, "face": 100, "share_note": ""}
+        report = lambda current, profit, **more: {"hp_bs_170_net_fixed_assets": 900.0, "hp_bs_250_total_current_assets": current, "hp_bs_210_cash_at_hand": 10.0,
+            "hp_bs_280_total_short_term_liabilities": 60.0, "hp_bs_120_reserves": 0.0, "hp_bs_110_paid_up_capital": 1000.0, "hp_is_490_net_profit": profit, **more}
+        rep = {("AAA", 2026, 1): report(100.0, 30.0), ("AAA", 2025, 1): report(100.0, 30.0), ("AAA", 2025, 4): report(100.0, 120.0),
+               ("AAA", 2024, 4): report(100.0, 140.0), ("AAA", 2023, 4): report(5000.0, 80.0)}
+        x = iv.company_inputs(row, "Hydro Power", "company", rep, {("AAA", 2025): (6.0, 6.0)}, 0.11, (0.05, "our estimate"))
+        self.assertAlmostEqual(x["eps_avg"], (100 + 120 + 60) / 3 / 1000)                      # after the preference dividend
+        self.assertEqual([c["year"] for c in x["cash_flows"]], [2025])                         # 2024 swings by more than its own equity
+        self.assertAlmostEqual(x["cash_payout"], 60 / 340)
+        self.assertFalse(x["financial"])
+        fund = {k: {**v, "inv_bs_210_fund_deposits": 9000.0} for k, v in rep.items()}
+        self.assertTrue(iv.company_inputs(row, "Investment", "company", fund, {}, None, (None, ""))["financial"])
+
+    def test_dividend_is_last_years_until_it_is_declared(self):
+        from core_analysis.services.intrinsic_value import expected_dividend
+        d = {"declared": None, "estimate": 12.0, "next": 13.0}
+        self.assertEqual(expected_dividend(d, 100, "2082/83", "2083/84"), (12.0, "our estimate for 2082/83, not declared yet"))
+        self.assertEqual(expected_dividend({**d, "declared": 11.0}, 50, "2082/83", "2083/84"), (6.5, "our estimate for 2083/84"))
+        self.assertEqual(expected_dividend(None, 100, "a", "b"), (None, "no estimate"))
+
+    def test_numbers_in_words(self):
+        from core_analysis.services import intrinsic_value as iv
+        self.assertEqual([iv.num(1234567.891), iv.num(-0.001), iv.num(-1234.5, 1), iv.num(999)], ["12,34,567.89", "0.00", "−1,234.5", "999.00"])
+        self.assertEqual(iv.crore(15000.0), "Rs 1.50 crore")
+
+    def test_page_answers(self):
+        from core_analysis.services import intrinsic_value as iv
+        x = self._x(name="A Bank", period="2083/84 Q1", behind=False, note="", x4=False, old_price="", face=100, eps_years=[[2025, 18.0]], dividend_from="our estimate")
+        data = {"ok": True, "rf": {"rate": 0.045, "auctions": 233, "first": "", "last": ""}, "companies": [x], "medians": self.MED, "price_date": "2026-12-28",
+                "left_out": [{"symbol": "OLD", "why": "no recent statements", "sector": "Finance"}]}
+        with patch.object(iv, "priced", return_value=data):
+            row = self.client.get("/fundamentals/intrinsic/").json()["rows"][0]
+            one = self.client.get("/fundamentals/intrinsic/?symbol=aaa").json()
+            self.assertEqual((one["value"], one["verdict"]), (row["value"], row["verdict"]))
+            used = [m for m in one["methods"] if m["used"]]
+            self.assertAlmostEqual(sum(m["weight"] * m["value"] for m in used) / one["weight"], one["value"], places=1)
+            self.assertEqual(len(one["residual"]), 10)
+            self.assertTrue(all(len(g[1]) == len(one["test"]["starts"]) for g in one["test"]["groups"]))
+            own = self.client.get("/fundamentals/intrinsic/?symbol=AAA&r=15&g=3").json()
+            self.assertEqual((own["r"], own["g_limit"], own["own_rates"]), (0.15, 0.03, True))
+            self.assertLess(own["value"], one["value"])
+            for bad in ("r=99", "g=x", "r=nan"):
+                self.assertEqual(self.client.get("/fundamentals/intrinsic/?symbol=AAA&" + bad).status_code, 400, bad)
+            missing = self.client.get("/fundamentals/intrinsic/?symbol=OLD")
+            self.assertEqual(missing.status_code, 404)
+            self.assertIn("no recent statements", missing.json()["error"])
+        with patch.object(iv, "priced", return_value={"ok": False, "error": "none"}):
+            self.assertEqual(self.client.get("/fundamentals/intrinsic/").status_code, 503)
+
+
+class SectorOutlookTests(TestCase):
+    """Banks (NRB) -> P&L and dividends for all sectors (services/sector_outlook.py)."""
+
+    @staticmethod
+    def _r(sales, cost, profit):
+        return {"hp_is_400_income_from_sale_of_energy": sales, "hp_is_410_cost_of_production": cost, "hp_is_490_net_profit": profit}
+
+    def test_projected_lines_still_add_up(self):
+        from core_analysis.services import sector_outlook as so
+        rep = {("A", 2026, 1): self._r(120.0, 40.0, 80.0), ("A", 2025, 1): self._r(100.0, 50.0, 50.0),
+               ("A", 2025, 4): self._r(500.0, 300.0, 200.0)}
+        p = so.project(rep, "A", 2026, 1)
+        self.assertAlmostEqual(p["pace"], 1.1)                      # halfway to +20% sales
+        self.assertAlmostEqual(p["best"], 80 + 150 * 1.1)
+        total = {c[10:]: v[2] for c, v in p["lines"].items()}
+        self.assertAlmostEqual(total["income_from_sale_of_energy"] - total["cost_of_production"], total["net_profit"])
+        self.assertIsNone(so.project(rep, "A", 2025, 1))             # no year before it
+
+    def test_pace_is_held_and_needs_sales(self):
+        from core_analysis.services import sector_outlook as so
+        self.assertAlmostEqual(so.pace(self._r(900.0, 0, 0), self._r(100.0, 0, 0)), 1.175)
+        self.assertEqual(so.pace(self._r(900.0, 0, 0), self._r(0.0, 0, 0)), 1.0)
+
+    def test_a_missing_line_is_not_projected(self):
+        from core_analysis.services import sector_outlook as so
+        rep = {("A", 2026, 1): self._r(120.0, None, 80.0), ("A", 2025, 1): self._r(100.0, 50.0, 50.0), ("A", 2025, 4): self._r(500.0, 300.0, 200.0)}
+        self.assertEqual(so.project(rep, "A", 2026, 1)["lines"]["hp_is_410_cost_of_production"], (None, None, None, 300.0))
+
+    def test_dividend_rule(self):
+        from core_analysis.services import sector_outlook as so
+        self.assertEqual(so.dividend(10.0, 20.0, 0.5, False), 10.0)
+        self.assertEqual(so.dividend(10.0, -1.0, 0.5, False), 0.0)     # a loss
+        self.assertEqual(so.dividend(10.0, 20.0, 0.5, True), 0.0)      # equity below capital
+        self.assertIsNone(so.dividend(10.0, None, 0.5, False))
+        eps, paid = {2025: 20.0, 2024: -5.0, 2023: 10.0}, {2025: 10.0, 2023: 50.0}
+        self.assertAlmostEqual(so.payout(eps.get, lambda y: paid.get(y, 0.0), 2026), (0.5 + 1.2) / 2)
+        self.assertIsNone(so.payout({}.get, lambda y: 0.0, 2026))
+
+    def test_dividend_score_counts_paying_and_the_size(self):
+        from core_analysis.services import sector_outlook as so
+        s = so.dividend_score([(10.0, 5.0, 8.0), (0.0, 5.0, 0.0), (4.0, 0.0, 0.0)])
+        self.assertAlmostEqual(s["right"], 200 / 3)
+        self.assertEqual((s["miss"], s["miss_last"]), (2.0, 3.0))
+
+    def test_sureness_and_unknown_sector(self):
+        from core_analysis.services import sector_outlook as so
+        self.assertEqual([so.sureness(v) for v in (None, 25, 26, 51)], [None, "fair", "rough", "weak"])
+        self.assertEqual(self.client.get("/nrb/api/outlook/?sector=Nope").status_code, 404)

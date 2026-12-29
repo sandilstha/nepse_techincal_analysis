@@ -430,8 +430,9 @@
     var lo = Infinity, hi = -Infinity;
     bars.forEach(function (b) { lo = Math.min(lo, b[3]); hi = Math.max(hi, b[2]); });
     var span = hi - lo || hi * 0.01 || 1, tags = [];
-    if (dt.pivots) [["R2", "dn"], ["R1", "dn"], ["S1", "up"], ["S2", "up"]].forEach(function (k) {
-      var v = dt.pivots[k[0]]; if (v != null && v > lo - span * 0.5 && v < hi + span * 0.5) tags.push([k[0], v, k[1]]);
+    if (dt.levels) [["R2", "dn"], ["R1", "dn"], ["S1", "up"], ["S2", "up"]].forEach(function (k) {
+      var v = dt.levels[k[0]], far = span * (k[0][1] === "1" ? 1 : 0.5);      // never squeeze the candles flat for a far level
+      if (v != null && v > lo - far && v < hi + far) tags.push([k[0], v, k[1]]);
     });
     if (dt.zone) tags.push(["Z", (dt.zone[0] + dt.zone[1]) / 2, "z"]);
     tags.forEach(function (t) { lo = Math.min(lo, t[1]); hi = Math.max(hi, t[1]); });
@@ -507,12 +508,13 @@
       '<div class="of-c-chart" data-sym="' + esc(s.symbol) + '"></div>' +
       '<div class="of-setup">Setup ' + chips + " " + (dt ? dt.flag_count + "/5" : "") + " · " + state.data.tf + "M</div></div>";
     if (dt) {
-      var tg = dt.targets || [], pv = dt.pivots || {};
-      h += '<dl class="of-levels"><div class="s"><dt>S1</dt><dd>' + rs(pv.S1) + "</dd></div>" +
+      var tg = dt.targets || [], pv = dt.levels || {}, est = pv.est || [];
+      var lv = function (k) { return est.indexOf(k) < 0 ? rs(pv[k]) : '<span title="No earlier turning point this side: estimated from the stock\'s normal daily range">~' + rs(pv[k]) + "</span>"; };
+      h += '<dl class="of-levels"><div class="s"><dt>S1</dt><dd>' + (pv.S1 == null ? "–" : lv("S1")) + "</dd></div>" +
         "<div><dt>Zone</dt><dd>" + (dt.zone ? rs(dt.zone[0]) + "–" + rs(dt.zone[1]) : "–") + "</dd></div>" +
-        '<div class="r"><dt>R1</dt><dd>' + rs(pv.R1) + "</dd></div>" +
+        '<div class="r"><dt>R1</dt><dd>' + (pv.R1 == null ? "–" : lv("R1")) + "</dd></div>" +
         "<div><dt>Stop</dt><dd>" + rs(dt.stop) + "</dd></div>" +
-        "<div><dt>Target</dt><dd>" + (tg.length ? tg.map(rs).join(" · ") : "beyond pivots") + "</dd></div>" +
+        "<div><dt>Target</dt><dd>" + (tg.length ? tg.map(rs).join(" · ") : "–") + "</dd></div>" +
         "<div><dt>Risk</dt><dd>" + (dt.risk_pct == null ? "–" : dt.risk_pct.toFixed(2) + "%") + "</dd></div>" +
         '<div class="rr"><dt>R:R</dt><dd>' + (dt.rr == null ? "–" : "1:" + dt.rr.toFixed(1)) + "</dd></div></dl>" +
         (opts.top ? track(dt, s) : "");
@@ -521,11 +523,11 @@
   }
 
   function track(dt, s) {
-    var pv = dt.pivots; if (!pv || pv.S2 == null || pv.R2 == null) return "";
+    var pv = dt.levels; if (!pv || pv.S2 == null || pv.R2 == null) return "";
     var a = Math.min(pv.S2, s.price), b = Math.max(pv.R2, s.price), r = b - a || 1;
     var P = function (v) { return ((v - a) / r * 100).toFixed(1) + "%"; };
-    return '<div class="of-track" title="S2 ' + rs(pv.S2) + " · S1 · P · R1 · R2 " + rs(pv.R2) + '">' +
-      ["S1", "P", "R1"].map(function (k) { return '<i style="left:' + P(pv[k]) + '"></i>'; }).join("") +
+    return '<div class="of-track" title="S2 ' + rs(pv.S2) + " · S1 · R1 · R2 " + rs(pv.R2) + '">' +
+      ["S1", "R1"].map(function (k) { return '<i style="left:' + P(pv[k]) + '"></i>'; }).join("") +
       '<b style="left:' + P(s.price) + '"></b></div>';
   }
 
