@@ -4,6 +4,7 @@
   /nrb/api/ranking/?period=&group=    every bank of one group for one month
   /nrb/api/forecast-statement/?symbol=  one bank's forecast profit and loss, line by line
   /nrb/api/full-year/                 every commercial bank's projected full-year profit and loss
+  /nrb/api/outlook/?sector=           any sector: projected profit and loss, expected dividends
   /nrb/api/forecast-test/             next quarter's forecast, and past ones against published reports
 
 The data changes once a month, so both are cached for an hour and keyed on the
@@ -15,7 +16,8 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
-from .services import bank_forecast, bank_year, nrb_monthly as nrb
+from .services import bank_forecast, bank_year, nrb_monthly as nrb, sector_outlook
+from .services.sector_grading import SECTOR_CONFIG
 
 TTL = 3600
 
@@ -95,4 +97,19 @@ def nrb_full_year_api(request):
             b["name"] = names.get(b["s"], "")
         data["price_as_of"] = as_of.isoformat() if as_of else None
         cache.set(key, data, TTL)
+    return JsonResponse(data)
+
+
+@require_GET
+def sector_outlook_api(request):
+    sector = (request.GET.get("sector") or "").strip()
+    if sector not in SECTOR_CONFIG:
+        return JsonResponse({"ok": False, "error": "Pick a sector from the list."}, status=404)
+    from .dividend_views import _latest_closes
+    key = f"sector_outlook:v3:{_latest_closes()[1]}:" + re.sub(r"\W+", "_", sector)
+    data = cache.get(key)
+    if data is None:
+        data = sector_outlook.outlook(sector)
+        if data["ok"]:
+            cache.set(key, data, 1800)
     return JsonResponse(data)

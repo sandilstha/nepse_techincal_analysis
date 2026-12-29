@@ -420,7 +420,8 @@ def _is_promoter_share(symbol, listed):
 
 
 def _non_equity_symbols():
-    """Every listed symbol that is NOT an ordinary equity, keyed off the name.
+    """Every listed symbol that is NOT an ordinary equity, keyed off the name and
+    NEPSE's instrument type (LS Horizon 12 is a fund listed as "Commercial Banks").
 
     Promoter shares, debentures, preference shares and mutual funds are excluded
     from the A/D cross-section entirely — they trade through one or two brokers,
@@ -430,14 +431,16 @@ def _non_equity_symbols():
     """
     # Keyed to PAYLOAD_VERSION so an edit to the exclusion regexes never serves
     # the previous exclusion set for up to an hour after a deploy.
-    ck = f"ad_non_equity_v{PAYLOAD_VERSION}"
+    ck = f"ad_non_equity_v{PAYLOAD_VERSION}_2"
     cached = cache.get(ck)
     if cached is not None:
         return cached
     out = set()
     try:
-        from core_analysis.models import CompanyProfile
+        from core_analysis.models import CompanyProfile, ListedShares
 
+        # EQ = equity; CDS = closed-end fund, NCD = debenture. Blank = not known.
+        out.update(ListedShares.objects.exclude(instrument__in=("EQ", "")).values_list("symbol", flat=True))
         for sym, name, sector in CompanyProfile.objects.values_list(
                 "symbol", "security_name", "sector_name"):
             if not sym:

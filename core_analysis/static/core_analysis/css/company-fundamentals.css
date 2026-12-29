@@ -1,0 +1,153 @@
+/* Fundamentals: Company fundamentals and Sector comparison. The one loud element is the
+   position track under each figure: where this company sits in its sector. */
+#panel-company, #panel-compare, #panel-value { scroll-margin-top: 110px; font-size: .875rem; color: var(--ink-2); }
+.cf-body { display: grid; gap: var(--sp-5); min-width: 0; }
+.cf-body > * { min-width: 0; }
+.cf-body[aria-busy] { opacity: .5; }
+.cf-body h3, .cf-body h4 { margin: 0; color: var(--ink-1); letter-spacing: 0; text-transform: none; }
+.cf-body h3 { font-size: var(--fs-lg); font-weight: 700; line-height: 1.25; }
+.cf-body h4 { font-size: .8125rem; font-weight: 600; }
+.cf-body p { margin: 4px 0 0; max-width: 80ch; line-height: 1.5; }
+.cf-body .cf-foot { font-size: .75rem; color: var(--ink-3); }
+.cf-headline h3 span { color: var(--ink-3); font-weight: 600; }
+.cf-body a, .cf-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.cf-body a:hover, .cf-link:hover { text-decoration: underline; }
+.cf-body :focus-visible, .cf-tools :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cf-empty { padding: 14px 0; color: var(--ink-3); }
+.cf-tools input.dsx-select { text-transform: none; }
+.cf-tools .dsx-seg[hidden] { display: none; }
+
+.cf-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .75rem; color: var(--ink-3); margin-top: calc(var(--sp-3) * -1); }
+.cf-key span { display: inline-flex; align-items: center; gap: 6px; }
+.cf-key i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; }
+.cf-key i.good { background: var(--up-soft); border-bottom: 2px solid var(--up); }
+.cf-key i.weak { background: var(--down-soft); border-bottom: 2px solid var(--down); }
+.cf-key i.half { width: 22px; height: 6px; background: color-mix(in srgb, var(--ink-3) 45%, var(--surface)); }
+.cf-key i.med { width: 2px; height: 12px; border-radius: 0; background: var(--ink-2); }
+.cf-key i.me, .cf-key i.dot { width: 10px; height: 10px; border: 0; border-radius: 50%; background: var(--accent); }
+.cf-key i.dot { background: var(--flat); }
+.cf-key i.dot.good { background: var(--up); }
+.cf-key i.dot.weak { background: var(--down); }
+
+/* figures against the sector */
+.cf-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.cf-facts > div { display: grid; align-content: start; gap: 5px; padding: 12px 14px 11px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-soft); }
+.cf-facts h4 { color: var(--ink-3); }
+.cf-facts b { font-size: 1.2rem; font-weight: 800; line-height: 1.1; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.cf-facts b.none { color: var(--ink-3); }
+.cf-facts small { min-height: 1.3em; font-size: .72rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cf-track { position: relative; display: block; height: 14px; margin: 1px 6px; }
+.cf-track i { position: absolute; top: 50%; }
+.cf-track:not(:empty)::before { content: ""; position: absolute; inset: 50% -6px auto; height: 1px; background: var(--line); }
+.cf-track .half { height: 6px; margin-top: -3px; border-radius: 3px; background: color-mix(in srgb, var(--ink-3) 45%, var(--surface)); }
+.cf-track .med { width: 2px; height: 12px; margin: -6px 0 0 -1px; background: var(--ink-2); }
+.cf-track .me { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+
+/* charts */
+.cf-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-5); }
+.cf-charts p { font-size: .75rem; color: var(--ink-3); }
+.cf-charts svg, .cf-plot { display: block; width: 100%; height: auto; margin-top: 8px; overflow: visible; }
+.cf-charts svg text, .cf-plot text { font: 500 11px Manrope, system-ui, sans-serif; fill: var(--ink-3); }
+.cf-charts svg .end { font-size: 13px; font-weight: 700; fill: var(--ink-1); }
+.cf-charts rect { fill: var(--accent); }
+.cf-charts rect.neg { fill: var(--down); }
+.cf-charts path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.cf-charts circle { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+.cf-charts .zero, .cf-plot .grid { stroke: var(--line); stroke-width: 1; }
+.cf-charts .hit, .cf-plot .hit { fill: transparent; stroke: none; }
+.cf-charts .hit:hover { fill: var(--accent-soft); }
+.cf-plot .mid { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 4 4; }
+.cf-plot circle { fill: var(--flat); stroke: var(--bg); stroke-width: 1.5; }
+.cf-plot circle.good { fill: var(--up); }
+.cf-plot circle.weak { fill: var(--down); }
+.cf-plot .hit { cursor: pointer; }
+.cf-plot .hit:hover, .cf-plot .hit:focus { fill: var(--accent-soft); outline: none; stroke: var(--accent); }
+.cf-plot .nm { font-weight: 600; fill: var(--ink-2); }
+.cf-tip { position: fixed; z-index: 400; max-width: 260px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--raised); color: var(--ink-1);
+          font: 500 .75rem/1.45 Manrope, system-ui, sans-serif; white-space: pre-line; pointer-events: none; box-shadow: var(--shadow); }
+
+/* tables */
+.cf-scroll { max-height: 620px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.cf-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.cf-table th, .cf-table td { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); text-align: right; white-space: nowrap; color: var(--ink-1); }
+.cf-table th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); color: var(--ink-2); font-size: .75rem; font-weight: 600; border-bottom-color: var(--line); vertical-align: bottom; }
+.cf-table th:first-child, .cf-table td:first-child { position: sticky; left: 0; z-index: 1; max-width: 300px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--surface); }
+.cf-table th:first-child { z-index: 3; background: var(--surface-2); }
+.cf-table small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: .7rem; font-weight: 400; color: var(--ink-3); }
+.cf-table .neg { color: var(--down); }
+.cf-table .tot td { font-weight: 700; }
+.cf-table tbody tr:hover td { background: var(--surface-2); }
+.cf-table th button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cf-table th button:hover { color: var(--ink-1); }
+.cf-table th i { display: inline-block; width: 11px; font-style: normal; color: var(--accent); }
+.cf-compare td:first-child { max-width: 220px; }
+.cf-table .med td { position: sticky; top: 33px; z-index: 1; background: var(--raised); font-weight: 700; border-bottom-color: var(--line); }
+.cf-table .med td:first-child { z-index: 2; }
+.cf-table td.good { background: var(--up-soft); color: var(--up); font-weight: 700; }
+.cf-table td.weak { background: var(--down-soft); color: var(--down); }
+
+/* sector medians, scatter and ranking */
+.cf-meds { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-4); margin: 0; }
+.cf-meds dt { font-size: .8125rem; color: var(--ink-3); }
+.cf-meds dd { margin: 2px 0 0; font-size: 1.5rem; font-weight: 800; line-height: 1.15; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.cf-meds p { font-size: .75rem; color: var(--ink-3); }
+.cf-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-8); }
+.cf-two .cf-key { margin-top: 8px; }
+.cf-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.cf-row .dsx-select { min-width: 160px; }
+.cf-bars { max-height: 440px; margin-top: 10px; overflow-y: auto; }
+.cf-bars > div { display: grid; grid-template-columns: 26px 76px 1fr 84px; gap: 8px; align-items: center; padding: 3px 6px 3px 0; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.cf-bars .no { color: var(--ink-3); text-align: right; }
+.cf-bars .cf-link { text-align: left; }
+.cf-bars b { text-align: right; color: var(--ink-1); }
+.cf-bars .bar { position: relative; height: 14px; }
+.cf-bars .bar i { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 70%, var(--bg)); }
+.cf-bars .bar i.neg { background: color-mix(in srgb, var(--down) 70%, var(--bg)); }
+.cf-bars .bar u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-2); }
+
+/* intrinsic value: the calm tables of the P&L sub-tabs (nrb-monthly.css), one list and one working */
+.iv { max-width: 1180px; }
+#cf-iv-body[aria-busy] { opacity: .5; }
+#cf-iv-body .iv-scroll { max-height: 640px; overflow: auto; }
+.iv-list th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.iv-list th:first-child, .iv-list td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.iv-list th:first-child { z-index: 3; }
+.iv-list tbody tr:hover td { background: var(--surface-2); }
+.iv-list .nrb-pick { color: var(--ink-1); font-weight: 600; text-align: left; }
+.iv-list td small { display: inline-block; max-width: 230px; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.calm .iv-list td.l { color: var(--ink-2); font-size: inherit; white-space: nowrap; }
+.calm .iv-list td.v, .calm .iv-work td:nth-child(3) { color: var(--ink-1); font-weight: 600; }
+.calm .iv-list td.off, .calm .iv-work .off td { color: var(--ink-3); font-weight: 400; }
+.iv-wide td small { display: none; }
+.calm .iv-work td.l { color: var(--ink-2); font-size: .8rem; line-height: 1.45; }
+.iv-work .grp th { padding-top: 16px; text-align: left; color: var(--ink-3); }
+.calm .iv-work .total td, .calm .iv-nums .total td { border-top: 1px solid var(--ink-3); font-weight: 600; color: var(--ink-1); }
+.calm .iv-in td:nth-child(2) { color: var(--ink-1); }
+.iv-in td:nth-child(3), .iv-in th:nth-child(3) { padding-left: 28px; text-align: left; white-space: normal; }
+.calm .iv-nums { width: auto; min-width: min(420px, 100%); margin-block: 8px; }
+.iv-nums th { white-space: normal; }
+.iv-nums td small { display: block; white-space: normal; }
+.iv .iv-warn { padding-left: 12px; border-left: 2px solid var(--ink-3); color: var(--ink-1); }
+.iv-warn b { font-weight: 600; }
+.iv-own { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; font-size: .78rem; color: var(--ink-3); }
+.iv-own label { display: grid; gap: 4px; }
+.iv-own input.dsx-select { width: 110px; min-width: 0; cursor: text; }
+.iv-own span { color: var(--down); }
+.iv :is(summary, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 1000px) { .cf-charts, .cf-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .cf-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cf-table th:first-child, .cf-table td:first-child { max-width: 132px; white-space: normal; }
+  .cf-table th, .cf-table td { padding-inline: 9px; }
+  .cf-tools .dsx-select { min-width: 0; }
+  /* upside, confidence, range and method are on the company's own page */
+  .iv-list:not(.iv-wide) :is(th, td):is(:nth-child(4), :nth-child(6), :nth-child(7), :nth-child(8)) { display: none; }
+  .iv-list td small { display: block; max-width: 96px; margin-left: 0; }
+  .calm .iv-list :is(th, td) { padding-inline: 5px; }
+  .calm .iv-list td.l { white-space: normal; }
+  .iv-work :is(th, td):nth-child(n + 4) { display: none; }
+  .calm .iv-work :is(th, td), .calm .iv-in :is(th, td), .calm .iv-nums :is(th, td) { padding-inline: 4px; }
+  .iv-work td:first-child, .iv-in td:first-child, .iv-nums td:first-child { white-space: normal; }
+  .iv-in td:nth-child(3), .iv-in th:nth-child(3) { padding-left: 10px; }
+}

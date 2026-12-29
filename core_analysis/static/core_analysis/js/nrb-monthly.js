@@ -527,145 +527,116 @@
   }
 
   function drawYear(el, d) {
-    var state = { sort: "best", workings: false };
+    var state = { sort: "best", dir: -1, workings: false };
     var n2 = function (v) { return v == null ? "—" : v.toFixed(2); };
     var w = function (v) { return v == null ? "—" : cr(Math.round(v / 10) * 10 || 0); };
     var pc = function (v) { return v == null ? "—" : v.toFixed(2) + "%"; };
     var plain = function (html) { return html.replace(/<[^>]+>/g, ""); };
-    var grow = function (a, b) { return b > 0 ? pct(growth(a, b), true) : '<span class="nrb-muted">' + (b == null ? "—" : "from a loss") + "</span>"; };
+    var grow = function (a, b) {                              // only a fall is coloured
+      if (!(b > 0)) return b == null ? "—" : "from a loss";
+      var g = growth(a, b), t = plain(pct(g, true));
+      return g < 0 ? '<span class="nrb-down">' + t + "</span>" : t;
+    };
     var miss = function (v) { return v == null ? "—" : Math.abs(v) > 200 ? "over 200%" : Math.abs(v).toFixed(0) + "%"; };
-    var signed = function (v) { return (v > 0 ? "+" : v < 0 ? "-" : "") + cr(Math.abs(v)); };
+    var signed = function (v) { var t = cr(Math.abs(v)); return (t === "0" ? "" : v > 0 ? "+" : "-") + t; };
+    var sure = function (v) { return v == null ? "—" : v <= 25 ? "Fair" : v <= 50 ? "Rough" : "Too uncertain"; };   // as in sector_outlook.sureness
     d.banks.forEach(function (b) {
       var m = b.track.map(function (t) { return Math.abs(t.miss); }).sort(function (x, y) { return x - y; });
       b.growth = b.last > 0 ? growth(b.best, b.last) : null;
       b.past = m.length ? m[Math.floor((m.length - 1) / 2)] : null;
-      b.loan = b.drivers.loans.yoy ? (b.drivers.loans.yoy - 1) * 100 : null;
     });
-    var SORTS = [["best", "Largest profit", -1], ["growth", "Fastest growth", -1], ["eps", "Highest EPS", -1], ["pe", "Lowest P/E", 1],
-                 ["loan", "Fastest loan growth", -1], ["past", "Closest in past years", 1], ["s", "Name", 1]];
-
-    /* One scale for every bank, so ranges can be compared down the page. */
-    function scale(values, room) {
-      var v = values.filter(function (x) { return x != null; }), lo = Math.min.apply(null, v.concat(0)), hi = Math.max.apply(null, v);
-      var raw = (hi - lo) / room, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
-      var step = [1, 2, 2.5, 5, 10].map(function (k) { return k * mag; }).filter(function (k) { return k >= raw; })[0];
-      lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
-      var ticks = [];
-      for (var t = lo; t <= hi + step / 2; t += step) ticks.push(Math.round(t));
-      return { at: function (x) { return ((x - lo) / (hi - lo) * 100).toFixed(2); }, ticks: ticks };
-    }
-    function track(b, sc, big) {
-      var tip = b.s + ": best estimate " + cr(b.best) + ", likely " + w(b.low) + " to " + w(b.high) + ", last year " + cr(b.last) + " crore";
-      return '<span class="yr-track' + (big ? " big" : "") + '" role="img" aria-label="' + esc(tip) + '" title="' + esc(tip) + '">' +
-        '<i class="zero" style="left:' + sc.at(0) + '%"></i>' +
-        (b.low == null ? "" : '<i class="range" style="left:' + sc.at(b.low) + "%;width:" + (sc.at(b.high) - sc.at(b.low)).toFixed(2) + '%"></i>') +
-        '<i class="was" style="left:' + sc.at(b.last) + '%"></i><i class="dot" style="left:' + sc.at(b.best) + '%"></i></span>';
-    }
-    function axis(sc) {
-      return '<span class="yr-axis" aria-hidden="true">' + sc.ticks.map(function (t) { return '<i style="left:' + sc.at(t) + '%">' + cr(t) + "</i>"; }).join("") + "</span>";
-    }
-    var LEGEND = '<span class="yr-key"><i class="dot"></i>Best estimate</span><span class="yr-key"><i class="range"></i>Likely range</span><span class="yr-key"><i class="was"></i>Last year</span>';
+    var COLS = [["s", "Bank"], ["best", "Projected"], ["last", "Last year"], ["growth", "Growth"], ["", "Likely range"], ["eps", "EPS"], ["pe", "P/E"], ["past", "How sure"]];
 
     /* ------------------------------------------------------------ all banks */
     function list() {
-      var how = SORTS.filter(function (x) { return x[0] === state.sort; })[0], T = d.test;
+      var T = d.test, k = state.sort;
       var rows = d.banks.slice().sort(function (a, b) {
-        var x = a[how[0]], y = b[how[0]];
-        if (how[0] === "s") return x.localeCompare(y);
+        var x = a[k], y = b[k];
+        if (k === "s") return x.localeCompare(y) * state.dir;
         if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
-        return (x - y) * how[2];
+        return (x - y) * state.dir;
       });
-      var sum = function (k) { return d.banks.reduce(function (s, b) { return s + b[k]; }, 0); };
-      var up = d.banks.filter(function (b) { return b.best > b.last; }).length;
-      var sc = scale([].concat.apply([], d.banks.map(function (b) { return [b.low, b.high, b.last, b.best]; })), 6);
-      var top = Math.max(T.best.typical, T.line.typical, T.last.typical, T.straight.typical);
-      var test = function (name, k) {
-        return "<tr" + (k === "best" ? ' class="used"' : "") + "><td>" + name + '</td><td class="yr-bar"><i style="width:' + (T[k].typical / top * 100).toFixed(1) + '%"></i></td><td>' +
-          T[k].typical.toFixed(1) + "%</td><td>" + T[k].miss.toFixed(1) + "%</td><td>" + T[k].in25.toFixed(0) + "%</td></tr>"; };
-      el.innerHTML = '<div class="yr"><div class="yr-lead"><h3>Net profit for FY ' + esc(d.fy) + ": Rs " + cr(sum("best")) + " crore across " + d.banks.length + " banks</h3>" +
-        "<p>That is " + Math.abs(growth(sum("best"), sum("last"))).toFixed(1) + "% " + (sum("best") >= sum("last") ? "more" : "less") + " than last year. " + up + " banks are projected to earn more and " + (d.banks.length - up) + " to earn less. " +
-          "It starts from the Q" + d.q + " reports and NRB's figures to " + esc(monthName(d.month)) + ".</p></div>" +
-        '<div class="yr-tools"><div class="yr-legend">' + LEGEND + '</div><label>Sort by <select class="dsx-select" id="yr-sort">' +
-          SORTS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === state.sort ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") + "</select></label></div>" +
-        '<div class="yr-list" id="nrb-year-table" role="table" aria-label="Projected net profit by bank">' +
-          '<div class="yr-row head" role="row"><span role="columnheader">Bank</span><span role="columnheader" class="yr-scale"><b>Net profit, Rs crore</b>' + axis(sc) + "</span>" +
-          ["Best estimate", "Growth", "EPS, Rs", "P/E", "Loans, 1 year", "Past miss"].map(function (h) { return '<span role="columnheader" class="n">' + h + "</span>"; }).join("") + "</div>" +
+      var sum = function (key) { return d.banks.reduce(function (s, b) { return s + b[key]; }, 0); };
+      var up = growth(sum("best"), sum("last"));
+      var test = function (name, key) {
+        return "<tr><td>" + name + "</td><td>" + T[key].typical.toFixed(1) + "%</td><td>" + T[key].miss.toFixed(1) + "%</td><td>" + T[key].in25.toFixed(0) + "%</td></tr>"; };
+      el.innerHTML = '<div class="yr calm"><div class="yr-lead"><h3>Projected net profit, FY ' + esc(d.fy) + "</h3>" +
+        "<p>" + d.banks.length + " commercial banks: Rs " + cr(sum("best")) + " crore, " + Math.abs(up).toFixed(0) + "% " + (up >= 0 ? "more" : "less") + " than last year. In past years this was typically " +
+          T.best.typical.toFixed(0) + "% off; repeating last year's profit was " + T.last.typical.toFixed(0) + "% off.</p></div>" +
+        '<div class="yr-scroll"><table class="yr-table calm-list" id="nrb-year-table"><thead><tr>' + COLS.map(function (c) {
+          var on = c[0] === k;
+          return c[0] ? '<th aria-sort="' + (on ? (state.dir < 0 ? "descending" : "ascending") : "none") + '"><button type="button" class="so-sort" data-sort="' + c[0] + '">' + c[1] + (on ? (state.dir < 0 ? " ▾" : " ▴") : "") + "</button></th>" : "<th>" + c[1] + "</th>";
+        }).join("") + "</tr></thead><tbody>" +
         rows.map(function (b) {
-          var cell = function (label, v, cls) { return '<span role="cell" class="n ' + (cls || "") + '" data-label="' + label + '">' + v + "</span>"; };
-          return '<div class="yr-row" role="row"><span role="cell" class="who"><button type="button" class="nrb-pick" data-bank="' + esc(b.s) + '">' + esc(b.s) + "</button><small>" + esc(b.name || "") + "</small></span>" +
-            '<span role="cell" class="yr-scale">' + track(b, sc) + "</span>" + cell("Best estimate", cr(b.best), "best") + cell("Growth", grow(b.best, b.last), "grow") +
-            cell("EPS, Rs", n2(b.eps)) + cell("P/E", b.pe == null ? "—" : b.pe.toFixed(1)) + cell("Loans, 1 year", plain(pct(b.loan, true))) + cell("Past miss", miss(b.past)) + "</div>";
-        }).join("") + "</div>" +
-        '<p class="yr-foot">Open a bank to see its full profit and loss. The likely range comes from how far past projections were off: ranges made this way held the actual profit in ' + d.held[0] + " of " + d.held[1] +
-          " past cases. Past miss is the bank's own middle miss over the last three years." + (d.price_as_of ? " P/E uses the " + esc(d.price_as_of) + " close." : "") + " This is a calculation, not the banks' guidance.</p>" +
-        '<section class="yr-block"><h4>How close this has been</h4><p>The last three years, each projected from the same point of the year with only what was out then.</p>' +
-          '<div class="yr-scroll"><table class="yr-table yr-test"><thead><tr><th>Year\'s profit taken from</th><th class="yr-bar"></th><th>Typical miss</th><th>Average miss</th><th>Within 25%</th></tr></thead><tbody>' +
-          test("Best estimate, used here", "best") + test("Line by line only", "line") + test("Last year's profit unchanged", "last") + test("Booked months carried on", "straight") + "</tbody></table></div>" +
-          '<p class="yr-foot">' + T.best.n + " bank-years. Typical miss is the middle one; average miss adds all misses up against all profits, so big banks count more. " +
-          "The best estimate is partly last year\'s profit because, this early in the year, that alone is hard to beat.</p></section></div>";
-      el.querySelector("#yr-sort").addEventListener("change", function () { state.sort = this.value; list(); el.querySelector("#yr-sort").focus(); });
-      [].forEach.call(el.querySelectorAll(".yr-list .yr-row:not(.head)"), function (row) {     // the whole row opens the bank
+          return '<tr class="' + (b.past > 50 ? "weak" : "") + '"><td><button type="button" class="nrb-pick" data-bank="' + esc(b.s) + '">' + esc(b.s) + "</button><small>" + esc(b.name || "") + "</small></td><td>" + cr(b.best) + "</td><td>" + cr(b.last) + "</td><td>" + grow(b.best, b.last) +
+            "</td><td>" + (b.low == null ? "—" : w(b.low) + " to " + w(b.high)) + "</td><td>" + n2(b.eps) + "</td><td>" + (b.pe == null ? "—" : b.pe.toFixed(1)) + '</td><td title="Usual miss in the last three years: ' + miss(b.past) + '">' + sure(b.past) + "</td></tr>";
+        }).join("") + "</tbody></table></div>" +
+        '<p class="yr-foot">Rs crore. Click a bank for its full profit and loss, or a heading to sort.</p>' +
+        '<details class="calm-more"><summary>How close this has been</summary><p>The last three years, each projected from the same point of the year with only what was out then.</p>' +
+          '<div class="yr-scroll"><table class="yr-table"><thead><tr><th>Year\'s profit taken from</th><th>Typical miss</th><th>Average miss</th><th>Within 25%</th></tr></thead><tbody>' +
+          test("Projection used here", "best") + test("Line by line only", "line") + test("Last year's profit unchanged", "last") + test("Booked months carried on", "straight") + "</tbody></table></div>" +
+          "<p>" + T.best.n + " bank-years. Typical miss is the middle one; average miss adds all misses up against all profits, so big banks count more. The projection is partly last year's profit because, this early in the year, that alone is hard to beat.</p>" +
+          "<p>How sure: fair is a usual miss up to 25% over the bank's last three years, rough up to 50%, too uncertain above that. The likely range held the actual profit in " + d.held[0] + " of " + d.held[1] + " past cases.</p>" +
+          "<p>It starts from the Q" + d.q + " reports and NRB's figures to " + esc(monthName(d.month)) + "." + (d.price_as_of ? " P/E uses the " + esc(d.price_as_of) + " close." : "") + " This is a calculation, not the banks' guidance.</p></details></div>";
+      [].forEach.call(el.querySelectorAll(".so-sort"), function (b) {
+        b.addEventListener("click", function () {
+          var key = b.dataset.sort;
+          state.dir = key === k ? -state.dir : key === "s" || key === "pe" || key === "past" ? 1 : -1;
+          state.sort = key; list(); el.querySelector('.so-sort[data-sort="' + key + '"]').focus({ preventScroll: true });
+        });
+      });
+      [].forEach.call(el.querySelectorAll(".calm-list tbody tr"), function (row) {     // the whole row opens the bank
         row.addEventListener("click", function () { one(row.querySelector(".nrb-pick").dataset.bank); });
       });
     }
 
     /* ------------------------------------------------- last year to this year */
-    function bridge(b) {
+    function changes(b) {
       var L = {}; b.lines.forEach(function (r) { L[r.key] = r; });
       var ch = function (k) { return L[k].total - L[k].last; };
-      var steps = [["Net interest income", ch("nii")], ["Fees, trading and other income", ch("fee_in") - ch("fee_out") + ch("trading") + ch("other_in")],
-        ["Running costs", -(ch("staff") + ch("office") + ch("depreciation"))], ["Loan-loss provisions", -ch("provision")],
-        ["Non-operating items", ch("nonop_in") - ch("nonop_out")], ["Income tax", -ch("tax")]];
-      var rows = [{ name: "Net profit " + d.last_fy, from: 0, to: b.last, total: true }], at = b.last;
-      steps.forEach(function (x) { rows.push({ name: x[0], from: at, to: at + x[1], v: x[1] }); at += x[1]; });
-      rows.push({ name: "Line by line", from: 0, to: b.line, total: true });
-      if (b.weight < 1) rows.push({ name: "Held back towards last year", from: b.line, to: b.best, v: b.best - b.line });
-      rows.push({ name: "Best estimate " + d.fy, from: 0, to: b.best, total: true, best: true });
-      var sc = scale([].concat.apply([], rows.map(function (r) { return [r.from, r.to]; })), 5);
-      return '<div class="yr-bridge">' + rows.map(function (r) {
-        var a = Math.min(r.from, r.to), z = Math.max(r.from, r.to), cls = r.best ? "best" : r.total ? "sum" : r.v >= 0 ? "up" : "down";
-        return '<div class="step ' + (r.total ? "total" : "") + '"><span>' + esc(r.name) + '</span><span class="lane"><i class="zero" style="left:' + sc.at(0) + '%"></i><i class="' + cls + '" style="left:' + sc.at(a) + "%;width:" +
-          Math.max(sc.at(z) - sc.at(a), 0.3).toFixed(2) + '%"></i></span><b>' + (r.total ? cr(r.to) : signed(r.v)) + "</b></div>"; }).join("") + "</div>";
+      var row = function (name, v, total) { return "<tr" + (total ? ' class="total"' : "") + "><td>" + esc(name) + "</td><td>" + v + "</td></tr>"; };
+      return '<div class="yr-scroll"><table class="yr-table calm-narrow"><tbody>' + row("Net profit " + d.last_fy, cr(b.last), true) +
+        row("Net interest income", signed(ch("nii"))) + row("Fees, trading and other income", signed(ch("fee_in") - ch("fee_out") + ch("trading") + ch("other_in"))) +
+        row("Running costs", signed(-(ch("staff") + ch("office") + ch("depreciation")))) + row("Loan-loss provisions", signed(-ch("provision"))) +
+        row("Non-operating items", signed(ch("nonop_in") - ch("nonop_out"))) + row("Income tax", signed(-ch("tax"))) + row("Line by line", cr(b.line), true) +
+        (b.weight < 1 ? row("Held back towards last year", signed(b.best - b.line)) : "") + row("Projected " + d.fy, cr(b.best), true) + "</tbody></table></div>";
     }
 
     /* -------------------------------------------------------------- one bank */
     function one(sym) {
       var b = d.banks.filter(function (x) { return x.s === sym; })[0], D = b.drivers;
-      var sc = scale([b.low, b.high, b.last, b.best, b.line, b.booked], 5);
       var body = b.lines.map(function (r) {
         var kind = r.kind === "total" ? "total" : "line", name = r.key === "profit" ? "Net profit, line by line" : r.name;
         return '<tr class="' + kind + '"><td><button type="button" class="yr-open" aria-expanded="false">' + esc(name) + "</button></td><td>" + cr(r.booked, 1) + "</td><td>" + cr(r.rest, 1) + '</td><td class="fc">' + cr(r.total, 1) + "</td><td>" + cr(r.last, 1) +
           "</td><td>" + (r.last > 0 && r.total >= 0 ? plain(pct(growth(r.total, r.last), true)) : "—") + '</td></tr><tr class="work" hidden><td colspan="6">' + r.months + " months booked, against " + cr(r.same, 1) +
           " in the same months last year. Projected as " + esc(r.why) + ".</td></tr>"; }).join("") +
-        '<tr class="total best"><td>Net profit, best estimate</td><td>' + cr(b.booked, 1) + "</td><td>" + cr(b.best - b.booked, 1) + '</td><td class="fc">' + cr(b.best, 1) + "</td><td>" + cr(b.last, 1) + "</td><td>" + (b.last > 0 ? plain(grow(b.best, b.last)) : "—") + "</td></tr>";
-      var drv = function (name, a, now, next, note) { return "<tr><td>" + name + "</td><td>" + a + "</td><td>" + now + "</td><td><b>" + next + '</b></td><td class="l">' + note + "</td></tr>"; };
+        '<tr class="total best"><td>Net profit, projected</td><td>' + cr(b.booked, 1) + "</td><td>" + cr(b.best - b.booked, 1) + '</td><td class="fc">' + cr(b.best, 1) + "</td><td>" + cr(b.last, 1) + "</td><td>" + (b.last > 0 ? plain(grow(b.best, b.last)) : "—") + "</td></tr>";
+      var drv = function (name, a, now, next, note) { return "<tr><td>" + name + "</td><td>" + a + "</td><td>" + now + "</td><td>" + next + '</td><td class="l">' + note + "</td></tr>"; };
       var vol = function (name, v) { return drv(name + ", Rs crore", cr(v.booked), cr(v.now), cr(v.rest), (v.yoy ? plain(pct((v.yoy - 1) * 100, true)) + " in a year; " : "") + "grown " + (v.growth * 100).toFixed(2) + "% a month"); };
-      var peak = Math.max.apply(null, b.track.map(function (t) { return Math.max(Math.abs(t.actual), Math.abs(t.best)); }).concat(1));
-      var bar = function (v, cls) { return '<span class="lane"><i class="' + cls + (v < 0 ? " neg" : "") + '" style="width:' + (Math.abs(v) / peak * 100).toFixed(1) + '%"></i></span><b>' + cr(v) + "</b>"; };
-      el.innerHTML = '<div class="yr"><div class="nrb-stmt-bar"><button type="button" class="dsx-select" id="nrb-yback">← All banks</button><label>Bank <select class="dsx-select" id="nrb-ybank">' +
+      var fact = function (label, v, note) { return "<div><dt>" + label + "</dt><dd>" + v + "<small>" + note + "</small></dd></div>"; };
+      el.innerHTML = '<div class="yr calm"><div class="nrb-stmt-bar"><button type="button" class="calm-back" id="nrb-yback">← All banks</button><select class="dsx-select" id="nrb-ybank" aria-label="Bank">' +
           d.banks.map(function (x) { return x.s; }).sort().map(function (c) { return "<option" + (c === sym ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("") +
-        '</select></label><button type="button" class="dsx-select" id="nrb-yprint">Print or save as PDF</button><a href="/stock/' + encodeURIComponent(sym) + '/">Open Stock 360</a></div>' +
-        '<div id="nrb-ydoc"><div class="yr-hero"><div class="yr-lead"><h3>' + esc(b.name || sym) + "</h3><p>Projected net profit, FY " + esc(d.fy) + '</p><p class="yr-big">Rs ' + cr(b.best) + " crore</p><p>Likely between " + w(b.low) + " and " + w(b.high) + ". Last year it " + (b.last < 0 ? "lost " : "earned ") + cr(Math.abs(b.last)) + ".</p></div>" +
-          '<dl class="yr-facts"><div><dt>Growth</dt><dd>' + grow(b.best, b.last) + "</dd></div><div><dt>EPS</dt><dd>Rs " + n2(b.eps) + "<small>last year " + n2(b.eps_last) + "</small></dd></div><div><dt>P/E</dt><dd>" + (b.pe == null ? "—" : b.pe.toFixed(1)) + "<small>" + (b.price ? "at Rs " + b.price.toLocaleString("en-IN") : "no price") +
-          "</small></dd></div><div><dt>Booked by Q" + d.q + "</dt><dd>" + cr(b.booked) + "<small>" + (b.best > 0 ? (b.booked / b.best * 100).toFixed(0) + "% of the estimate" : "Rs crore") + "</small></dd></div></dl>" +
-          '<div class="yr-herotrack nrb-noprint">' + track(b, sc, true) + axis(sc) + '<div class="yr-legend">' + LEGEND + "</div></div></div>" +
-        '<section class="yr-block nrb-noprint"><h4>What moves profit from last year to this year</h4><p>Rs crore. Each bar starts where the one above it ends.</p>' + bridge(b) + "</section>" +
-        '<section class="yr-block"><div class="yr-head"><h4>Projected profit and loss, Rs crore</h4><button type="button" class="dsx-select nrb-noprint" id="yr-work" aria-pressed="false">Show all workings</button></div>' +
-          '<div class="yr-scroll"><table class="yr-table yr-pl"><thead><tr><th>Line</th><th>Booked</th><th>Rest of year</th><th class="fc">Projected ' + esc(d.fy) + "</th><th>" + esc(d.last_fy) + "</th><th>Change</th></tr></thead><tbody>" + body + "</tbody></table></div>" +
-          '<p class="yr-foot"><span class="nrb-noprint">Open a line to see how it is projected. </span>Costs and provisions are positive amounts and are taken away. ' + (b.weight < 1 ? "Best estimate = " + (b.weight * 100).toFixed(0) + "% line by line + " + ((1 - b.weight) * 100).toFixed(0) + "% last year's profit." : "Last year was a loss, so the best estimate is the line-by-line figure.") +
+        '</select><button type="button" class="calm-back" id="nrb-yprint">Print or save as PDF</button><a class="calm-back" href="/stock/' + encodeURIComponent(sym) + '/">Open Stock 360</a></div>' +
+        '<div id="nrb-ydoc"><div class="yr-lead"><h3>' + esc(b.name || sym) + "</h3><p>Projected profit and loss, FY " + esc(d.fy) + ", Rs crore</p></div>" +
+          '<dl class="calm-facts">' + fact("Net profit", cr(b.best), "likely " + w(b.low) + " to " + w(b.high)) + fact("Last year", cr(b.last), b.last > 0 ? plain(grow(b.best, b.last)) + " this year" : "a loss") +
+            fact("EPS, Rs", n2(b.eps), "last year " + n2(b.eps_last)) + fact("P/E", b.pe == null ? "—" : b.pe.toFixed(1), b.price ? "at Rs " + b.price.toLocaleString("en-IN") : "no price") +
+            fact("How sure", sure(b.past), b.past == null ? "no past year to test" : "usually " + miss(b.past) + " off") + "</dl>" +
+        '<section class="yr-block"><div class="yr-scroll"><table class="yr-table yr-pl"><thead><tr><th>Line</th><th>Booked</th><th>Rest of year</th><th class="fc">Projected</th><th>' + esc(d.last_fy) + "</th><th>Change</th></tr></thead><tbody>" + body + "</tbody></table></div>" +
+          '<p class="yr-foot"><span class="nrb-noprint">Click a line to see how it is projected, or <button type="button" class="calm-back" id="yr-work" aria-pressed="false">show all workings</button>. </span>Costs and provisions are positive amounts and are taken away. ' + (b.weight < 1 ? "Projected net profit = " + (b.weight * 100).toFixed(0) + "% line by line + " + ((1 - b.weight) * 100).toFixed(0) + "% last year's profit." : "Last year was a loss, so the projection is the line-by-line figure.") +
             (b.pref ? " EPS is after a preference dividend of Rs " + cr(b.pref, 1) + " crore a year." : "") +
             (b.issued ? " EPS uses the " + cr(b.shares, 2) + " crore shares listed now, as new shares were listed after the Q" + d.q + " report." : "") + "</p></section>" +
-        '<div class="yr-pair"><section class="yr-block"><h4>Rates and growth behind it</h4><div class="yr-scroll"><table class="yr-table yr-drv"><thead><tr><th></th><th>Booked months</th><th>Newest</th><th>Rest of year</th><th class="l">Note</th></tr></thead><tbody>' +
+        '<details class="calm-more"><summary>What changes from last year</summary>' + changes(b) + "</details>" +
+        '<details class="calm-more"><summary>Rates and growth behind it</summary><div class="yr-scroll"><table class="yr-table yr-drv"><thead><tr><th></th><th>Booked months</th><th>Newest</th><th>Rest of year</th><th class="l">Note</th></tr></thead><tbody>' +
           drv("Spread", pc(D.spread_avg), pc(D.spread), pc(D.spread), D.spread_at ? esc(monthName(D.spread_at)) : "not published") + drv("Base rate", pc(D.base_avg), pc(D.base), pc(D.base), D.base_at ? esc(monthName(D.base_at)) : "not published") +
           (D["yield"] == null ? "" : drv("Income earned on loans", "—", pc(D["yield"]), pc(D.yield_next), "all interest income ÷ loans") + drv("Cost of deposits", "—", pc(D.cost), pc(D.cost_next), "all interest expense ÷ deposits")) +
-          vol("Loans", D.loans) + vol("Deposits", D.deposits) + "</tbody></table></div></section>" +
-        '<section class="yr-block"><h4>The same projection in past years</h4>' + (b.track.length ? '<div class="yr-past">' + b.track.map(function (t) {
-            return '<div class="yr-year"><strong>' + esc(t.fy) + "</strong><small>off by " + (Math.abs(t.miss) > 200 ? "over 200%" : (t.miss > 0 ? "+" : "-") + Math.abs(t.miss).toFixed(1) + "%") + '</small><span>Projected</span>' + bar(t.best, "best") + "<span>Actual</span>" + bar(t.actual, "sum") + "</div>"; }).join("") + "</div>"
-            : "<p>No past year can be tested for this bank.</p>") + "</section></div></div></div>";
+          vol("Loans", D.loans) + vol("Deposits", D.deposits) + "</tbody></table></div></details>" +
+        '<details class="calm-more"><summary>The same projection in past years</summary>' + (b.track.length ? '<div class="yr-scroll"><table class="yr-table calm-narrow"><thead><tr><th>Year</th><th>Projected</th><th>Actual</th><th>Off by</th></tr></thead><tbody>' + b.track.map(function (t) {
+            return "<tr><td>" + esc(t.fy) + "</td><td>" + cr(t.best) + "</td><td>" + cr(t.actual) + "</td><td>" + (Math.abs(t.miss) > 200 ? "over 200%" : (t.miss > 0 ? "+" : "-") + Math.abs(t.miss).toFixed(1) + "%") + "</td></tr>"; }).join("") +
+            '</tbody></table></div><p>Plus means the projection was too high.</p>' : "<p>No past year can be tested for this bank.</p>") + "</details></div></div>";
 
       function openLine(btn, on) { btn.setAttribute("aria-expanded", on); btn.closest("tr").nextElementSibling.hidden = !on; }
       var lines = [].slice.call(el.querySelectorAll(".yr-open")), all = el.querySelector("#yr-work");
-      function showAll(on) { state.workings = on; all.setAttribute("aria-pressed", on); all.textContent = on ? "Hide workings" : "Show all workings"; lines.forEach(function (x) { openLine(x, on); }); }
+      function showAll(on) { state.workings = on; all.setAttribute("aria-pressed", on); all.textContent = on ? "hide the workings" : "show all workings"; lines.forEach(function (x) { openLine(x, on); }); }
       lines.forEach(function (x) { x.addEventListener("click", function () { openLine(x, x.getAttribute("aria-expanded") !== "true"); }); });
       all.addEventListener("click", function () { showAll(!state.workings); });
       if (state.workings) showAll(true);
@@ -676,9 +647,10 @@
         if (!win) return;
         [].forEach.call(doc.querySelectorAll(".nrb-noprint"), function (x) { x.remove(); });
         [].forEach.call(doc.querySelectorAll("[hidden]"), function (x) { x.hidden = false; });
+        [].forEach.call(doc.querySelectorAll("details"), function (x) { x.open = true; });
         [].forEach.call(doc.querySelectorAll(".yr-open"), function (x) { x.replaceWith(x.textContent); });
-        win.document.write('<!doctype html><title>' + esc(sym) + " projected P&L FY " + esc(d.fy).replace("/", "-") + '</title><style>@page{size:A4;margin:11mm}body{font:9.5px Arial,sans-serif;color:#111}h3{font-size:16px;margin:0}h4{font-size:12px;margin:12px 0 4px}p{margin:3px 0;color:#444}.yr-big{font-size:19px;font-weight:700;color:#111}.yr-hero{display:flex;justify-content:space-between;gap:20px}.yr-facts{display:flex;gap:18px;margin:0}dt{color:#555}dd{margin:2px 0;font-size:13px;font-weight:700}small{display:block;font-size:9px;font-weight:400;color:#555}' +
-          'table{width:100%;border-collapse:collapse}th,td{padding:2.5px 5px;border-bottom:1px solid #ddd;text-align:right}th:first-child,td:first-child,.l{text-align:left}.total td{font-weight:700;background:#f1f4f8}.work td{color:#555;font-size:8.5px;border-bottom-color:#eee}tr{break-inside:avoid}.yr-year{display:grid;grid-template-columns:70px 1fr 70px 60px 60px 60px;gap:4px;padding:2px 0}.lane{display:none}section{break-inside:avoid-page}</style>' + doc.innerHTML);
+        win.document.write('<!doctype html><title>' + esc(sym) + " projected P&L FY " + esc(d.fy).replace("/", "-") + '</title><style>@page{size:A4;margin:11mm}body{font:9.5px Arial,sans-serif;color:#111}h3{font-size:16px;margin:0}p{margin:3px 0;color:#444}.calm-facts{display:flex;gap:26px;margin:8px 0}dt{color:#555}dd{margin:2px 0;font-size:13px;font-weight:700}small{display:block;font-size:9px;font-weight:400;color:#555}summary{list-style:none;font-size:12px;font-weight:700;margin:12px 0 4px}' +
+          'table{width:100%;border-collapse:collapse}th,td{padding:2.5px 5px;border-bottom:1px solid #ddd;text-align:right}th:first-child,td:first-child,.l{text-align:left}.total td{font-weight:700;background:#f1f4f8}.work td{color:#555;font-size:8.5px;border-bottom-color:#eee}tr{break-inside:avoid}section,details{break-inside:avoid-page}</style>' + doc.innerHTML);
         win.document.close(); win.focus(); win.print();
       });
       el.querySelector("#nrb-yback").focus({ preventScroll: true });
@@ -699,7 +671,8 @@
       if (panel.classList.contains("active")) ranking(host);
       if (tab) tab.addEventListener("click", function () { ranking(host); });
       var subs = [["nrb-st-rank", host], ["nrb-st-test", document.getElementById("nrb-test-host")],
-                  ["nrb-st-year", document.getElementById("nrb-year-host")]];
+                  ["nrb-st-year", document.getElementById("nrb-year-host")],
+                  ["nrb-st-pl", document.getElementById("nrb-pl-host")], ["nrb-st-dv", document.getElementById("nrb-dv-host")]];
       subs.forEach(function (x) {
         document.getElementById(x[0]).addEventListener("click", function () {
           subs.forEach(function (y) {
@@ -708,6 +681,8 @@
           });
           if (x[0] === "nrb-st-test") forecastTest(x[1]);
           if (x[0] === "nrb-st-year") fullYear(x[1]);
+          if (x[0] === "nrb-st-pl") window.SectorOutlook.profit(x[1]);
+          if (x[0] === "nrb-st-dv") window.SectorOutlook.dividends(x[1]);
         });
       });
     }

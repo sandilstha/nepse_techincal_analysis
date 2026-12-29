@@ -6,15 +6,16 @@ stock is saved the first time somebody opens it, and out-of-date ones are delete
 """
 import time
 
+from django.core.cache import cache
 from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Fill the saved results for the Statistics screener and the Floor sheet accumulation radar."
+    help = "Fill the saved results for the Statistics screener, the Floor sheet accumulation radar and Intrinsic value."
 
     def handle(self, *args, **options):
         from core_analysis.models import ComputedResult
-        from core_analysis.services import accumulation, forecast_desk, quant_stats, saved_results
+        from core_analysis.services import accumulation, forecast_desk, intrinsic_value, quant_stats, saved_results
 
         t0, built, failed = time.time(), [], []
         for period in quant_stats.PERIODS:
@@ -29,6 +30,9 @@ class Command(BaseCommand):
                 scan = accumulation._scan_market(range_key=rng)
                 ok = scan.get("ok") and saved_results.save(key, want, scan, scan["as_of"])
                 (built if ok else failed).append(key)
+        cache.delete("intrinsic:stamp")
+        if saved_results.load(intrinsic_value.SAVED_KEY, intrinsic_value.saved_stamp()) is None:
+            (built if intrinsic_value.inputs()["ok"] else failed).append(intrinsic_value.SAVED_KEY)
         old, _ = (ComputedResult.objects.filter(key__startswith="forecast|")
                   .exclude(stamp=forecast_desk.saved_stamp()).delete())
         self.stdout.write(f"saved results: built {', '.join(built) or 'nothing (all up to date)'}"
