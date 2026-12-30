@@ -21,9 +21,13 @@
   function meets(e) { return e.kind === "agm" || e.kind === "sgm"; }
   function dividend(e) { return [e.bonus ? pc(e.bonus) + " bonus" : "", e.cash ? pc(e.cash) + " cash" : ""].filter(Boolean).join(" + "); }
 
+  function festive(e) { return e.kind === "festival"; }
+  function business(e) { return e.kind !== "festival" && e.kind !== "holiday"; }
+
   function shown(list) {
     var k = $("mcKind").value, q = $("mcFind").value.trim().toUpperCase();
     return list.filter(function (e) {
+      if (festive(e)) return k === "festival" ? e.find.toUpperCase().indexOf(q) !== -1 : !k && !q;
       if (k === "meet" ? !meets(e) : k && e.kind !== k) return false;
       return !q || e.symbol.indexOf(q) !== -1 || e.name.toUpperCase().indexOf(q) !== -1;
     });
@@ -37,8 +41,9 @@
     var book = evs.filter(function (e) { return e.kind === "book"; }).length,
         last = evs.filter(function (e) { return e.kind === "last"; }).length,
         meet = evs.filter(meets).length, other = evs.filter(function (e) { return e.kind === "other"; }),
-        hol = evs.filter(function (e) { return e.kind === "holiday"; }), n = when(d.date).getDate(), h = "";
+        hol = evs.filter(function (e) { return e.kind === "holiday"; }), fest = evs.filter(festive)[0], n = when(d.date).getDate(), h = "";
     if (hol.length) h += line("holiday", esc(hol[0].text));
+    else if (fest) h += line("fest", esc(fest.text));       // a holiday nearly always is the festival, under NEPSE's name
     if (last) h += line("last", "<b>" + last + "</b> <i>last day to buy</i>");
     if (book) h += line("book", "<b>" + book + "</b> <i>book close</i>");
     if (meet) h += line("meet", "<b>" + meet + "</b> <i>AGM / SGM</i>");
@@ -46,8 +51,9 @@
     var big = data.nepali ? d.bs_day : n, small = data.nepali ? n : d.bs_day;
     return '<button type="button" class="mc-cell' + (d["in"] ? "" : " out") + (d.open ? "" : " shut") + (d.today ? " today" : "") +
       '" data-date="' + d.date + '" aria-pressed="' + (d.date === chosen) + '" aria-label="' +
-      esc(full(d.date) + ", " + d.bs + (d.open ? "" : ", market closed") + ", " + many(evs.length, "event", "events")) + '">' +
-      '<span class="mc-num"><b>' + big + "</b><small>" + small + "</small></span>" + h + "</button>";
+      esc(full(d.date) + ", " + d.bs + (d.tithi ? ", " + d.tithi : "") + (d.open ? "" : ", market closed") +
+        (fest ? ", " + fest.text : "") + ", " + many(evs.filter(business).length, "company event", "company events")) + '">' +
+      '<span class="mc-num"><b>' + big + '</b><i>' + esc(d.tithi) + "</i><small>" + small + "</small></span>" + h + "</button>";
   }
 
   function drawMonth() {
@@ -56,7 +62,7 @@
     $("mcSub").textContent = data.sub;
     $("mcGrid").innerHTML = data.days.map(function (d) { return cell(d, on(evs, d.date)); }).join("");
     $("mcFoot").textContent = (data.nepali ? "Large number: Nepali date. Small number: English date. " : "Large number: English date. Small number: Nepali date. ") +
-      "Shaded days: market closed." +
+      "Shaded days: market closed." + (data.tithi ? "" : " There is no tithi and festival list for all of this month yet.") +
       (data.past_holidays ? " NEPSE has listed holidays only up to " + brief(data.holidays_to) + " " + data.holidays_to.slice(0, 4) + ", so later holidays are missing here." : "");
     $("mcRead").textContent = data.read_at ? "Notices last read: " + data.read_at + "." : "";
     drawDay();
@@ -74,11 +80,12 @@
     }
     if (e.kind === "last") return 'Last day to buy<span class="mc-sub mc-pay">' + dividend(e) + "</span>";
     if (meets(e)) return esc(e.label);
-    return e.kind === "holiday" ? "Holiday" : esc(e.text);
+    return e.kind === "holiday" ? "Holiday" : festive(e) ? "Festival" : esc(e.text);
   }
   function details(e) {
     var out = [];
     if (e.kind === "holiday") out.push(esc(e.text));
+    if (festive(e)) out.push(esc(e.all));
     if (e.kind === "last") out.push("Book close " + brief(e.book));
     if (e.kind === "book") {
       if (e.last_buy) out.push(e.late ? "Last day to buy was " + brief(e.last_buy) : "Last day to buy: <b>" + (e.last_buy === data.today ? "today" : brief(e.last_buy)) + "</b>");
@@ -110,15 +117,16 @@
     var d = data.days.filter(function (x) { return x.date === chosen; })[0];
     Array.prototype.forEach.call($("mcGrid").children, function (b) { b.setAttribute("aria-pressed", b.dataset.date === chosen); });
     if (!d) { $("mcDay").innerHTML = '<p class="mc-none">Choose a day to see what is on it.</p>'; return; }
-    var all = on(data.events, chosen), evs = shown(all), of = function (f) { return evs.filter(f); };
+    var all = on(data.events, chosen), evs = shown(all), of = function (f) { return evs.filter(f); }, fest = all.filter(festive)[0];
     $("mcDay").innerHTML = "<h2>" + full(chosen) + (d.today ? ' <span class="mc-tag">Today</span>' : "") + "</h2>" +
-      '<p class="mc-state">' + esc(d.bs) + " · " + (d.open ? "Market open" : "Market closed: " + esc(d.why)) + "</p>" +
+      '<p class="mc-state">' + esc(d.bs) + (d.tithi ? " · " + esc(d.tithi) : "") + " · " + (d.open ? "Market open" : "Market closed: " + esc(d.why)) + "</p>" +
+      (fest ? '<p class="mc-fest">' + esc(fest.all) + "</p>" : "") +
       block("Last day to buy", of(function (e) { return e.kind === "last"; })) +
       block("Book closures", of(function (e) { return e.kind === "book"; })) +
       block("AGMs and SGMs", of(meets)) +
       block("Other dates", of(function (e) { return e.kind === "other"; })) +
-      (evs.some(function (e) { return e.kind !== "holiday"; }) ? "" : '<p class="mc-none">' +
-        (all.some(function (e) { return e.kind !== "holiday"; }) ? "Nothing here matches your filter." : "No company events on this day.") + "</p>");
+      (evs.some(business) ? "" : '<p class="mc-none">' +
+        (all.some(business) ? "Nothing here matches your filter." : "No company events on this day.") + "</p>");
     $("mcDay").scrollTop = 0;
   }
 
@@ -131,7 +139,8 @@
       esc(r[0].text);
   }
   function drawComing() {
-    var evs = shown(ahead.events), h = "", searching = $("mcFind").value.trim() !== "";
+    var only = $("mcKind").value === "festival", h = "", searching = only || $("mcFind").value.trim() !== "";
+    var evs = shown(ahead.events).filter(function (e) { return only || !festive(e); });      // the list is about companies
     ahead.days.forEach(function (d) {
       var r = on(evs, d.date), gap = Math.round((when(d.date) - when(data.today)) / 864e5);
       if (!r.length) return;
@@ -143,7 +152,7 @@
     $("mcComing").innerHTML = h || '<tr><td colspan="3" class="mc-none">Nothing in this period matches your filter.</td></tr>';
     var n = evs.filter(function (e) { return e.kind === "last"; }).length;
     var b = evs.filter(function (e) { return e.kind === "book"; }).length, m = evs.filter(meets).length;
-    $("mcCount").textContent = many(n, "dividend", "dividends") + " you can still buy for, " + many(b, "book closure", "book closures") + ", " + many(m, "meeting", "meetings");
+    $("mcCount").textContent = only ? many(evs.length, "day with a festival", "days with a festival") : many(n, "dividend", "dividends") + " you can still buy for, " + many(b, "book closure", "book closures") + ", " + many(m, "meeting", "meetings");
     $("mcUndated").textContent = ahead.undated ? many(ahead.undated, "company has", "companies have") +
       " declared a dividend but not a book close date yet. They are on the Dividends page under \u201cDate not announced\u201d." : "";
   }
@@ -159,7 +168,7 @@
         data = j;
         var inside = j.days.filter(function (d) { return d["in"]; });
         var has = function (iso) { return inside.some(function (d) { return d.date === iso; }); };
-        var first = j.events.filter(function (e) { return has(e.date); })[0];
+        var first = j.events.filter(function (e) { return !festive(e) && has(e.date); })[0];
         chosen = day && has(day) ? day : has(j.today) ? j.today : first ? first.date : inside[0].date;
         drawMonth();
       })
@@ -172,13 +181,19 @@
   $("mcNext").onclick = function () { load(data.next, cal()); };
   $("mcToday").onclick = function () { load("", cal()); };
   $("mcCal").onchange = function () { load("", cal(), chosen); };     // the month holding the chosen day
-  $("mcKind").onchange = $("mcFind").oninput = function () { drawMonth(); drawComing(); };
+  $("mcKind").onchange = $("mcFind").oninput = function () {
+    var fest = $("mcKind").value === "festival";
+    $("mcFindName").textContent = fest ? "Festival" : "Company";
+    $("mcFind").placeholder = fest ? "Name, e.g. Lhosar" : "Symbol or name";
+    drawMonth();
+    drawComing();
+  };
   $("mcGrid").onclick = function (ev) {
     var b = ev.target.closest(".mc-cell");
     if (!b) return;
     chosen = b.dataset.date;
     drawDay();
-    if (window.matchMedia("(max-width: 1000px)").matches) $("mcDay").scrollIntoView({ block: "start" });
+    if (window.matchMedia("(max-width: 1150px)").matches) $("mcDay").scrollIntoView({ block: "start" });
   };
   $("mcComing").onclick = function (ev) {
     var b = ev.target.closest("button[data-day]");

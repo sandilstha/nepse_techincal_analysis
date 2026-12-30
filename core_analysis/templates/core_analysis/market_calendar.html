@@ -52,9 +52,10 @@
         <option value="book">Book closures</option>
         <option value="meet">AGMs and SGMs</option>
         <option value="holiday">Holidays</option>
+        <option value="festival">Festivals</option>
         <option value="other">Other dates</option>
       </select></label>
-    <label class="mc-field mc-find"><span>Company</span>
+    <label class="mc-field mc-find"><span id="mcFindName">Company</span>
       <input type="search" id="mcFind" placeholder="Symbol or name" autocomplete="off"></label>
   </div>
 
@@ -90,6 +91,7 @@
       <li><b>AGMs and SGMs:</b> the notices companies file with NEPSE. The venue, the agenda and companies that file nothing with NEPSE come from ShareSansar. Dates typed in the Nepali calendar are converted.</li>
       <li><b>Book closures:</b> our dividend table, and the meeting notices for the rest.</li>
       <li><b>Last day to buy:</b> the last trading day before the book closes. NEPSE lowers the price for the bonus after that session. A holiday announced later can move it, so check with your broker.</li>
+      <li><b>Tithi and festivals:</b> the Nepali calendar of <a href="https://nepalicalendar.rat32.com" target="_blank" rel="noopener">nepalicalendar.rat32.com</a>. A festival closes the market only when NEPSE lists it as a holiday.</li>
     </ul>
     <p id="mcRead"></p>
   </details>

@@ -5,6 +5,7 @@
                       venue, time and agenda, and companies that file nothing with NEPSE
     Book closures     our proposed_dividends table, and the meeting notices for the rest
     Other dates       lock-ins, maturities, bonus listings (our tables) and BS quarter ends
+    Tithi, festivals  our nepali_calendar_days table. They never close the market: only NEPSE's list does
 
 Things the notices get wrong, handled in ``read_date`` and ``merge``:
   * many companies type the Nepali date into NEPSE's form (9/30/2083 = 14 Jan 2027);
@@ -415,9 +416,23 @@ def events(start, end, today=None):
 
 # ── what the page asks for ─────────────────────────────────────────────────
 
-def _day(d, days, today):
+def _nepali_days(start, end, holidays):
+    """({date: tithi}, the festivals as events) from the Nepali calendar.
+
+    ``find`` is what a search looks in: NEPSE often spells the same festival differently (Lhosar, Lhochar).
+    """
+    from core_analysis.models import NepaliCalendarDay
+
+    rows = list(NepaliCalendarDay.objects.filter(ad_date__range=(start, end)))
+    festivals = [{"date": r.ad_date.isoformat(), "kind": "festival", "symbol": "", "name": "", "listed": False,
+                  "text": r.event or r.details, "all": r.details or r.event,
+                  "find": f"{r.event}, {r.details}, {holidays.get(r.ad_date, '')}"} for r in rows if r.event or r.details]
+    return {r.ad_date: r.tithi for r in rows}, festivals
+
+
+def _day(d, days, today, tithi):
     bs = to_bs(d)
-    return {"date": d.isoformat(), "bs_day": bs[2] if bs else None, "bs": bs_label(d),
+    return {"date": d.isoformat(), "bs_day": bs[2] if bs else None, "bs": bs_label(d), "tithi": tithi.get(d, ""),
             "open": days.is_open(d), "why": days.why_closed(d), "today": d == today}
 
 
@@ -449,13 +464,14 @@ def month(key="", nepali=False, today=None, day=None):
     else:
         title = f"{first:%B %Y}"
         sub = f"{BS_MONTHS[a[1]]}{'' if a[0] == b[0] else f' {a[0]}'} – {BS_MONTHS[b[1]]} {b[0]}"
+    tithi, festivals = _nepali_days(start, end, days.holidays)
     cells, d = [], start
     while d <= end:
-        cells.append({**_day(d, days, today), "in": first <= d <= last})
+        cells.append({**_day(d, days, today, tithi), "in": first <= d <= last})
         d += timedelta(days=1)
     return {"key": f"{y}-{m:02d}", "prev": f"{py}-{pm:02d}", "next": f"{ny}-{nm:02d}", "nepali": nepali,
             "title": title, "sub": sub, "today": today.isoformat(), "days": cells,
-            "events": events(start, end, today), **status(last)}
+            "events": events(start, end, today) + festivals, "tithi": bool(tithi.get(last)), **status(last)}
 
 
 def status(shown_to=None):
@@ -483,6 +499,7 @@ def coming(n=7, today=None):
     today = today or nepal_today()
     end = today + timedelta(days=n)
     days = Days(today, end)
-    got = events(today, end, today)
-    return {"days": [_day(date.fromisoformat(d), days, today) for d in sorted({e["date"] for e in got})],
+    tithi, festivals = _nepali_days(today, end, days.holidays)
+    got = events(today, end, today) + festivals
+    return {"days": [_day(date.fromisoformat(d), days, today, tithi) for d in sorted({e["date"] for e in got})],
             "events": got, "undated": undated_dividends(today)}

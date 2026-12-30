@@ -19,7 +19,7 @@
 .mc-week, .mc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .mc-week span { padding: 9px 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); }
 .mc-grid { border-top: 1px solid var(--line); transition: opacity .15s; }
-.mc-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 104px; min-width: 0; padding: 7px 9px 8px; border: 0; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); background: none; color: var(--ink-1); font: inherit; text-align: left; cursor: pointer; }
+.mc-cell { container-type: inline-size; display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 104px; min-width: 0; padding: 7px 9px 8px; border: 0; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); background: none; color: var(--ink-1); font: inherit; text-align: left; cursor: pointer; }
 .mc-cell:nth-child(7n) { border-right: 0; }
 .mc-cell:hover { background: var(--accent-soft); }
 .mc-cell.shut { background: var(--flat-soft); }
@@ -28,6 +28,11 @@
 .mc-num { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
 .mc-num b { font-size: var(--fs-base); font-weight: 700; }
 .mc-num small { font-size: var(--fs-xs); color: var(--ink-3); }
+.mc-num i { flex: 1; min-width: 0; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-style: normal; letter-spacing: -.02em; text-align: right; color: var(--ink-3); }
+@container (max-width: 100px) {                             /* no room beside the date: a line of its own */
+  .mc-num { flex-wrap: wrap; }
+  .mc-num i { order: 1; flex-basis: 100%; padding: 0; text-align: left; }
+}
 .mc-cell.today .mc-num b { padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--bg); }
 .mc-ev { position: relative; padding-left: 12px; font-size: var(--fs-xs); line-height: 1.35; color: var(--ink-2); overflow-wrap: anywhere; }
 .mc-ev::before { content: ""; position: absolute; left: 0; top: .42em; width: 7px; height: 7px; border-radius: 50%; background: var(--flat); }
@@ -37,11 +42,14 @@
 .mc-ev.holiday::before { background: var(--down); }
 .mc-ev b { color: var(--ink-1); }
 .mc-ev i { font-style: normal; }
+.mc-ev.fest { padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-ev.fest::before { content: none; }
 
 .mc-day { max-height: 660px; padding: 16px 18px; overflow-y: auto; }
 .mc-day h2 { margin: 0; font-size: var(--fs-base); font-weight: 700; color: var(--ink-1); }
 .mc-tag { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; color: var(--accent); }
 .mc-state { margin: 3px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.mc-fest { margin: 8px 0 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-1); }
 .mc-day h3 { margin: 18px 0 2px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-1); }
 .mc-day h3 span { font-weight: 500; color: var(--ink-3); }
 .mc-list { margin: 0; padding: 0; list-style: none; }
@@ -81,10 +89,11 @@ a.mc-sym { color: var(--accent); }
 
 .mc-about { font-size: var(--fs-sm); color: var(--ink-2); }
 .mc-about ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; max-width: 80ch; }
+.mc-about a { color: var(--accent); }
 .mc-about p { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
 .mc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-@media (max-width: 1000px) {
+@media (max-width: 1150px) {
   .mc-main { grid-template-columns: minmax(0, 1fr); }
   .mc-day { max-height: none; scroll-margin-top: 70px; }
 }
@@ -95,6 +104,7 @@ a.mc-sym { color: var(--accent); }
   .mc-week span { padding: 8px 0; text-align: center; }
   .mc-cell { min-height: 62px; padding: 5px 4px; }
   .mc-num { flex-direction: column; gap: 0; }
+  .mc-num i, .mc-ev.fest { display: none; }                /* shown when the day is opened */
   .mc-cell.today .mc-num b { padding: 0 5px; }
   .mc-ev { padding-left: 10px; }
   .mc-ev i, .mc-ev.holiday, .mc-ev.other { font-size: 0; }

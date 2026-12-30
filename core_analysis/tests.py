@@ -6476,6 +6476,41 @@ class CalendarNoticeTests(SimpleTestCase):
                          ("SSHL", "9th and 10th AGM", "Kwality Banquet (11:00 AM)", "Auditor & more", date(2026, 12, 2)))
 
 
+class CalendarFestivalTests(TestCase):
+    """Tithi and festivals on the market calendar come from the Nepali calendar tables."""
+    TODAY = date(2026, 12, 30)
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import MarketHoliday
+        from core_analysis.services import nepali_calendar as nc
+        nc.load({k: v for k, v in nc.read_file().items() if k[0] == 2083})
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+
+    def test_month_has_the_tithi_and_the_full_festival_list(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2026-12", today=self.TODAY)
+        self.assertEqual({d["date"]: d["tithi"] for d in m["days"]}["2026-12-30"], "Saptami")
+        fest = {e["date"]: e for e in m["events"] if e["kind"] == "festival"}
+        self.assertEqual(fest["2026-12-24"]["text"], "Yomari Punhi:, Thinla Punhi:")
+        self.assertIn("Dhanya Purnima", fest["2026-12-24"]["all"])
+        self.assertEqual(fest["2026-12-30"]["text"], "Tamu Lhochar")
+        self.assertIn("Tamu Lhosar", fest["2026-12-30"]["find"])                        # NEPSE's spelling
+        self.assertTrue(m["tithi"])
+
+    def test_a_festival_does_not_close_the_market(self):
+        from core_analysis.services import market_calendar as mc
+        days = {d["date"]: d for d in mc.month("2027-01", today=self.TODAY)["days"]}
+        self.assertTrue(days["2027-01-15"]["open"])         # Maghe Sankranti, not on NEPSE's list in this test
+        self.assertFalse(days["2026-12-30"]["open"])
+
+    def test_a_month_without_a_list_says_so_and_still_opens(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2027-06", today=self.TODAY)
+        self.assertEqual((m["tithi"], {d["tithi"] for d in m["days"]}), (False, {""}))
+        self.assertIn("2026-12-31", [e["date"] for e in mc.coming(7, self.TODAY)["events"] if e["kind"] == "festival"])
+
+
 class CalendarTests(TestCase):
     TODAY = date(2026, 12, 30)                              # Wednesday, a holiday
 
