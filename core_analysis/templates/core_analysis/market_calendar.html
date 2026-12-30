@@ -1,0 +1,102 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Market Calendar · holidays, book closures and AGMs</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mi-theme');
+        if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/tokens.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/stock360.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/responsive.css' %}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{% static 'core_analysis/css/market-calendar.css' %}?v={{ asset_version }}">
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <a class="brand" href="{% url 'market_insights' %}" title="Back to Market Insights"><span class="dot">C</span>Market&nbsp;Calendar</a>
+    <a class="icon-btn home-btn" href="{% url 'market_insights' %}">← Home</a>
+    <a class="icon-btn" href="{% url 'proposed_dividends' %}" style="margin-left:auto">Dividends</a>
+    <a class="icon-btn" href="{% url 'stock360' %}">Stock 360</a>
+  </div>
+</header>
+
+<div class="wrap mc" id="marketCalendar"
+     data-month-url="{% url 'calendar_month_api' %}" data-coming-url="{% url 'calendar_coming_api' %}"
+     data-stock-url="{% url 'stock360' %}">
+
+  <div class="mc-bar">
+    <div class="mc-move">
+      <button type="button" class="icon-btn" id="mcPrev" aria-label="Previous month">‹</button>
+      <button type="button" class="icon-btn" id="mcToday">Today</button>
+      <button type="button" class="icon-btn" id="mcNext" aria-label="Next month">›</button>
+    </div>
+    <h1 class="mc-title" aria-live="polite"><span id="mcTitle"></span> <small id="mcSub"></small></h1>
+    <label class="mc-field"><span>Months</span>
+      <select id="mcCal"><option value="ad">English</option><option value="bs">Nepali</option></select></label>
+    <label class="mc-field"><span>Show</span>
+      <select id="mcKind">
+        <option value="">Everything</option>
+        <option value="last">Last day to buy</option>
+        <option value="book">Book closures</option>
+        <option value="meet">AGMs and SGMs</option>
+        <option value="holiday">Holidays</option>
+        <option value="other">Other dates</option>
+      </select></label>
+    <label class="mc-field mc-find"><span>Company</span>
+      <input type="search" id="mcFind" placeholder="Symbol or name" autocomplete="off"></label>
+  </div>
+
+  <div class="mc-main">
+    <section class="panel card" aria-label="Month">
+      <div class="mc-week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div class="mc-grid" id="mcGrid"></div>
+      <p class="mc-foot" id="mcFoot"></p>
+    </section>
+    <section class="panel card mc-day" id="mcDay" aria-live="polite" aria-label="The chosen day"></section>
+  </div>
+
+  <section class="panel card">
+    <div class="mc-head">
+      <h2>Coming up</h2>
+      <label class="mc-field"><span class="mc-sr">How far ahead</span>
+        <select id="mcAhead">{% for n in coming_days %}<option value="{{ n }}">Next {{ n }} days</option>{% endfor %}</select></label>
+      <span class="mc-note" id="mcCount"></span>
+    </div>
+    <div class="mc-scroll">
+      <table class="mc-table">
+        <thead><tr><th scope="col">Company</th><th scope="col">What</th><th scope="col">Details</th></tr></thead>
+        <tbody id="mcComing"></tbody>
+      </table>
+    </div>
+    <p class="mc-foot" id="mcUndated"></p>
+  </section>
+
+  <details class="mc-about">
+    <summary>Where these dates come from</summary>
+    <ul>
+      <li><b>Holidays:</b> NEPSE's own holiday list. NEPSE adds a new year's holidays a few months at a time.</li>
+      <li><b>AGMs and SGMs:</b> the notices companies file with NEPSE. The venue, the agenda and companies that file nothing with NEPSE come from ShareSansar. Dates typed in the Nepali calendar are converted.</li>
+      <li><b>Book closures:</b> our dividend table, and the meeting notices for the rest.</li>
+      <li><b>Last day to buy:</b> the last trading day before the book closes. NEPSE lowers the price for the bonus after that session. A holiday announced later can move it, so check with your broker.</li>
+    </ul>
+    <p id="mcRead"></p>
+  </details>
+</div>
+
+{{ month|json_script:"mcMonth" }}
+{{ coming|json_script:"mcComingData" }}
+<script src="{% static 'core_analysis/js/market-calendar.js' %}?v={{ asset_version }}"></script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import unittest
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -12,6 +13,7 @@ import pandas as pd
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.template.loader import render_to_string
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -1952,7 +1954,7 @@ class MarketCloseSyncIndexTests(SimpleTestCase):
                        verify=False, no_hf_push=True)   # never upload to Hugging Face from a test
 
         called = [c.args[1] for c in run.call_args_list]
-        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "build_saved_results"])
+        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "sync_calendar", "build_saved_results"])
         self.assertEqual(run.call_args_list[0].kwargs["source"], "indices")
 
 
@@ -6428,3 +6430,314 @@ class SectorOutlookTests(TestCase):
         from core_analysis.services import sector_outlook as so
         self.assertEqual([so.sureness(v) for v in (None, 25, 26, 51)], [None, "fair", "rough", "weak"])
         self.assertEqual(self.client.get("/nrb/api/outlook/?sector=Nope").status_code, 404)
+
+
+class CalendarNoticeTests(SimpleTestCase):
+    """Reading AGM dates out of the text companies file with NEPSE."""
+
+    def notice(self, meeting, book="", published="2026-12-20", title="AGM notice", **kw):
+        from core_analysis.services.market_calendar import parse_notice
+        body = (f"Annual General Meeting of ABC Fiscal Year: 2082-2083 AGM Type: {kw.get('kind', 'AGM')} "
+                f"AGM Date: {meeting} AGM No: 12" + (f" Book Close Date: {book}" if book else ""))
+        return parse_notice({"id": 1, "symbol": "ABC", "companyName": "Abc Ltd", "title": title, "body": body,
+                             "publishedAt": published + "T10:00:00", "filePath": "a b.pdf"})
+
+    def test_month_first(self):
+        n = self.notice("1/14/2027", "12/31/2026")
+        self.assertEqual((n["meeting_date"], n["bookclose_date"]), (date(2027, 1, 14), date(2026, 12, 31)))
+        self.assertEqual((n["label"], n["kind"], n["fiscal_year"]), ("12th AGM", "AGM", "2082-2083"))
+
+    def test_nepali_date_is_converted(self):
+        self.assertEqual(self.notice("9/30/2083")["meeting_date"], date(2027, 1, 14))
+
+    def test_day_first_when_month_first_makes_no_sense(self):
+        self.assertEqual(self.notice("14/01/2027", "03/01/2027")["bookclose_date"], date(2027, 1, 3))
+        # 8/10 could be 10 Aug or 8 Oct: a notice of 16 Sep announces the one still ahead.
+        self.assertEqual(self.notice("08/10/2026", published="2026-09-16")["meeting_date"], date(2026, 10, 8))
+
+    def test_minutes_are_about_a_past_meeting(self):
+        n = self.notice("8/10/2026", published="2026-09-16", title="Minutes of the AGM")
+        self.assertEqual((n["meeting_date"], n["is_minutes"]), (date(2026, 8, 10), True))
+
+    def test_book_close_before_the_notice_is_dropped(self):
+        self.assertIsNone(self.notice("1/8/2027", "12/1/2026", published="2026-12-16")["bookclose_date"])
+
+    def test_text_without_a_date_is_not_a_meeting(self):
+        from core_analysis.services.market_calendar import parse_notice
+        self.assertIsNone(parse_notice({"id": 2, "symbol": "ABC", "title": "Board change", "body": "",
+                                        "publishedAt": "2026-12-20T10:00:00"}))
+
+    def test_sharesansar_row(self):
+        from core_analysis.services.market_calendar import parse_sharesansar
+        r = parse_sharesansar({"symbol": "<a href='x'>SSHL</a>", "companyname": "<a>Shiva</a>", "agm": "9TH AND 10TH AGM",
+                               "venue_time": "<p>Kwality&nbsp;Banquet (11:00 AM)</p>", "bookclose_date": "2026-12-02 [Closed]",
+                               "meeting_date": "2026-12-31", "agenda": "<p>Auditor &amp; more</p>"}, "2082/2083")
+        self.assertEqual((r["symbol"], r["label"], r["venue"], r["agenda"], r["bookclose_date"]),
+                         ("SSHL", "9th and 10th AGM", "Kwality Banquet (11:00 AM)", "Auditor & more", date(2026, 12, 2)))
+
+
+class CalendarTests(TestCase):
+    TODAY = date(2026, 12, 30)                              # Wednesday, a holiday
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import CompanyProfile, MarketHoliday, NepseMarketIndex, ProposedDividend
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+        CompanyProfile.objects.create(symbol="ABC", security_name="Abc Limited", sector_name="Finance")
+        for i, d in enumerate((date(2026, 12, 28), date(2026, 12, 29))):
+            NepseMarketIndex.objects.create(api_id=i + 1, business_date=d, sector_name="NEPSE Index",
+                                            open_index=1, high_index=1, low_index=1, close_index=1,
+                                            absolute_change=0, percentage_change=0, turnover_values=0,
+                                            turnover_volume=0, total_transaction=0, number_52_weeks_high=1,
+                                            number_52_weeks_low=1, created_at=datetime(2026, 12, 29, tzinfo=timezone.utc))
+        ProposedDividend.objects.create(source_id=1, symbol="ABC", company_name="Abc", fiscal_year="2082/2083",
+                                        bonus_percent=5, cash_percent=1, bookclose_date=date(2026, 12, 31))
+
+    def note(self, key, day, published=None, source="nepse", **kw):
+        from core_analysis.models import MeetingNotice
+        kw = {"symbol": "ABC", "kind": "AGM", "label": "12th AGM", "fiscal_year": "2082-2083", **kw}
+        return MeetingNotice.objects.create(source=source, source_key=str(key), meeting_date=day, published=published, **kw)
+
+    def one(self, kind, **kw):
+        from core_analysis.services import market_calendar as mc
+        got = [e for e in mc.events(date(2026, 12, 1), date(2027, 3, 31), self.TODAY) if e["kind"] == kind]
+        self.assertEqual(len(got), 1, got)
+        return got[0]
+
+    def test_last_day_to_buy_skips_holidays(self):
+        e = self.one("book")
+        self.assertEqual((e["date"], e["last_buy"], e["late"]), ("2026-12-31", "2026-12-29", True))
+        last = self.one("last")
+        self.assertEqual((last["date"], last["book"], last["bonus"]), ("2026-12-29", "2026-12-31", 5.0))
+
+    def test_last_day_shows_when_the_book_closes_after_the_shown_days(self):
+        from core_analysis.services import market_calendar as mc
+        got = mc.events(date(2026, 12, 27), date(2026, 12, 29), self.TODAY)
+        self.assertEqual([(e["kind"], e["date"]) for e in got], [("last", "2026-12-29")])
+
+    def test_dividend_without_its_own_date_uses_the_meeting_notice(self):
+        from core_analysis.models import ProposedDividend
+        ProposedDividend.objects.create(source_id=2, symbol="XYZ", fiscal_year="2082/2083", cash_percent=3)
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), symbol="XYZ", bookclose_date=date(2027, 1, 6))
+        from core_analysis.services import market_calendar as mc
+        got = {e["kind"]: e for e in mc.events(date(2027, 1, 1), date(2027, 1, 31), self.TODAY) if e["symbol"] == "XYZ"}
+        self.assertEqual((got["book"]["cash"], got["last"]["date"]), (3.0, "2027-01-05"))
+
+    def test_weekends_and_holidays_are_closed(self):
+        from core_analysis.services.market_calendar import Days
+        d = Days(date(2026, 12, 20), date(2027, 1, 10))
+        self.assertEqual([d.why_closed(x) for x in (self.TODAY, date(2026, 12, 31), date(2027, 1, 2), date(2027, 1, 3))],
+                         ["Tamu Lhosar", "", "Weekend", "Weekend"])
+        self.assertTrue(d.is_open(date(2026, 12, 29)))       # traded
+        self.assertFalse(d.is_open(date(2026, 12, 24)))      # past weekday without a session
+
+    def test_two_sources_make_one_meeting(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), file_path="a b.pdf")
+        self.note("x", date(2027, 1, 14), source="sharesansar", venue="Hall (11:00 AM)", agenda="Auditor")
+        e = self.one("agm")
+        self.assertEqual((e["name"], e["venue"], e["other_date"], e["listed"]), ("Abc Limited", "Hall (11:00 AM)", "", True))
+        self.assertTrue(e["pdf"].endswith("a%20b.pdf"))
+
+    def test_later_notice_moves_the_meeting_and_minutes_do_not(self):
+        self.note(1, date(2027, 1, 5), date(2026, 12, 10))
+        self.note(2, date(2027, 1, 14), date(2026, 12, 20))
+        self.note(3, date(2027, 1, 13), date(2027, 1, 20), is_minutes=True)
+        e = self.one("agm")
+        self.assertEqual((e["date"], e["moved_from"]), ("2027-01-14", "2027-01-05"))
+
+    def test_meeting_moved_by_months_is_not_shown_twice(self):
+        self.note(1, date(2027, 1, 5), date(2026, 12, 10))
+        self.note(2, date(2027, 3, 10), date(2026, 12, 28))
+        self.assertEqual(self.one("agm")["date"], "2027-03-10")
+
+    def test_disagreement_is_shown_with_nepse_first(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20))
+        self.note("x", date(2027, 1, 15), source="sharesansar")
+        e = self.one("agm")
+        self.assertEqual((e["date"], e["other_date"]), ("2027-01-14", "2027-01-15"))
+
+    def test_agm_and_sgm_stay_apart(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20))
+        self.note(2, date(2027, 1, 14), date(2026, 12, 20), kind="SGM", label="SGM")
+        self.assertEqual((self.one("agm")["label"], self.one("sgm")["label"]), ("12th AGM", "SGM"))
+
+    def test_book_close_is_listed_once(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), bookclose_date=date(2027, 1, 1))
+        self.assertEqual((self.one("book")["date"], self.one("book")["meeting"]), ("2026-12-31", "2027-01-14"))
+
+    def test_month_views(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2026-12", today=self.TODAY)
+        self.assertEqual((m["title"], m["sub"], m["prev"], m["next"]), ("December 2026", "Mangsir – Poush 2083", "2026-11", "2027-01"))
+        self.assertEqual((m["days"][0]["date"], len(m["days"]) % 7), ("2026-11-29", 0))
+        b = mc.month("2083-09", True, self.TODAY)
+        inside = [d for d in b["days"] if d["in"]]
+        self.assertEqual((b["title"], inside[0]["date"], inside[-1]["date"]), ("Poush 2083", "2026-12-16", "2027-01-14"))
+        self.assertEqual(mc.month("", True, self.TODAY, day=date(2026, 12, 5))["key"], "2083-08")
+        for bad in ("", "x", "2026-13", "1900-01", "9999-01"):
+            self.assertEqual(mc.month(bad, today=self.TODAY)["key"], "2026-12", bad)
+
+    def test_quarter_ends(self):
+        from core_analysis.services.market_calendar import quarter_ends
+        self.assertEqual(quarter_ends(date(2026, 7, 1), date(2027, 1, 31)), {
+            date(2026, 7, 16): "Fiscal year 2082/83 ends", date(2026, 10, 17): "Quarter 1 of 2083/84 ends",
+            date(2027, 1, 14): "Quarter 2 of 2083/84 ends"})
+
+    def test_empty_holiday_answer_keeps_the_old_list(self):
+        from core_analysis.models import MarketHoliday
+        from core_analysis.services.market_calendar import save_holidays
+        self.assertEqual(save_holidays([], 2026), 0)
+        self.assertEqual(MarketHoliday.objects.count(), 1)
+        save_holidays([{"holidayDate": "2026-12-25", "holidayDescription": "Christmas Day"}], 2026)
+        self.assertEqual(list(MarketHoliday.objects.values_list("name", flat=True)), ["Christmas Day"])
+
+    def test_pages(self):
+        r = self.client.get("/calendar/")
+        self.assertContains(r, "Market&nbsp;Calendar")
+        self.assertEqual(self.client.get("/calendar/api/month/?month=2083-09&cal=bs").json()["title"], "Poush 2083")
+        self.assertEqual(self.client.get("/calendar/api/month/?day=2026-02-31").status_code, 200)
+        self.assertEqual(self.client.get("/calendar/api/coming/?days=abc").status_code, 200)
+
+    def test_one_source_down_does_not_stop_the_rest(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        err, out = StringIO(), StringIO()
+        base = "core_analysis.services.market_calendar."
+        with patch(base + "_api", side_effect=OSError("down")), patch(base + "sync_sharesansar", return_value=3) as ss:
+            call_command("sync_calendar", force=True, stdout=out, stderr=err)
+        ss.assert_called_once()
+        self.assertIn("NEPSE notices failed", err.getvalue())
+        self.assertIn("ShareSansar AGM list: 3 rows", out.getvalue())
+
+
+class NepaliCalendarReaderTests(SimpleTestCase):
+    """services/nepali_calendar: reading one month page of the website, and the checks on the whole."""
+
+    @staticmethod
+    def page(start=date(2013, 6, 15), days=31, title="Asadh 2070", english="Jun/Jul 2013", listed="", red=(), shift=0):
+        """The website's grid: 35 cells, so days that need a sixth row are printed in the first."""
+        first, cells = (start.weekday() + 1) % 7, [""] * 35
+        for i in range(days):
+            d = start + timedelta(days=i)
+            cells[(first + i) % 35] = (
+                f'<div id="dashi"><font color=\'green\'>Saptami</font>&nbsp;</div><div id="nday"><font color='
+                f"'{'red' if i + 1 in red else 'black'}' >{i + 1}</font></div>"
+                f'<div id="eday"><br /><font>{(d + timedelta(days=shift)).day:02d}</font></div>'
+                f'<div id="fest"><font>{"Bishwokarma Puja" if i == 0 else ""}</font></div>')
+        return (f'<h1 id="yren" style="x"> {title} </h1><h2 id="entarikYr"> {english} </h2><div id="main">'
+                + "".join(f'<div class="cells"  id="Cell1" onClick="funct(id)" >{c}</div>' for c in cells)
+                + f'<!--end main--><div id="festivals"> Festivals: <br/>{listed}</div><!--end holi-->'
+                  '<div id="bibah"><b>Marriage Dates:</b> 4, 5 and 40</div><div id="bratabandha">No Bratabandha Dates</div>')
+
+    def read(self, **kw):
+        from core_analysis.services import nepali_calendar as nc
+        return nc.parse_month(self.page(**kw), 2070, 3)
+
+    def test_a_month_that_wraps_into_the_first_row_is_read_in_order(self):
+        m = self.read(red=(1, 2), listed="1 Bishwokarma Puja, Second name<br /> 5 Dutiya Shradda , 6 Tritiya Shradda")
+        self.assertEqual((m["start"], m["days"]), (date(2013, 6, 15), 31))
+        self.assertEqual(m["info"][1], {"tithi": "Saptami", "event": "Bishwokarma Puja",
+                                        "details": "Bishwokarma Puja, Second name"})        # red only as a Saturday
+        self.assertTrue(m["info"][2]["holiday"])
+        self.assertEqual((m["info"][5]["details"], m["info"][6]["details"]), ("Dutiya Shradda", "Tritiya Shradda"))
+        self.assertEqual([d for d, r in m["info"].items() if r.get("marriage")], [4, 5])
+
+    def test_the_weekday_decides_when_the_english_date_is_a_day_off(self):
+        for shift in (1, -1):
+            m = self.read(shift=shift)
+            self.assertEqual((m["start"], m["printed"]), (date(2013, 6, 15), date(2013, 6, 15 + shift)))
+
+    def test_a_page_that_contradicts_itself_is_refused(self):
+        for bad in ({"shift": 2}, {"title": "Asadh 2071"}, {"english": "Jun/Jul"}, {"days": 28}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                self.read(**bad)
+
+    def test_the_stored_calendar_is_unbroken_and_agrees_with_our_pages(self):
+        from core_analysis.services import nepali_calendar as nc
+        months = nc.read_file()
+        self.assertEqual((min(months), max(months), len(months)), ((1992, 1), (2100, 12), 109 * 12))
+        self.assertEqual(nc.check(months), [])
+        self.assertEqual(nc.check_against(months), [])
+        self.assertEqual(months[2083, 9]["start"], date(2026, 12, 16))
+        self.assertEqual(months[2000, 1]["start"], date(1943, 4, 14))
+        del months[2050, 5]
+        self.assertIn("missing", nc.check(months)[0])
+
+    def test_quarters_follow_the_fiscal_year(self):
+        from core_analysis.services import nepali_calendar as nc
+        self.assertEqual([nc.bs_quarter(2083, m) for m in (3, 4, 6, 7, 12)],
+                         [(2082, 4), (2083, 1), (2083, 1), (2083, 2), (2083, 3)])
+        self.assertEqual((nc.fiscal_year(2083), nc.fiscal_year(2099)), ("2083/84", "2099/00"))
+
+
+class NepaliCalendarApiTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.services import nepali_calendar as nc
+        nc.load({k: v for k, v in nc.read_file().items() if 2082 <= k[0] <= 2084})
+
+    def get(self, path, status=200):
+        r = self.client.get(f"/api/v1/calendar/{path}")
+        self.assertEqual(r.status_code, status, r.content[:300])
+        return r.json()
+
+    def test_convert_both_ways(self):
+        day = self.get("convert/?ad=2026-12-30")
+        self.assertEqual((day["bs"], day["weekday"], day["bs_quarter"], day["ad_quarter"], day["holiday"]),
+                         ("2083-09-15", "Wednesday", "2083/84 Q2", "2026 Q4", True))
+        self.assertEqual(day["bs_text_np"], "१५ पुस २०८३")
+        self.assertEqual(self.get("convert/?bs=2083-9-15"), day)
+        self.assertEqual(self.get("days/2026-12-30/"), day)
+
+    def test_wrong_dates_are_explained(self):
+        self.assertIn("no such day", self.get("convert/?ad=2026-02-31", 400)["ad"])
+        self.assertIn("Poush 2083 has 30 days", self.get("convert/?bs=2083-09-32", 400)["bs"])
+        self.assertIn("covers BS 2082 to 2084", self.get("convert/?bs=2150-01-01", 404)["detail"])
+        for path in ("convert/", "convert/?ad=2026-12-30&bs=2083-09-15", "convert/?ad=today", "month/?bs=2083-13",
+                     "quarter/?bs=2083", "quarter/?bs=2083&q=5", "quarter/?bs=2083/85&q=1", "year/?ad=x",
+                     "days/?date_from=x", "month/?ad=2026"):
+            self.get(path, 400)
+        self.get("days/2026-02-31/", 404)
+
+    def test_months_quarters_and_years_add_up(self):
+        m = self.get("month/?bs=2083-09")
+        self.assertEqual((m["label"], m["days"], len(m["dates"]), m["ad_from"], m["bs_to"]),
+                         ("Poush 2083", 30, 30, "2026-12-16", "2083-09-30"))
+        self.assertEqual(self.get("month/?ad=2026-02")["days"], 28)
+        q = self.get("quarter/?bs=2083/84&q=2")
+        self.assertEqual((q["label"], q["bs_from"], q["bs_to"]), ("2083/84 Q2", "2083-07-01", "2083-09-30"))
+        self.assertEqual([x["label"] for x in q["months"]], ["Kartik 2083", "Mangsir 2083", "Poush 2083"])
+        self.assertEqual(sum(x["days"] for x in q["months"]), len(q["dates"]))
+        self.assertEqual(self.get("quarter/?bs=2083&q=4")["bs_to"][:7], "2084-03")      # the year ends next Asadh
+        self.assertEqual([x["ad_from"] for x in self.get("quarter/?ad=2026&q=4")["months"]], ["2026-10-01", "2026-11-01", "2026-12-01"])
+        y = self.get("year/?bs=2083")
+        self.assertEqual((len(y["months"]), len(y["fiscal_quarters"]), y["days"]), (12, 4, 365))
+        self.assertEqual(self.get("year/?ad=2026")["days"], 365)
+
+    def test_a_part_of_a_month_or_quarter_is_not_shown_as_whole(self):
+        from core_analysis.models import NepaliCalendarPeriod as P
+        self.get("month/?ad=2025-04", 404)                                              # the data starts on 14 April
+        self.get("quarter/?ad=2025&q=2", 404)
+        self.assertEqual(P.objects.filter(kind=P.BS_QUARTER).order_by("starts").first().label, "2081/82 Q4")
+
+    def test_day_list_filters(self):
+        got = self.get("days/?date_from=2026-12-16&date_to=2027-01-14&holiday=1")
+        self.assertIn("2026-12-30", [d["ad"] for d in got["results"]])
+        self.assertTrue(all(d["holiday"] for d in got["results"]))
+        self.assertEqual(self.get("days/?date_from=2026-12-01&date_to=2026-12-31&search=lhochar")["count"], 1)
+
+    def test_today_and_front_page(self):
+        with patch("core_analysis.nepali_calendar_api.nepal_today", return_value=date(2026, 12, 30)):
+            self.assertEqual(self.get("today/")["bs"], "2083-09-15")
+        links = self.get("")
+        self.assertEqual((links["covers"]["bs_from"], links["covers"]["bs_to"][:7]), ("2082-01-01", "2084-12"))
+        for url in links["addresses"].values():
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_import_leaves_a_loaded_calendar_alone(self):
+        from core_analysis.models import NepaliCalendarDay
+        n, out = NepaliCalendarDay.objects.count(), StringIO()
+        call_command("import_nepali_calendar", "--if-empty", stdout=out)
+        self.assertIn("already loaded", out.getvalue())
+        self.assertEqual(NepaliCalendarDay.objects.count(), n)
