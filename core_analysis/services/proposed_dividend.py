@@ -24,6 +24,15 @@ import requests
 
 logger = logging.getLogger(__name__)
 
+MF_PAR = 10.0          # mutual fund units are issued at Rs 10, not Rs 100
+
+
+def face_value(symbol, sector):
+    """What a cash dividend percentage is a percentage of, in rupees."""
+    from core_analysis.services.morningstar import _par_value
+    return MF_PAR if sector == "Mutual Fund" else _par_value(symbol)
+
+
 BASE_URL = "https://www.sharesansar.com/proposed-dividend"
 TIMEOUT = 30
 # The feed pages server-side and validates ``length`` against the page's own

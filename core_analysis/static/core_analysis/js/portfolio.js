@@ -8,6 +8,7 @@
   "use strict";
   bindFileInputs();
   bindHelpLinks();
+  bindDatesMore();
   bindPortfolioSelector();
   bindPortfolioRename();    // archived-row rename — runs even with no holdings
   bindPortfolioDelete();    // safe confirmation for permanent portfolio deletion
@@ -50,6 +51,17 @@
     Array.prototype.forEach.call(document.querySelectorAll("a.pf-help"), function (a) {
       a.target = "_blank";
       a.rel = "noopener";
+    });
+  }
+
+  function bindDatesMore() {           // "Dates for your shares": the first rows, then all of them
+    var button = el("pf-dates-more");
+    if (!button) return;
+    var closed = button.textContent;
+    button.addEventListener("click", function () {
+      var short = el("pf-dates-table").classList.toggle("short");
+      button.setAttribute("aria-expanded", String(!short));
+      button.textContent = short ? closed : "Show fewer";
     });
   }
 

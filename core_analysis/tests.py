@@ -6776,3 +6776,92 @@ class NepaliCalendarApiTests(TestCase):
         call_command("import_nepali_calendar", "--if-empty", stdout=out)
         self.assertIn("already loaded", out.getvalue())
         self.assertEqual(NepaliCalendarDay.objects.count(), n)
+
+
+class PortfolioDatesTests(TestCase):
+    """services/portfolio_dates: what the shares in one portfolio have coming."""
+    TODAY = date(2026, 12, 30)                              # Wednesday, a holiday
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import CompanyProfile, MarketHoliday
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+        for symbol, sector in (("ABC", "Finance"), ("FUND", "Mutual Fund"), ("XYZ", "Finance")):
+            CompanyProfile.objects.create(symbol=symbol, security_name=f"{symbol} Limited", sector_name=sector)
+        cls.user = get_user_model().objects.create_user(username="holder", password="StrongPass123!")
+        cls.portfolio = Portfolio.objects.create(user=cls.user, name="Mine", is_default=True)
+        for symbol, n in (("ABC", 125), ("FUND", 1000)):
+            Holding.objects.create(portfolio=cls.portfolio, symbol=symbol, quantity=n)
+
+    def dividend(self, symbol="ABC", close=date(2027, 1, 4), bonus=10, cash=5, **kw):
+        from core_analysis.models import ProposedDividend
+        n = ProposedDividend.objects.count() + 1
+        return ProposedDividend.objects.create(source_id=n, symbol=symbol, company_name=symbol, bonus_percent=bonus,
+                                               cash_percent=cash, bookclose_date=close,
+                                               **{"fiscal_year": "2082/2083", "announcement_date": date(2026, 12, 20), **kw})
+
+    def meeting(self, day, symbol="ABC", book=None):
+        from core_analysis.models import MeetingNotice
+        return MeetingNotice.objects.create(source="nepse", source_key=str(day.toordinal()), symbol=symbol, kind="AGM", label="12th AGM",
+                                            fiscal_year="2082-2083", meeting_date=day, bookclose_date=book, published=date(2026, 12, 20))
+
+    def build(self):
+        from core_analysis.services import portfolio_dates
+        return portfolio_dates.build(self.portfolio, self.TODAY)
+
+    def test_one_row_joins_the_dividend_book_close_and_meeting(self):
+        self.dividend()
+        self.meeting(date(2027, 1, 14))
+        self.dividend("XYZ")                                # not held
+        got = self.build()
+        self.assertEqual(len(got["rows"]), 1)
+        r = got["rows"][0]
+        self.assertEqual((r["symbol"], r["keep"]["date"], r["keep"]["text"]), ("ABC", date(2027, 1, 1), "in 2 days"))   # Mon close: Friday
+        self.assertEqual((r["pays"]["shares"], r["pays"]["rupees"], r["pays"]["text"]), (12, 625.0, "10% bonus + 5% cash"))
+        self.assertEqual((r["book"]["date"], r["meeting"]["date"], r["next"]), (date(2027, 1, 4), date(2027, 1, 14), date(2027, 1, 1)))
+        self.assertEqual((got["keep"], got["shares"], got["rupees"]), (1, 12, 625.0))
+
+    def test_a_fund_unit_pays_on_ten_rupees(self):
+        self.dividend("FUND", bonus=None, cash=8)
+        self.assertEqual(self.build()["rows"][0]["pays"]["rupees"], 800.0)              # 1,000 units, 8% of Rs 10
+
+    def test_a_dividend_still_to_keep_comes_before_an_earlier_meeting(self):
+        self.meeting(date(2026, 12, 31), "FUND")
+        self.dividend()
+        self.assertEqual([r["symbol"] for r in self.build()["rows"]], ["ABC", "FUND"])
+
+    def test_after_the_last_day_it_is_no_longer_counted(self):
+        self.dividend(close=date(2026, 12, 29))
+        self.assertEqual(self.build()["rows"], [])                                      # over, and no meeting ahead
+        self.meeting(date(2027, 1, 10))
+        got = self.build()
+        self.assertEqual((got["rows"][0]["keep"]["date"], got["keep"], got["rupees"]), (date(2026, 12, 28), 0, 0))
+        self.assertEqual(got["rows"][0]["next"], date(2027, 1, 10))
+
+    def test_meeting_without_dividend_and_undated_dividend(self):
+        self.meeting(date(2027, 1, 10), book=date(2026, 12, 31))
+        self.dividend("FUND", close=None)
+        got = self.build()
+        self.assertEqual((got["rows"][0]["pays"], got["rows"][0]["keep"], got["rows"][0]["book"]["date"]), (None, None, date(2026, 12, 31)))
+        self.assertEqual([u["symbol"] for u in got["undated"]], ["FUND"])
+
+    def test_the_page_shows_only_the_owners_dates(self):
+        self.dividend()
+        self.client.force_login(self.user)
+        with patch("core_analysis.services.market_calendar.nepal_today", return_value=self.TODAY):
+            html = self.client.get(reverse("portfolio")).content.decode()
+            self.assertIn('id="pf-dates"', html)
+            self.assertIn("12 bonus shares", html)
+            other = get_user_model().objects.create_user(username="other", password="StrongPass123!")
+            Holding.objects.create(portfolio=Portfolio.objects.create(user=other, name="Theirs", is_default=True), symbol="XYZ", quantity=5)
+            self.client.force_login(other)
+            html = self.client.get(reverse("portfolio")).content.decode()
+        self.assertNotIn("12 bonus shares", html)
+        self.assertIn("No book close or meeting is announced", html)
+
+    def test_a_failure_never_stops_the_page(self):
+        self.client.force_login(self.user)
+        with patch("core_analysis.services.portfolio_dates.build", side_effect=RuntimeError), self.assertLogs(level="ERROR"):
+            r = self.client.get(reverse("portfolio"))
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('id="pf-dates"', r.content.decode())

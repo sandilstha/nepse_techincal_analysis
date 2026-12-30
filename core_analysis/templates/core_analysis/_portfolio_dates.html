@@ -1,0 +1,45 @@
+{% load money %}{% comment %}
+  Coming dates for the shares held (services/portfolio_dates). Server-rendered: the page's
+  JSON payload is about value and risk, and this must show even when that one fails.
+{% endcomment %}
+<div class="pf-card pf-dates-card" id="pf-dates">
+  <div class="pf-card-head pf-dates-head">
+    <span>Dates for Your Shares
+      <a class="pf-help" href="{% url 'portfolio_sop' %}#dates" title="Where the dates come from, and what 'keep until' means">?</a></span>
+    <a class="pf-dates-link" href="{% url 'market_calendar' %}">Market calendar</a>
+  </div>
+  {% if dates.keep %}
+  <p class="pf-dates-sum">Still ahead for {{ dates.keep }} of your shares:
+    {% if dates.rupees %}<b>about Rs {{ dates.rupees|npr:0 }} cash</b>{% endif %}{% if dates.rupees and dates.shares %} and {% endif %}{% if dates.shares %}<b>{{ dates.shares|npr:0 }} bonus share{{ dates.shares|pluralize }}</b>{% endif %}{% if not dates.rupees and not dates.shares %}a small dividend{% endif %},
+    before tax, if you keep them until the dates below.</p>
+  {% endif %}
+  {% if dates.rows %}
+  <table class="pf-dates{% if dates.more %} short{% endif %}" id="pf-dates-table" data-no-scroll>
+    <thead><tr><th scope="col">Share</th><th scope="col">Keep until</th><th scope="col">You get</th><th scope="col">Book close</th><th scope="col">Meeting</th></tr></thead>
+    <tbody>
+    {% for r in dates.rows %}
+      <tr{% if r.extra %} class="extra"{% endif %}>
+        <td>{% if r.listed %}<a class="pf-tkr" href="{% url 'stock360_symbol' r.symbol %}">{{ r.symbol }}</a>{% else %}<b>{{ r.symbol }}</b>{% endif %}
+          <small>{{ r.quantity|npr:0 }} {{ r.unit }}</small></td>
+        <td data-label="Keep until">{% if r.keep and r.keep.days >= 0 %}<b class="{% if r.keep.days <= 3 %}soon{% endif %}">{{ r.keep.date|date:"D j M" }}</b><small>{{ r.keep.bs }}, {{ r.keep.text }}</small>
+          {% elif r.keep %}<span class="done">Passed</span><small>was {{ r.keep.date|date:"D j M" }}</small>{% else %}<span class="none">–</span>{% endif %}</td>
+        <td data-label="You get">{% if r.pays %}{% if r.pays.shares %}{{ r.pays.shares|npr:0 }} bonus share{{ r.pays.shares|pluralize }}{% endif %}{% if r.pays.shares and r.pays.rupees %} + {% endif %}{% if r.pays.rupees %}Rs {{ r.pays.rupees|npr:0 }}{% endif %}{% if not r.pays.shares and not r.pays.rupees %}Less than one share{% endif %}
+          <small>{{ r.pays.text }}{% if r.keep.days < 0 %}, if you owned them on {{ r.keep.date|date:"j M" }}{% endif %}</small>
+          {% else %}<span class="none">None announced</span>{% endif %}</td>
+        <td data-label="Book close">{% if r.book %}{{ r.book.date|date:"D j M" }}<small>{{ r.book.bs }}{% if r.book.text %}, {{ r.book.text }}{% endif %}</small>{% else %}<span class="none">–</span>{% endif %}</td>
+        <td data-label="Meeting">{% if r.meeting %}{{ r.meeting.date|date:"D j M" }}<small>{{ r.meeting.label }}, {{ r.meeting.text }}{% if r.meeting.moved %}, date was moved{% endif %}{% if r.meeting.pdf %} · <a href="{{ r.meeting.pdf }}" target="_blank" rel="noopener">Notice</a>{% endif %}</small>{% if r.meeting.venue %}<small class="venue">{{ r.meeting.venue }}</small>{% endif %}
+          {% elif not r.other %}<span class="none">–</span>{% endif %}
+          {% for o in r.other %}<small>{{ o.what }}: {{ o.date|date:"D j M" }}</small>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if dates.more %}<button type="button" class="pf-btn pf-btn-ghost pf-dates-more" id="pf-dates-more" aria-expanded="false" aria-controls="pf-dates-table">Show {{ dates.more }} more</button>{% endif %}
+  {% else %}
+  <p class="pf-dates-sum">No book close or meeting is announced for your {{ dates.held }} shares in the next {{ dates.days }} days.</p>
+  {% endif %}
+  <div class="pf-note">
+    {% if dates.undated %}Declared, but no book close date yet: {% for u in dates.undated %}<b>{{ u.symbol }}</b> ({{ u.pays.text }}){% if not forloop.last %}, {% endif %}{% endfor %}.<br>{% endif %}
+    Quantities are from your last Holdings import. A share you own at the end of its "keep until" day gets the dividend, even if you sell it the next trading day.
+  </div>
+</div>
