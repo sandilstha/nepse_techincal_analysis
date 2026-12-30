@@ -84,8 +84,6 @@
 .yr p { margin: 6px 0 0; max-width: 78ch; line-height: 1.55; }
 .yr .yr-foot { font-size: .76rem; color: var(--ink-3); }
 .yr small { font-size: .74rem; font-weight: 400; color: var(--ink-3); }
-.yr-tools, .yr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-6); }
-.yr-tools { margin-bottom: calc(var(--sp-3) * -1); }
 .yr .dsx-select { cursor: pointer; }
 .yr-block { min-width: 0; }
 
@@ -109,9 +107,6 @@
 .yr :is(button, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
 /* all sectors: projected P&L and expected dividends */
-.so-table .fc { background: var(--accent-soft); font-weight: 700; }
-.so-table td small { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
-.so-table td.fc small, .so-table td:not(:first-child) small { margin-left: auto; white-space: normal; }
 .so-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .so-sort:hover { color: var(--ink-1); }
 .yr .so-note { padding: 8px 12px; border-left: 3px solid var(--down); background: var(--down-soft); }
@@ -133,6 +128,11 @@
 .calm-list .nrb-pick { color: var(--ink-1); font-weight: 600; text-align: left; }
 .calm-list td small { display: inline-block; max-width: 270px; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .calm .calm-list tr.weak td:not(:first-child) { color: var(--ink-3); }
+.calm-flat tbody tr { cursor: default; }
+.calm-flat td b { font-weight: 600; }
+.calm-flat th { white-space: normal; vertical-align: bottom; }
+.calm-flat td:first-child small { max-width: 210px; }
+.calm-flat td:not(:first-child) small { margin: 0 6px 0 0; }
 .calm .nrb-down { font-weight: 400; }
 .calm-facts { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
 .calm-facts dt { font-size: .76rem; color: var(--ink-3); }
@@ -159,6 +159,7 @@
 
 @media (max-width: 1000px) {
   .calm-list td small { display: block; max-width: 190px; margin-left: 0; }
+  .calm-flat td:not(:first-child) small { display: none; }
 }
 @media (max-width: 560px) {
   .yr-table th, .yr-table td { padding-inline: 7px; }
@@ -171,9 +172,11 @@
   .yr-drv .l { min-width: 190px; }
   /* last year, range, EPS and P/E are on the company's own page */
   .calm-list:has(th:nth-child(8)) :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7)) { display: none; }
-  .calm-list:has(th:nth-child(7):last-child) :is(th, td):is(:nth-child(2):not([colspan]), :nth-child(4), :nth-child(6)) { display: none; }
+  .calm-flat:has(th:nth-child(7)) :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) { display: none; }
+  .calm-list:not(.calm-flat):has(th:nth-child(7):last-child) :is(th, td):is(:nth-child(2):not([colspan]), :nth-child(4), :nth-child(6)) { display: none; }
   .calm .calm-list th, .calm .calm-list td { padding-inline: 5px; }
   .calm .calm-list :is(td:first-child, th:last-child, td:last-child, td:nth-child(5)) { white-space: normal; }
-  .calm-list td small { max-width: 100px; white-space: nowrap; }
+  .calm-list td small, .calm-flat td:first-child small { max-width: 100px; white-space: nowrap; }
+  .calm-list th { white-space: normal; }
   .calm-facts { gap: 12px 26px; }
 }

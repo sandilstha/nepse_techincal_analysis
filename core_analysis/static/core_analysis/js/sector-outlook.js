@@ -30,10 +30,6 @@
     }
     next(); next(); next();
   }
-  function picker(st, id, names) {
-    return "<label>Sector <select class='dsx-select' id='" + id + "'><option value=''>All sectors</option>" + names.map(function (n) {
-      return "<option" + (n === st.sector ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("") + "</select></label>";
-  }
   function th(st, key, label, tip) {
     var on = st.sort === key;
     return "<th aria-sort='" + (on ? (st.dir < 0 ? "descending" : "ascending") : "none") + "'><button type='button' class='so-sort' data-sort='" + key + "'" + (tip ? " title='" + esc(tip) + "'" : "") + ">" +
@@ -78,21 +74,17 @@
     get(name).then(function (d) { if (st.sector === name) { st.host.removeAttribute("aria-busy"); draw(d); } }, function () {
       if (st.sector !== name) return;
       st.host.removeAttribute("aria-busy");
-      st.host.innerHTML = "<div class='yr'><p>Could not load " + esc(name) + ". Check the connection and pick it again.</p>" + picker(st, id, SECTORS) + "</div>";
+      st.host.innerHTML = "<div class='yr calm'>" + bar(st, id) + "<p>Could not load " + esc(name) + ". Check the connection and pick it again.</p></div>";
       bind(st, draw, id);
     });
   }
   function bind(st, draw, id) {
     st.host.querySelector("#" + id).addEventListener("change", function () { show(st, draw, this.value, id); });
   }
-  function rowsOpen(host, fn) {
-    [].forEach.call(host.querySelectorAll("[data-open]"), function (b) { b.addEventListener("click", function () { fn(b.getAttribute("data-open")); }); });
-  }
-
   /* ================= projected profit and loss ================= */
   function plSectors() { return SECTORS.filter(function (n) { return n !== BANKS; }); }
 
-  /* The projected P&L pages share the plain look of the banks' Full-year P&L: only a fall is coloured. */
+  /* Both sub-tabs share the plain look of the banks' Full-year P&L: only a fall is coloured. */
   function one1(v) { return num(v, 1); }
   function change(a, b) {
     var g = growth(a, b);
@@ -100,23 +92,23 @@
     var t = Math.abs(g) >= 1000 ? (g > 0 ? "over +1,000%" : "below −1,000%") : (g > 0 ? "+" : "") + pc(g);
     return g < 0 ? "<span class='nrb-down'>" + t + "</span>" : t;
   }
-  function bar(names, button) {
-    return "<div class='nrb-stmt-bar'><select class='dsx-select' id='so-pl-sector' aria-label='Sector'><option value=''>All sectors</option>" + names.map(function (n) {
-      return "<option" + (n === pl.sector ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("") + "</select>" + (button || "") + "</div>";
+  function bar(st, id, button) {
+    return "<div class='nrb-stmt-bar'><select class='dsx-select' id='" + id + "' aria-label='Sector'><option value=''>All sectors</option>" + (st === pl ? plSectors() : SECTORS).map(function (n) {
+      return "<option" + (n === st.sector ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("") + "</select>" + (button || "") + "</div>";
   }
 
   function drawPl(d) {
     if (!d) { drawPlAll(); return; }
     var P = d.ok && d.profit, h = pl.host;
     if (!P || !P.rows.length) {
-      h.innerHTML = "<div class='yr calm'>" + bar(plSectors()) + "<p>" +
+      h.innerHTML = "<div class='yr calm'>" + bar(pl, "so-pl-sector") + "<p>" +
         esc(!d.ok ? d.error : d.complete ? "FY " + d.complete + " is complete. The next projection starts with the first Q1 reports." : "No company has the reports needed for a projection.") + "</p></div>";
       bind(pl, drawPl, "so-pl-sector"); return;
     }
     if (pl.open) { drawPlOne(d, pl.open); return; }
     var T = P.test, sum = function (k) { return P.rows.reduce(function (s, r) { return s + r[k]; }, 0); }, up = growth(sum("best"), sum("last"));
     var rows = sorted(P.rows, pl, function (r, k) { return k === "growth" ? growth(r.best, r.last) : r[k]; });
-    h.innerHTML = "<div class='yr calm'>" + bar(plSectors(), "<button type='button' class='calm-back' id='so-pl-csv'>Download CSV</button>") +
+    h.innerHTML = "<div class='yr calm'>" + bar(pl, "so-pl-sector", "<button type='button' class='calm-back' id='so-pl-csv'>Download CSV</button>") +
       "<div class='yr-lead'><h3>" + esc(d.sector) + ": projected net profit, FY " + P.fy + "</h3>" +
       "<p>" + P.rows.length + (P.rows.length === 1 ? " company" : " companies") + ": Rs " + cr(sum("best")) + " crore, " + (up == null ? "against Rs " + cr(sum("last")) + " crore last year" : pc(Math.abs(up)) + (up >= 0 ? " more" : " less") + " than last year") + "." +
       (T ? " In past years this was typically " + pc(T.best) + " off; repeating last year's profit was " + pc(T.last) + " off." + (T.best >= T.last ? " So in this sector last year's profit has been the better guide." : "") : "") +
@@ -184,7 +176,7 @@
 
   function drawPlAll() {
     var names = plSectors(), h = pl.host;
-    h.innerHTML = "<div class='yr calm'>" + bar(names) + "<div class='yr-lead'><h3>Projected net profit by sector</h3>" +
+    h.innerHTML = "<div class='yr calm'>" + bar(pl, "so-pl-sector") + "<div class='yr-lead'><h3>Projected net profit by sector</h3>" +
       "<p>Each company's latest report carried to the end of the year. Commercial banks are in the Full-year P&amp;L sub-tab.</p></div>" +
       "<div class='yr-scroll'><table class='yr-table calm-list'><thead><tr><th>Sector</th><th>Companies</th><th>Projected</th><th>Last year</th><th>Growth</th><th>Usual miss</th><th>How sure</th></tr></thead><tbody>" +
       names.map(function (n) { return "<tr data-row='" + esc(n) + "'><td><button type='button' class='nrb-pick' data-open='" + esc(n) + "'>" + esc(n) + "</button></td><td colspan='6'>Loading…</td></tr>"; }).join("") +
@@ -205,39 +197,37 @@
 
   /* ================= expected dividends ================= */
   function points(v) { return v == null ? "–" : num(v, 1) + " points"; }
+  /* the split or the reason stands before the figure, so the figures stay in one column */
   function given(r) {
-    return r.declared == null ? "<span class='nrb-muted'>not yet</span>" : r.declared === 0 ? "nil" : num(r.declared, 2) + "%<small>" +
-      [r.bonus ? num(r.bonus, 2) + " bonus" : "", r.cash ? num(r.cash, 2) + " cash" : ""].filter(Boolean).join(", ") + "</small>";
+    if (r.declared == null) return "not yet";
+    return (r.declared ? "<small>" + [r.bonus ? num(r.bonus, 2) + " bonus" : "", r.cash ? num(r.cash, 2) + " cash" : ""].filter(Boolean).join(", ") + "</small> " + num(r.declared, 2) + "%" : "nil");
   }
-  function expect(v, why) { return v == null ? "–" : v === 0 ? "nil" + (why ? "<small>" + esc(why) + "</small>" : "") : num(v, 1) + "%"; }
+  function expect(v, why) { return v == null ? "–" : v === 0 ? (why ? "<small>" + esc(why) + "</small> " : "") + "nil" : num(v, 1) + "%"; }
 
   function drawDv(d) {
     if (!d) { drawDvAll(); return; }
     var h = dv.host, D = d.ok && d.dividend;
     if (!D) {
-      h.innerHTML = "<div class='yr'><div class='yr-tools'>" + picker(dv, "so-dv-sector", SECTORS) + "</div><p>" + esc(d.error || "No full-year reports to estimate from.") + "</p></div>";
+      h.innerHTML = "<div class='yr calm'>" + bar(dv, "so-dv-sector") + "<p>" + esc(d.error || "No full-year reports to estimate from.") + "</p></div>";
       bind(dv, drawDv, "so-dv-sector"); return;
     }
-    var T = D.next ? D.test_next : D.test_done, bank = D.model === "banks";
-    var pays = D.rows.filter(function (r) { return (D.next ? r.next : r.declared == null ? r.estimate : r.declared) > 0; }).length;
-    var rows = sorted(D.rows, dv, function (r, k) { return k === "next" && !D.next ? (r.declared == null ? r.estimate : r.declared) : r[k]; });
-    h.innerHTML = "<div class='yr'><div class='yr-tools'>" + picker(dv, "so-dv-sector", SECTORS) + "<button type='button' class='dsx-select' id='so-dv-csv'>Download CSV</button></div>" +
-      "<div class='yr-lead'><h3>" + esc(d.sector) + ": " + pays + " of " + D.rows.length + " expected to pay for FY " + (D.next || D.done) + "</h3><p>" +
-      (D.rows.length - D.undeclared) + " have declared for FY " + D.done + (D.undeclared ? "; the other " + D.undeclared + " show an estimate from their year-end results" : "") + ". " +
-      (T ? "In past years, estimates made at this point were right about paying or not " + pc(T.right) + " of the time (repeating last year: " + pc(T.right_last) + "), and typically " + points(T.miss) + " off when a dividend was paid (repeating last year: " + points(T.miss_last) + ")." : "") + "</p></div>" +
-      "<div class='yr-scroll'><table class='yr-table so-table'><thead><tr>" + th(dv, "s", "Company") + th(dv, "declared", "Declared " + D.done) + th(dv, "estimate", "Our estimate " + D.done, "From the year-end results, before looking at what was declared") +
-      (D.next ? th(dv, "next", "Expected " + D.next, "Bonus and cash together, % of paid-up capital") + th(dv, "yield", "÷ price", "Expected dividend × face value ÷ price. A bonus part is shares, not cash") : "") +
-      th(dv, "price", "Price") + "<th>Earlier years</th><th title='Past years in which paying or not was called right'>Pay or not, right</th></tr></thead><tbody>" +
+    var T = D.next ? D.test_next : D.test_done, bank = D.model === "banks", main = function (r) { return D.next ? r.next : r.declared == null ? r.estimate : r.declared; };
+    var done = D.rows.length - D.undeclared, pays = D.rows.filter(function (r) { return main(r) > 0; }).length;
+    var rows = sorted(D.rows, dv, function (r, k) { return k === "next" ? main(r) : r[k]; });
+    var given_ = th(dv, "declared", "Declared " + D.done), ours = th(dv, "estimate", "Our estimate " + D.done, "From the year-end results, before looking at what was declared");
+    h.innerHTML = "<div class='yr calm'>" + bar(dv, "so-dv-sector", "<button type='button' class='calm-back' id='so-dv-csv'>Download CSV</button>") +
+      "<div class='yr-lead'><h3>" + esc(d.sector) + ": expected dividends, FY " + (D.next || D.done) + "</h3><p>" + pays + " of " + D.rows.length + (D.rows.length === 1 ? " company" : " companies") + (pays === 1 ? " is" : " are") + " expected to pay. " +
+      (done ? done : "None") + (done === 1 ? " has" : " have") + " declared for FY " + D.done + "." + (D.undeclared && done ? " Where nothing is declared yet, our estimate comes from the year-end results." : "") +
+      (T ? " In past years this was typically " + points(T.miss) + " off when a dividend was paid; repeating last year's dividend was " + points(T.miss_last) + " off." + (T.miss > T.miss_last ? " So in this sector last year's dividend has been the better guide." : "") : "") + "</p></div>" +
+      "<div class='yr-scroll'><table class='yr-table calm-list calm-flat'><thead><tr>" + th(dv, "s", "Company") +
+      (D.next ? th(dv, "next", "Expected " + D.next, "Bonus and cash together, % of paid-up capital") + th(dv, "yield", "Against price", "Expected dividend × face value ÷ price. A bonus part is shares, not cash") : "") + given_ + ours + "<th>Earlier years</th><th title='Past years in which paying or not was called right'>Pay or not, right</th></tr></thead><tbody>" +
       rows.map(function (r) {
-        return "<tr><td>" + "<b>" + esc(r.s) + "</b><small>" + esc(r.name) + "</small></td><td>" + given(r) + "</td><td>" + expect(r.estimate) + "</td>" +
-          (D.next ? "<td class='fc'>" + expect(r.next, r.why) + "</td><td>" + (r.next ? pc(r["yield"], 1) : "–") + "</td>" : "") + "<td>" + num(r.price, 2) + "</td><td>" +
+        return "<tr class='" + (main(r) > 0 ? "" : "weak") + "'><td><b>" + esc(r.s) + "</b><small>" + esc(r.name) + "</small></td>" +
+          (D.next ? "<td>" + expect(r.next, r.why) + "</td><td>" + (r.next ? pc(r["yield"], 1) : "–") + "</td>" : "") + "<td>" + given(r) + "</td><td>" + expect(r.estimate) + "</td><td>" +
           r.history.slice(1).map(function (x) { return "<span title='" + x.fy + "'>" + (x.bonus == null ? "–" : num(x.bonus + x.cash, 1)) + "</span>"; }).join(", ") + "</td><td>" +
           (r.right[1] ? r.right[0] + " of " + r.right[1] : "–") + "</td></tr>";
-      }).join("") + "</tbody></table></div><p class='yr-foot'>% of paid-up capital, bonus and cash together. Earlier years run from " + esc(D.rows[0].history[1].fy) + " back; a dash means no dividend is on record. " +
-      (T ? "Tested on " + T.n + " company-years since " + D.first + ". " : "") + left(d) + "</p>" +
-      "<details class='nrb-method'><summary>How it is worked out</summary>" + (bank ? "<p>Commercial banks use the model of the <a href='/dividends/expected/'>Expected Dividends page</a>: distributable profit and retained earnings, less the preference dividend, mixed with last year's dividend.</p>" :
-        "<ol><li>Half is last year's dividend, or our estimate of it when it is not declared yet.</li><li>Half is this year's projected EPS times the company's usual payout, the middle of its last three profitable years.</li>" +
-        "<li>It is nil when a loss is projected or when shareholders' equity is below paid-up capital.</li></ol><p>The board and the regulator decide, not the formula: a company with the profit to pay often keeps it.</p>") + "</details></div>";
+      }).join("") + "</tbody></table></div><p class='yr-foot'>% of paid-up capital, bonus and cash together. Earlier years run from " + esc(D.rows[0].history[1].fy) + " back; a dash means no dividend is on record. Click a heading to sort.</p>" +
+      dvMethod(bank, (T ? "<p>Paying or not was called right " + pc(T.right) + " of the time at this point of past years; repeating last year was right " + pc(T.right_last) + ". Tested on " + T.n + " company-years since " + D.first + "." + left(d) + "</p>" : left(d) ? "<p>" + left(d) + "</p>" : "")) + "</div>";
     bind(dv, drawDv, "so-dv-sector");
     onSort(dv, h, function () { drawDv(d); });
     h.querySelector("#so-dv-csv").addEventListener("click", function () {
@@ -246,27 +236,33 @@
           return [r.s, r.name, r.declared, r.bonus, r.cash, r.estimate, r.next, r.price]; })));
     });
   }
+  function dvMethod(bank, more) {
+    return "<details class='calm-more'><summary>How it is worked out</summary>" + (bank ? "<p>Commercial banks use the model of the <a class='calm-back' href='/dividends/expected/'>Expected Dividends page</a>: distributable profit and retained earnings, less the preference dividend, mixed with last year's dividend.</p>" :
+      "<ol><li>Half is last year's dividend, or our estimate of it when it is not declared yet.</li><li>Half is this year's projected EPS times the company's usual payout, the middle of its last three profitable years.</li>" +
+      "<li>It is nil when a loss is projected or when shareholders' equity is below paid-up capital.</li></ol>") + (more || "") +
+      "<p>The board and the regulator decide, not the formula: a company with the profit to pay often keeps it.</p></details>";
+  }
 
   function drawDvAll() {
     var h = dv.host;
-    h.innerHTML = "<div class='yr'><div class='yr-tools'>" + picker(dv, "so-dv-sector", SECTORS) + "</div><div class='yr-lead'><h3>Expected dividends by sector</h3>" +
-      "<p>What companies have declared for the last year, and what this year's results point to. The test columns show how the same estimate did in past years. Open a sector for its companies.</p></div>" +
-      "<div class='yr-scroll'><table class='yr-table so-table'><thead><tr><th>Sector</th><th>Companies</th><th>Declared, last year</th><th>Expected to pay, this year</th><th>Middle dividend expected</th><th>Pay or not, right</th><th>Usual miss</th><th>Repeating last year</th></tr></thead><tbody>" +
-      SECTORS.map(function (n) { return "<tr data-row='" + esc(n) + "'><td><button type='button' class='nrb-pick' data-open='" + esc(n) + "'>" + esc(n) + "</button></td><td colspan='7' class='nrb-muted'>Loading…</td></tr>"; }).join("") +
-      "</tbody></table></div><p class='yr-foot'>Dividends are % of paid-up capital, bonus and cash together. The middle dividend is among companies expected to pay. Usual miss is in points, over the past cases where a dividend was paid.</p></div>";
+    h.innerHTML = "<div class='yr calm'>" + bar(dv, "so-dv-sector") + "<div class='yr-lead'><h3>Expected dividends by sector</h3>" +
+      "<p>What this year's results point to, next to what has been declared for last year.</p></div>" +
+      "<div class='yr-scroll'><table class='yr-table calm-list'><thead><tr><th>Sector</th><th>Companies</th><th>Expected to pay</th><th>Declared, last year</th><th>Middle dividend</th><th>Pay or not, right</th><th>Usual miss, points</th></tr></thead><tbody>" +
+      SECTORS.map(function (n) { return "<tr data-row='" + esc(n) + "'><td><button type='button' class='nrb-pick' data-open='" + esc(n) + "'>" + esc(n) + "</button></td><td colspan='6'>Loading…</td></tr>"; }).join("") +
+      "</tbody></table></div><p class='yr-foot'>Dividends are % of paid-up capital, bonus and cash together. The middle dividend is among companies expected to pay. Usual miss is how far the same estimate was off in past years when a dividend was paid. Click a sector for its companies.</p>" + dvMethod(false, "<p>Commercial banks have their own model, explained on their page.</p>") + "</div>";
     bind(dv, drawDv, "so-dv-sector");
-    rowsOpen(h, function (n) { show(dv, drawDv, n, "so-dv-sector"); });
+    [].forEach.call(h.querySelectorAll(".calm-list tbody tr"), function (tr) { tr.addEventListener("click", function () { show(dv, drawDv, tr.getAttribute("data-row"), "so-dv-sector"); }); });
     each(SECTORS, function (n, d) {
       var tr = h.querySelector("[data-row='" + n + "']");
       if (!tr) return;
       var D = d.ok && d.dividend, first = tr.cells[0];
       while (tr.cells.length > 1) tr.deleteCell(1);
-      if (!D) { first.insertAdjacentHTML("afterend", "<td colspan='7' class='nrb-muted'>" + esc(d.error || "Not enough reports") + "</td>"); return; }
+      if (!D) { first.insertAdjacentHTML("afterend", "<td colspan='6'>" + esc(d.error || "Not enough reports") + "</td>"); return; }
       var T = D.next ? D.test_next : D.test_done;
       var v = D.rows.map(function (r) { return D.next ? r.next : r.declared == null ? r.estimate : r.declared; }).filter(function (x) { return x > 0; }).sort(function (a, b) { return a - b; });
       var mid = v.length ? (v[Math.floor((v.length - 1) / 2)] + v[Math.ceil((v.length - 1) / 2)]) / 2 : null;
-      first.insertAdjacentHTML("afterend", "<td>" + D.rows.length + "</td><td>" + (D.rows.length - D.undeclared) + "</td><td class='fc'>" + v.length + "</td><td>" + pc(mid, 1) + "</td><td>" +
-        (T ? pc(T.right) : "–") + "</td><td>" + (T ? points(T.miss) : "–") + "</td><td>" + (T ? points(T.miss_last) : "–") + "</td>");
+      first.insertAdjacentHTML("afterend", "<td>" + D.rows.length + "</td><td>" + v.length + "</td><td>" + (D.rows.length - D.undeclared) + "</td><td>" + pc(mid, 1) + "</td><td>" +
+        (T ? pc(T.right) : "–") + "</td><td>" + (T ? "<span title='Repeating last year: " + points(T.miss_last) + "'>" + num(T.miss, 1) + "</span>" : "–") + "</td>");
     });
   }
 
