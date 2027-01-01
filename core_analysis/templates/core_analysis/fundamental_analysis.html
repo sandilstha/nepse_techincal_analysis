@@ -177,13 +177,17 @@
           <option>Undervalued</option><option>Fairly valued</option><option>Overvalued</option><option>Loss-making</option><option>Not enough data</option>
         </select>
       </label>
-      <div class="dsx-seg" data-cf="ivview" role="group" aria-label="Columns">
-        <button type="button" class="dsx-pill active" data-val="verdict" aria-pressed="true">Verdict</button>
-        <button type="button" class="dsx-pill" data-val="methods" aria-pressed="false">Value by method</button>
-      </div>
       <button type="button" id="cf-iv-csv" class="dsx-csv" disabled>Download CSV</button>
     </div>
     <div id="cf-iv-body"><p class="cf-empty">Loading…</p></div>
+    <dialog id="cf-iv-window" class="iv-window" aria-labelledby="cf-iv-title">
+      <header class="iv-head">
+        <div><p id="cf-iv-group" class="iv-group"></p><h3 id="cf-iv-title"></h3><p id="cf-iv-sub"></p></div>
+        <button type="button" id="cf-iv-onecsv" class="dsx-csv" disabled>Download CSV</button>
+        <button type="button" id="cf-iv-close" class="iv-close" aria-label="Back to the list" title="Back to the list">×</button>
+      </header>
+      <div id="cf-iv-one" class="yr calm iv-one"></div>
+    </dialog>
   </section>
 
   <!-- ── Smart Stock Score (CAN SLIM) ──────────────────────────────────── -->

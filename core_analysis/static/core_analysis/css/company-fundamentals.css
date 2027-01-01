@@ -106,48 +106,100 @@
 .cf-bars .bar u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-2); }
 
 /* intrinsic value: the calm tables of the P&L sub-tabs (nrb-monthly.css), one list and one working */
-.iv { max-width: 1180px; }
+.calm.iv { max-width: none; }                            /* the list fills the page */
 #cf-iv-body[aria-busy] { opacity: .5; }
-#cf-iv-body .iv-scroll { max-height: 640px; overflow: auto; }
+#cf-iv-body .iv-scroll { max-height: max(360px, calc(100vh - 150px)); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--ink-3) transparent; }
 .iv-list th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 .iv-list th:first-child, .iv-list td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
 .iv-list th:first-child { z-index: 3; }
 .iv-list tbody tr:hover td { background: var(--surface-2); }
 .iv-list .nrb-pick { color: var(--ink-1); font-weight: 600; text-align: left; }
-.iv-list td small { display: inline-block; max-width: 230px; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.iv-list td small { display: inline-block; max-width: max(110px, calc(100vw - 960px)); margin-left: 6px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .calm .iv-list td.l { color: var(--ink-2); font-size: inherit; white-space: nowrap; }
-.calm .iv-list td.v, .calm .iv-work td:nth-child(3) { color: var(--ink-1); font-weight: 600; }
-.calm .iv-list td.off, .calm .iv-work .off td { color: var(--ink-3); font-weight: 400; }
-.iv-wide td small { display: none; }
-.calm .iv-work td.l { color: var(--ink-2); font-size: .8rem; line-height: 1.45; }
-.iv-work .grp th { padding-top: 16px; text-align: left; color: var(--ink-3); }
-.calm .iv-work .total td, .calm .iv-nums .total td { border-top: 1px solid var(--ink-3); font-weight: 600; color: var(--ink-1); }
-.calm .iv-in td:nth-child(2) { color: var(--ink-1); }
-.iv-in td:nth-child(3), .iv-in th:nth-child(3) { padding-left: 28px; text-align: left; white-space: normal; }
-.calm .iv-nums { width: auto; min-width: min(420px, 100%); margin-block: 8px; }
+.calm .iv-list td.v { color: var(--ink-1); font-weight: 600; }
+
+/* one company, full screen over the list */
+html:has(.iv-window[open]) { overflow: hidden; }          /* one scrollbar, its own */
+.iv-window { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; overflow: auto; overscroll-behavior: contain;
+             border: 0; background: var(--bg); color: var(--ink-2); scrollbar-width: thin; scrollbar-color: var(--ink-3) transparent; }
+.iv-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: start; gap: 10px; padding: 14px max(24px, calc((100% - 1720px) / 2)); background: #0e2348; color: #c6d6ef; }      /* the same navy in both themes */
+.iv-head .iv-group { margin: 0 0 2px; color: #12d39a; font-weight: 600; }
+.iv-head > div { flex: 1; min-width: 0; }
+.iv-head h3 { margin: 0; color: #fff; font-size: 1.2rem; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-transform: none; }
+.iv-head h3 small { margin-left: 6px; font-size: .9rem; font-weight: 500; color: #c6d6ef; }
+.iv-head p { margin: 3px 0 0; font-size: .8rem; line-height: 1.5; }
+.iv-head .calm-back { color: #fff; }
+.iv-head :is(.dsx-csv, .iv-close) { align-self: start; height: 36px; margin: 0; border: 1px solid rgba(255, 255, 255, .28); background: none; color: #fff; }
+.iv-head :is(.dsx-csv, .iv-close):hover { background: rgba(255, 255, 255, .1); }
+.iv-close { flex: none; width: 36px; border-radius: var(--radius-sm); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.iv-head :focus-visible { outline: 2px solid #12d39a; outline-offset: 2px; }
+.calm.iv-one { gap: var(--sp-4); max-width: none; padding: 16px max(24px, calc((100% - 1720px) / 2)) 24px; }
+.iv-one[aria-busy] { opacity: .5; }
+.iv-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.iv-cards > div, .iv-panel { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.iv-cards > .main { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); }
+.iv-cards .up dd:not(.s) { color: var(--up); }
+.iv-cards .down dd:not(.s) { color: var(--down); }
+.iv-cards dt { font-size: .76rem; color: var(--ink-3); }
+.iv-cards dd { margin: 3px 0 0; color: var(--ink-1); font-size: 1.12rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.iv-cards dd.s { color: var(--ink-3); font-size: .74rem; font-weight: 400; line-height: 1.45; }
+.iv-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--sp-4); }
+.iv-panel { min-width: 0; padding: 14px 18px 16px; }
+.iv-panel > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; margin-bottom: 8px; }
+.iv-one .yr-foot { max-width: 120ch; }
+.iv-one .yr-foot + .yr-scroll { margin-top: 18px; }
+.iv-from { margin: 0; }
+.iv-from > div { display: flex; justify-content: space-between; gap: 18px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.iv-from dt { color: var(--ink-1); }
+.iv-from dt small { display: block; line-height: 1.4; }
+.iv-from dd { margin: 0; color: var(--ink-1); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.iv-one .iv-own { margin-top: 20px; }
+.iv-own h4 { flex-basis: 100%; margin: 0; }
+.calm .iv-every td:is(:nth-child(2), :nth-child(4)) { color: var(--ink-1); font-weight: 600; }
+.calm .iv-every td:nth-child(2) { text-align: left; }
+.calm .iv-every td.g { color: var(--ink-3); }
+.calm .iv-every td.l { color: var(--ink-2); font-size: .8rem; line-height: 1.45; }
+.calm .iv-every .off td { color: var(--ink-3); font-weight: 400; }
+.calm .iv-nums .total td { border-top: 1px solid var(--ink-3); background: var(--accent-soft); font-weight: 600; color: var(--ink-1); }
+.calm .iv-res .total td { white-space: normal; }
+.calm .iv-nums { margin-block: 4px; }
 .iv-nums th { white-space: normal; }
 .iv-nums td small { display: block; white-space: normal; }
-.iv .iv-warn { padding-left: 12px; border-left: 2px solid var(--ink-3); color: var(--ink-1); }
+.iv-one .iv-warn { padding-left: 12px; border-left: 2px solid var(--ink-3); color: var(--ink-1); }
 .iv-warn b { font-weight: 600; }
 .iv-own { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; font-size: .78rem; color: var(--ink-3); }
 .iv-own label { display: grid; gap: 4px; }
 .iv-own input.dsx-select { width: 110px; min-width: 0; cursor: text; }
 .iv-own span { color: var(--down); }
-.iv :is(summary, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.iv :is(summary, input, [tabindex]):focus-visible, .iv-one :is(summary, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 1000px) { .cf-charts, .cf-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { .iv-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .iv-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1020px) {                               /* what is hidden here is on the company's own page */
+  .iv-list :is(th, td):is(:nth-child(7), :nth-child(8)) { display: none; }
+  .iv-list td small { max-width: max(110px, calc(100vw - 600px)); }
+}
+@media (max-width: 710px) {
+  .iv-list :is(th, td):is(:nth-child(4), :nth-child(6)) { display: none; }
+  .iv-list td small { display: block; max-width: calc(100vw - 355px); margin-left: 0; }
+}
 @media (max-width: 560px) {
   .cf-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cf-table th:first-child, .cf-table td:first-child { max-width: 132px; white-space: normal; }
   .cf-table th, .cf-table td { padding-inline: 9px; }
   .cf-tools .dsx-select { min-width: 0; }
-  /* upside, confidence, range and method are on the company's own page */
-  .iv-list:not(.iv-wide) :is(th, td):is(:nth-child(4), :nth-child(6), :nth-child(7), :nth-child(8)) { display: none; }
-  .iv-list td small { display: block; max-width: 96px; margin-left: 0; }
+  #cf-iv-body .iv-scroll { max-height: max(360px, calc(100vh - 230px)); }      /* the page header is taller here */
   .calm .iv-list :is(th, td) { padding-inline: 5px; }
+  .iv-list td small { max-width: max(44px, calc(100vw - 316px)); }
   .calm .iv-list td.l { white-space: normal; }
-  .iv-work :is(th, td):nth-child(n + 4) { display: none; }
-  .calm .iv-work :is(th, td), .calm .iv-in :is(th, td), .calm .iv-nums :is(th, td) { padding-inline: 4px; }
-  .iv-work td:first-child, .iv-in td:first-child, .iv-nums td:first-child { white-space: normal; }
-  .iv-in td:nth-child(3), .iv-in th:nth-child(3) { padding-left: 10px; }
+  .iv-head { padding: 12px 14px 10px; }
+  .iv-head h3 small { display: block; margin-left: 0; }
+  #cf-iv-onecsv { display: none; }
+  .calm.iv-one { padding: 14px 14px 24px; }
+  .iv-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .iv-panel { padding: 12px 10px; }
+  .calm .iv-every :is(th, td), .calm .iv-nums :is(th, td) { padding-inline: 4px; }
+  .iv-every :is(th, td):is(:first-child, :last-child) { display: none; }       /* the weights are in the blend above */
+  .iv-nums td:first-child { white-space: normal; }
 }
+@media (max-width: 380px) { .calm .iv-list :is(th, td) { padding-inline: 3px; } }

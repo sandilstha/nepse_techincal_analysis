@@ -28,7 +28,7 @@ from django.core.cache import cache
 logger = logging.getLogger(__name__)
 
 CACHE_TTL = 600
-SCAN_VERSION = 13
+SCAN_VERSION = 14
 
 # A company with no close within this many calendar days of the newest stored
 # business date is treated as no longer trading and is left out of the scan.
@@ -170,7 +170,7 @@ class T:
     def bv(self):
         """Book value per share on today's share count; may be zero or negative."""
         v = _num(self.c("KS", "book_value_per_share"))
-        return v * self.scale() if v is not None else None
+        return v * self.scale() + self.extra.get("right_money", 0.0) if v is not None else None
 
     def bvps(self):
         return _pos(self.bv())
@@ -1088,7 +1088,7 @@ def sector_scan(sector):
 SHARE_TOLERANCE = 0.03
 
 
-def _attach_share_scale(tickers):
+def _attach_share_scale(tickers, since=None):
     """Set extra["share_scale"] where more shares are listed now than at the statement.
 
     Filed count: the KS block's outstanding shares (ordinary shares only, so preference
@@ -1096,10 +1096,13 @@ def _attach_share_scale(tickers):
     Listed count: NEPSE's own register (ListedShares), else the exchange's cap / close.
     Only an INCREASE is applied: a listed count below the filed one means capital not
     yet listed, and the filed per-share figures already include it.
+    Right shares issued after the quarter end (``since``) also bring in their face value,
+    so extra["right_money"] (Rs a share) is added back to book value.
     """
     from core_analysis.models import ListedShares
-    from core_analysis.services.sector_grading import _ROLE_PATTERNS, _pick
+    from core_analysis.services.sector_grading import _ROLE_PATTERNS, _pick, share_events, shares_now
 
+    events = share_events(list(tickers)) if since else {}
     listed = {s: n for s, n in ListedShares.objects.filter(symbol__in=list(tickers))
               .values_list("symbol", "listed_shares") if n}
     for tk, t in tickers.items():
@@ -1110,11 +1113,18 @@ def _attach_share_scale(tickers):
             filed = paidup / _par_value(tk) if paidup else None
         if not now or not filed:
             continue
+        right = 0.0
+        if since:
+            now_, right = shares_now(filed, now / 1000.0, _par_value(tk), events.get(tk, ()), since)
+            now = now_ * 1000.0
         ratio = (now / 1000.0) / filed
         if ratio > 1 + SHARE_TOLERANCE:
             t.extra["share_scale"] = 1.0 / ratio
             t.extra["share_note"] = (f"{(ratio - 1) * 100:.0f}% more shares listed since the "
                                      f"statement: EPS and book value restated to today's count")
+            if right:
+                t.extra["right_money"] = right * _par_value(tk) / (now / 1000.0)
+                t.extra["share_note"] += ", with the money paid for the right shares"
 
 
 def _period_key(p):
@@ -1141,6 +1151,7 @@ def _sector_scan_uncached(sector):
     from core_analysis.models import CompanyProfile
 
     from core_analysis.services import ks_derive
+    from core_analysis.services.sector_grading import quarter_end
 
     chosen = ind.best_period(sector, "KS")
     if not chosen:
@@ -1212,7 +1223,7 @@ def _sector_scan_uncached(sector):
                 tickers[tk].extra["eod_shares"] = sh
 
     try:
-        _attach_share_scale(tickers)
+        _attach_share_scale(tickers, quarter_end(fy, quarter))
     except Exception:
         logger.exception("Share-count restatement failed for %s", sector)
 

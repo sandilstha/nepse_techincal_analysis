@@ -3150,6 +3150,38 @@ class ShareBasisTests(TestCase):
         bonus, _ = company_inputs(items, {}, 4, 200.0, 10.0, None, "general", shares=12000.0)
         self.assertAlmostEqual(bonus["eps"], 50000 / 12000)
 
+    def test_right_shares_bring_money_and_a_bonus_does_not(self):
+        from core_analysis.services import sector_grading as sg
+        since = sg.quarter_end("2026/27", 1)
+        self.assertEqual(since, date(2026, 10, 17))
+        right = [(date(2026, 11, 27), 0.0, 325.0, 250.0)]            # NICA: one for two at Rs 100
+        self.assertEqual(sg.shares_now(1000.0, 1500.0, 100.0, right, since), (1500.0, 500.0))
+        self.assertEqual(sg.shares_now(1000.0, 1000.0, 100.0, right, since), (1000.0, 0.0))      # not listed: leave it (CFCL)
+        self.assertEqual(sg.shares_now(1000.0, 1500.0, 100.0, right, date(2027, 1, 14)), (1500.0, 0.0))    # a later report has the money
+        bonus = [(date(2026, 12, 28), 4.75, 384.0, 366.59)]
+        self.assertEqual(sg.shares_now(1000.0, 1047.5, 100.0, bonus, since)[1], 0.0)
+        self.assertAlmostEqual(sg.shares_now(1000.0, 24.0, 100.0, bonus, since)[0], 1047.5)      # NGPL's listed figure is unusable
+        self.assertEqual(sg.shares_now(1100.0, 1000.0, 100.0, [], since), (1100.0, 0.0))         # filed but not listed yet
+        items = {"hp_bs_310_paid_up_capital": 100000.0, "hp_bs_320_reserves": 20000.0, "hp_is_490_net_profit": 6000.0}
+        old, _ = sg.company_inputs(items, {}, 4, 200.0, None, None, "general", shares=1500.0)
+        new, _ = sg.company_inputs(items, {}, 4, 200.0, None, None, "general", shares=1500.0, raised=50000.0)
+        self.assertAlmostEqual(old["bvps"], 80.0)
+        self.assertAlmostEqual(new["bvps"], 170000 / 1500)
+        self.assertEqual((new["eps"], new["roe"]), (old["eps"], old["roe"]))
+
+    def test_share_basis_reads_the_price_adjustment(self):
+        from core_analysis.models import ListedShares, PriceAdjustmentEvent
+        from core_analysis.services import sector_grading as sg
+        ListedShares.objects.create(symbol="RTX", listed_shares=1_500_000)
+        PriceAdjustmentEvent.objects.create(symbol="RTX", ex_date=date(2026, 11, 27), factor=0.77, prior_close=325, adjusted_prior_close=250,
+                                            reason="Rights / other")
+        data = {"RTX": {("2026/27", 1): {"hp_bs_100_paid_up_capital": 100000.0}}}
+        with patch("core_analysis.services.morningstar._par_value", return_value=100.0), patch("core_analysis.models.FinancialStatement.objects") as fs:
+            fs.filter.return_value.values_list.return_value = []         # not in the test database
+            shares, pref, face, note, raised = sg._share_basis("Hydro Power", {"RTX": ("2026/27", 1)}, data)["RTX"]
+        self.assertEqual((shares, pref, face, raised), (1500.0, 0.0, 100.0, 50000.0))
+        self.assertIn("50% right shares at Rs 100", note)
+
     def test_morningstar_restates_only_when_more_shares_are_listed(self):
         from types import SimpleNamespace
         from core_analysis.models import ListedShares
@@ -3168,6 +3200,12 @@ class ShareBasisTests(TestCase):
         self.assertIn("50% more shares", ts["UPX"].extra["share_note"])
         self.assertNotIn("share_scale", ts["SAMEX"].extra)             # inside the 3% tolerance
         self.assertNotIn("share_scale", ts["LOWX"].extra)              # never scaled up
+        from core_analysis.models import PriceAdjustmentEvent
+        PriceAdjustmentEvent.objects.create(symbol="UPX", ex_date=date(2026, 11, 27), factor=0.77, prior_close=325, adjusted_prior_close=250,
+                                            reason="Rights / other")
+        with patch.object(ms, "_par_value", return_value=100.0):
+            ms._attach_share_scale(ts, date(2026, 10, 17))
+        self.assertAlmostEqual(ts["UPX"].extra["right_money"], 500 * 100 / 1500)      # Rs 100 on each of the 500 new shares
 
 
 class ChecklistPrivateNumberTests(TestCase):
@@ -6170,6 +6208,24 @@ class CompanyFundamentalsTests(TestCase):
              "hp_bs_280_total_short_term_liabilities": 100.0, "hp_bs_290_application_of_funds": 1700.0,
              "hp_is_400_income_from_sale_of_energy": 400.0, "hp_is_490_net_profit": 60.0}
 
+    def test_a_hotels_quarter_alone_becomes_the_year_to_date(self):
+        from core_analysis.services import company_fundamentals as cf
+        report = lambda alone, whole, after, tax=0.0: {
+            "ht_is_412_net_profit_loss_before_bonus_and_tax": alone, "ht_is_418_net_profit_loss_before_tax": whole,
+            "ht_is_419_provision_for_income_tax_deferred_tax": tax, "ht_is_420_net_profit_after_tax": after,
+            "ht_bs_101_capital_and_reserves": 900.0, "ht_bs_102_share_capital": 800.0, "ht_bs_103_reserve_and_surplus": 120.0}
+        profit = lambda *a: cf.balance_reserves(report(*a))["ht_is_420_net_profit_after_tax"]
+        self.assertEqual(profit(-13.7, -55.3, -13.7), -55.3)         # BANDIPUR, Q4 2082/83
+        self.assertEqual(profit(134.1, 134.1, 82.5, 51.6), 82.5)     # an ordinary year
+        self.assertEqual(profit(28.3, 134.1, 28.3, 51.6), 28.3)      # CGH, Q1 2083/84: the before-tax line is last year's
+        self.assertEqual(cf.balance_reserves(report(1.0, 1.0, 1.0))["ht_bs_101_capital_and_reserves"], 920.0)
+
+    def test_a_hotels_assets_are_before_current_liabilities(self):
+        from core_analysis.services import company_fundamentals as cf
+        hotel = {"ht_bs_200_assets": 700.0, "ht_bs_205_total_non_current_assets": 600.0, "ht_bs_217_total_current_assets": 150.0}
+        self.assertEqual(cf.assets_of(hotel), 750.0)
+        self.assertEqual(cf.assets_of({"ht_bs_200_assets": 700.0}), 700.0)
+
     def test_hydro_reserves_come_from_the_balance(self):
         from core_analysis.services import company_fundamentals as cf
         items = cf.balance_reserves(dict(self.HYDRO))
@@ -6249,7 +6305,9 @@ class IntrinsicValueTests(SimpleTestCase):
             self.assertAlmostEqual(m[key]["value"], value, places=6, msg=key)
         self.assertIsNone(m["ncav"]["value"])                        # a bank has no current assets
         self.assertIsNone(m["fcfe"]["value"])
-        self.assertIn("68.00% paid out × (1 + 4.00%) ÷ (11.00% − 4.00%)", m["just_pe"]["how"])
+        self.assertEqual(m["just_pe"]["how"], "20.00 × 68.00% × (1 + 4.00%) ÷ (11.00% − 4.00%) = 202.06")
+        self.assertEqual(m["book"]["how"], "Rs 160.00 crore ÷ 1,00,00,000 shares = 160.00")
+        self.assertEqual(m["sector_pe"]["how"], "20.00 × 15.00 (19 companies) = 300.00")
         self.assertEqual({k: v["weight"] for k, v in m.items() if v["weight"]}["residual"], 3)
 
     def test_residual_income_fades_to_the_return_asked_for(self):
@@ -6312,6 +6370,15 @@ class IntrinsicValueTests(SimpleTestCase):
                  "ht_bs_305_total_current_liabilities": 70.0, "ht_bs_304_short_term_loans": 20.0, "ht_bs_104_medium_and_long_term_loans": 200.0,
                  "ht_bs_105_secured_loan": 200.0}
         self.assertEqual(balance(hotel)["debt"], 220.0)              # the heading and its line are the same loan
+        # short-term investments sit with cash, wherever the layout files them; long-term ones do not
+        self.assertEqual(balance({**hotel, "ht_bs_211_investments": 30.0, "ht_bs_203_investments": 7.0})["cash"], 40.0)
+        ntc = {"ot_te_bs_120_property": 500.0, "ot_te_bs_140_total_current_asset": 90.0, "ot_te_bs_134_cash_cash_equivalents": 10.0,
+               "ot_te_bs_320_total_current_liabilities_and_provision": 70.0, "ot_te_bs_122_investments": 8.0}
+        self.assertEqual(balance({**ntc, "ot_te_bs_136_investments": 30.0})["cash"], 40.0)
+        self.assertEqual(balance({**ntc, "ot_tr_bs_116_investments": 25.0})["cash"], 35.0)
+        trader = {"tr_bs_111_property_plant_and_equipment": 5.0, "tr_bs_150_total_current_assets": 50.0, "tr_bs_144_cash_and_cash_equivalents": 4.0,
+                  "tr_bs_260_total_current_liabilities": 20.0, "tr_bs_116_investments": 9.0, "tr_bs_146_other_receivables_other_financial_assets": 6.0}
+        self.assertEqual(balance(trader)["cash"], 4.0)
         self.assertIsNone(balance({"tr_bs_111_property_plant_and_equipment": 5.0}))
 
     def test_free_cash_flow_and_growth(self):
@@ -6332,7 +6399,7 @@ class IntrinsicValueTests(SimpleTestCase):
     def test_company_inputs(self):
         from core_analysis.services import intrinsic_value as iv
         row = {"symbol": "AAA", "name": "A Ltd", "shares": 1000.0, "pref": 0.0, "pref_dividend": 20.0, "period": "2083/84 Q1", "behind": False,
-               "ttm": {"eps": 0.10}, "ann": {"eps": 0.2}, "bvps": 1.0, "face": 100, "share_note": ""}
+               "ttm": {"eps": 0.10}, "ann": {"eps": 0.2}, "bvps": 1.0, "raised": 0.0, "face": 100, "share_note": ""}
         report = lambda current, profit, **more: {"hp_bs_170_net_fixed_assets": 900.0, "hp_bs_250_total_current_assets": current, "hp_bs_210_cash_at_hand": 10.0,
             "hp_bs_280_total_short_term_liabilities": 60.0, "hp_bs_120_reserves": 0.0, "hp_bs_110_paid_up_capital": 1000.0, "hp_is_490_net_profit": profit, **more}
         rep = {("AAA", 2026, 1): report(100.0, 30.0), ("AAA", 2025, 1): report(100.0, 30.0), ("AAA", 2025, 4): report(100.0, 120.0),
@@ -6344,6 +6411,22 @@ class IntrinsicValueTests(SimpleTestCase):
         self.assertFalse(x["financial"])
         fund = {k: {**v, "inv_bs_210_fund_deposits": 9000.0} for k, v in rep.items()}
         self.assertTrue(iv.company_inputs(row, "Investment", "company", fund, {}, None, (None, ""))["financial"])
+        # right-share money is in book value but not in the equity the profit was earned on
+        paid = iv.company_inputs({**row, "bvps": 1.5, "raised": 500.0}, "Hydro Power", "company", rep, {}, None, (None, ""))
+        self.assertEqual((paid["bvps"], paid["roe"]), (1.5, x["roe"]))
+
+    def test_twelve_months_without_last_years_quarter(self):
+        from core_analysis.services import intrinsic_value as iv
+        row = {"symbol": "AAA", "name": "A Ltd", "shares": 1000.0, "pref": 0.0, "pref_dividend": 0.0, "period": "2083/84 Q1", "behind": False,
+               "ttm": {"eps": None}, "ann": {"eps": 0.12}, "bvps": 1.0, "raised": 0.0, "face": 100, "share_note": ""}
+        report = lambda profit, sales: {"hp_is_490_net_profit": profit, "hp_is_400_income_from_sale_of_energy": sales, "hp_bs_100_paid_up_capital": 1000.0}
+        rep = {("AAA", 2026, 1): report(30.0, 100.0), ("AAA", 2025, 4): report(80.0, 200.0)}
+        x = iv.company_inputs(row, "Hydro Power", "company", rep, {}, None, (None, ""))
+        self.assertAlmostEqual(x["eps"], (30 + 80 * 0.75) / 1000)                              # this quarter + three quarters of last year
+        self.assertAlmostEqual(x["sales"], (100 + 200 * 0.75) / 1000)
+        self.assertEqual(x["eps_basis"], "part")
+        x = iv.company_inputs(row, "Hydro Power", "company", {k: v for k, v in rep.items() if k[1] == 2026}, {}, None, (None, ""))
+        self.assertEqual((x["eps"], x["eps_basis"]), (0.12, "x4"))
 
     def test_dividend_is_last_years_until_it_is_declared(self):
         from core_analysis.services.intrinsic_value import expected_dividend
@@ -6356,10 +6439,18 @@ class IntrinsicValueTests(SimpleTestCase):
         from core_analysis.services import intrinsic_value as iv
         self.assertEqual([iv.num(1234567.891), iv.num(-0.001), iv.num(-1234.5, 1), iv.num(999)], ["12,34,567.89", "0.00", "−1,234.5", "999.00"])
         self.assertEqual(iv.crore(15000.0), "Rs 1.50 crore")
+        self.assertEqual((iv.nepali_day("2026-12-29"), iv.nepali_day(None)), ("14 Poush 2083", ""))
+
+    def test_last_cash_dividend(self):
+        from core_analysis.services.intrinsic_value import last_cash
+        paid = {("AAA", 2023): (0.0, 30.0), ("AAA", 2025): (10.0, 0.0), ("AAA", 2024): (5.0, 12.0), ("BBB", 2025): (0.0, 50.0)}
+        self.assertEqual(last_cash(paid, "AAA", 100), (2024, 12.0))                            # a bonus alone is not cash
+        self.assertEqual(last_cash(paid, "BBB", 10), (2025, 5.0))
+        self.assertIsNone(last_cash(paid, "CCC", 100))
 
     def test_page_answers(self):
         from core_analysis.services import intrinsic_value as iv
-        x = self._x(name="A Bank", period="2083/84 Q1", behind=False, note="", x4=False, old_price="", face=100, eps_years=[[2025, 18.0]], dividend_from="our estimate")
+        x = self._x(name="A Bank", period="2083/84 Q1", behind=False, note="", eps_basis="", old_price="", face=100, eps_years=[[2025, 18.0]], dividend_from="our estimate", last_cash=[2024, 7.5])
         data = {"ok": True, "rf": {"rate": 0.045, "auctions": 233, "first": "", "last": ""}, "companies": [x], "medians": self.MED, "price_date": "2026-12-28",
                 "left_out": [{"symbol": "OLD", "why": "no recent statements", "sector": "Finance"}]}
         with patch.object(iv, "priced", return_value=data):
@@ -6369,6 +6460,9 @@ class IntrinsicValueTests(SimpleTestCase):
             used = [m for m in one["methods"] if m["used"]]
             self.assertAlmostEqual(sum(m["weight"] * m["value"] for m in used) / one["weight"], one["value"], places=1)
             self.assertEqual(len(one["residual"]), 10)
+            facts = {f[0]: f[1:] for f in one["facts"]}
+            self.assertEqual(facts["Last cash dividend, FY 2081/82"][0], "7.50")
+            self.assertEqual((facts["Tangible book a share"][0], facts["Bond yield, Graham"][0], one["price_bs"], one["roe"]), ("158.00", "4.50%", "13 Poush 2083", 0.125))
             self.assertTrue(all(len(g[1]) == len(one["test"]["starts"]) for g in one["test"]["groups"]))
             own = self.client.get("/fundamentals/intrinsic/?symbol=AAA&r=15&g=3").json()
             self.assertEqual((own["r"], own["g_limit"], own["own_rates"]), (0.15, 0.03, True))

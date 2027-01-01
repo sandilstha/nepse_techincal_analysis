@@ -22,7 +22,7 @@ from django.core.cache import cache
 from core_analysis.services import sector_grading as sg
 
 CACHE_TTL = 900
-VERSION = 4            # 4: EPS and ROE after the preference dividend
+VERSION = 5            # 5: right-share money in book value, hotels' full assets
 
 _ASSETS = ("total_assets", "total_uses_of_funds", "assets")
 _DEPOSITS = ("deposits",)
@@ -109,10 +109,12 @@ def fy_bs(fy):
 
 
 def balance_reserves(items):
-    """A hydro's reserves, from its own balance: sources of funds less capital and long-term debt.
+    """Put right, from the report's own lines, two that some hydros and hotels file wrongly.
 
-    The filed line sometimes leaves out "other equity"; the total never does.
+    A hydro's reserves are its sources of funds less capital and long-term debt: the filed line
+    sometimes leaves out "other equity"; the total never does.
     """
+    sg.settle_hotel(items)
     get = lambda n: items.get(n)
     total, paid = get("hp_bs_140_total_sources_of_funds"), get("hp_bs_100_paid_up_capital")
     debt = get("hp_bs_130_long_term_liabilities")
@@ -133,6 +135,10 @@ def equity_of(items, kind):
 
 
 def assets_of(items):
+    if any(c.startswith("ht_bs_") for c in items):          # a hotel's own total is after current liabilities
+        parts = [sg._pick(items, (n,)) for n in ("total_non_current_assets", "total_current_assets")]
+        if all(parts):
+            return sum(parts)
     for name in _ASSETS:                 # one at a time: "assets" is often an empty heading
         v = sg._pick(items, (name,))
         if v:
@@ -167,10 +173,11 @@ def preference_dividends(sector, chosen):
     return {t: model.preference(t, int(fy[:4]) + 57, q) for t, (fy, q) in chosen.items()}
 
 
-def company_row(items, prior, prior_year, quarter, price, shares, pref, face, dps, ratios, kind, fam, pref_dividend=0.0):
+def company_row(items, prior, prior_year, quarter, price, shares, pref, face, dps, ratios, kind, fam, pref_dividend=0.0, raised=0.0):
     """Every figure of one company for one quarter. Pure: no database.
 
-    ``pref_dividend`` belongs to preference shareholders, so EPS and ROE are worked out after it."""
+    ``pref_dividend`` belongs to preference shareholders, so EPS and ROE are worked out after it.
+    ``raised`` was paid in for right shares after the report: in book value, not in the equity profit was earned on."""
     profit = sg._pick(items, sg._ROLE_PATTERNS["net_profit"])
     equity = equity_of(items, kind)
     if profit is None or equity is None:
@@ -180,7 +187,7 @@ def company_row(items, prior, prior_year, quarter, price, shares, pref, face, dp
     shares = shares or (paid - pref) / face
     equity -= pref
     assets = assets_of(items)
-    bvps = equity / shares
+    bvps = (equity + raised) / shares
     np_role = sg._ROLE_PATTERNS["net_profit"]
     year = {"ttm": twelve_months(profit, quarter, sg._pick(prior_year, np_role), sg._pick(prior, np_role)),
             "ann": profit * 4.0 / quarter}
@@ -304,17 +311,17 @@ def sector_table(sector):
         if sg._qindex(*newest) - sg._qindex(fy, q) > sg.MAX_QUARTERS_BEHIND:
             left_out.append({"symbol": t, "why": f"last report {fy_bs(fy)} Q{q}"})
             continue
-        shares, pref, face, note = basis.get(t, (None, 0.0, 100.0, ""))
+        shares, pref, face, note, raised = basis.get(t, (None, 0.0, 100.0, "", 0.0))
         last = sg._prev_fy(fy)
         dps, dps_fy = dividends.get(t, (None, None))
         row = company_row(data[t][(fy, q)], data[t].get((last, q), {}), data[t].get((last, 4), {}), q,
-                          prices.get(t), shares, pref, face, dps, ratios.get(t, {}), kind, fam, pref_dividend.get(t, 0.0))
+                          prices.get(t), shares, pref, face, dps, ratios.get(t, {}), kind, fam, pref_dividend.get(t, 0.0), raised)
         if row is None:
             left_out.append({"symbol": t, "why": "no capital or profit line"})
             continue
         if pref_dividend.get(t):
             note = "; ".join(filter(None, (note, f"EPS is after a preference dividend of Rs {pref_dividend[t] / 1e4:,.1f} crore a year")))
-        rows.append(dict(_round(row), shares=shares, face=face, pref=pref, pref_dividend=pref_dividend.get(t, 0.0), symbol=t, name=listed[t][0], price=prices.get(t), period=f"{fy_bs(fy)} Q{q}",
+        rows.append(dict(_round(row), shares=shares, face=face, pref=pref, raised=raised, pref_dividend=pref_dividend.get(t, 0.0), symbol=t, name=listed[t][0], price=prices.get(t), period=f"{fy_bs(fy)} Q{q}",
                          behind=(fy, q) != newest, old_price=_old(dates.get(t), price_date), dps=dps, dps_fy=dps_fy, share_note=note))
     left_out += [{"symbol": t, "why": "no recent statements"} for t in sorted(set(listed) - set(chosen))
                  if not (_promoter(t, listed) or t.endswith("PO") or "promoter" in listed[t][0].lower())]

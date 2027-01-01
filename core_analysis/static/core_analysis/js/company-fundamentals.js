@@ -10,7 +10,7 @@
   var co = { sym: "", data: null, fs: "KS", view: "q", n: "8", alone: false, asked: 0 };
   var se = { name: "Commercial Banks", group: "key", sort: "mcap", dir: -1, rank: "roe", data: null };
 
-  var iv = { sym: "", list: null, one: null, view: "verdict", sort: "up", dir: -1, asked: 0, at: 0 };
+  var iv = { sym: "", list: null, one: null, sort: "up", dir: -1, loading: false, asked: 0 };
 
   function el(id) { return document.getElementById(id); }
   function esc(s) {
@@ -463,38 +463,27 @@
   /* ================= Intrinsic value =================
    * The server works everything out (services/intrinsic_value.py); this only lays it out. */
   function loadValues() {
-    var ask = ++iv.asked, body = el("cf-iv-body");
-    iv.sym = ""; iv.one = null; el("cf-iv-input").value = "";
+    var body = el("cf-iv-body");
     if (iv.list) { drawValues(); return; }
+    if (iv.loading) return;
+    iv.loading = true;
     body.innerHTML = "<p class='cf-empty'>Loading…</p>";
     get(CFG.value).then(function (d) {
-      if (d.ok) iv.list = d;
-      if (ask !== iv.asked) return;
-      if (d.ok) drawValues(); else body.innerHTML = "<p class='cf-empty'>" + esc(d.error) + "</p>";
+      iv.loading = false;
+      if (d.ok) { iv.list = d; drawValues(); } else body.innerHTML = "<p class='cf-empty'>" + esc(d.error) + "</p>";
     }).catch(function () {
-      if (ask === iv.asked) body.innerHTML = "<p class='cf-empty'>Could not load the values. Check the connection and open the tab again.</p>";
+      iv.loading = false;
+      body.innerHTML = "<p class='cf-empty'>Could not load the values. Check the connection and open the tab again.</p>";
     });
   }
-  function showValues() {                                  // back to the list, where the reader left it
-    var back = iv.sym, top = iv.at;
-    loadValues();
-    if (!iv.list) return;
-    var box = document.querySelector("#cf-iv-body .iv-scroll"), was = back && document.querySelector("#cf-iv-body [data-iv='" + back + "']");
-    if (box && back) box.scrollTop = top;
-    if (was) was.focus({ preventScroll: true });
-  }
-  function valueColumns() {
-    var d = iv.list, by = iv.view === "methods";
-    var first = [["symbol", "Company"], ["price", "Price"], ["value", "Value"]];
-    return by ? first.concat(d.methods.map(function (m, i) { return ["m" + i, m.name]; })) :
-      first.concat([["up", "Upside"], ["verdict", "Verdict"], ["confidence", "Confidence"], ["high", "Lowest to highest"], ["driver", "Leans on one method"]]);
-  }
+  var COLUMNS = [["symbol", "Company"], ["price", "Price"], ["value", "Value"], ["up", "Upside"], ["verdict", "Verdict"], ["confidence", "Confidence"],
+    ["high", "Lowest to highest"], ["driver", "Leans on one method"]];
   var TRUST = { High: 3, Medium: 2, Low: 1 };
   function valueOf(r, k) {
     if (k === "symbol") return r.s;
     if (k === "confidence") return TRUST[r.confidence] || null;
     if (k === "driver") return r.driver ? r.driver.name : null;
-    return k[0] === "m" && k !== "mcap" ? r.values[+k.slice(1)] : r[k];
+    return r[k];
   }
   function valueRows() {
     var sector = el("cf-iv-sector").value, verdict = el("cf-iv-verdict").value, k = iv.sort;
@@ -510,8 +499,7 @@
   function count(n, one, many) { return n + " " + (n === 1 ? one : many || one); }
 
   function drawValues() {
-    if (iv.view === "verdict" && iv.sort[0] === "m" || iv.view === "methods" && !/^(symbol|price|value|m\d+)$/.test(iv.sort)) { iv.sort = iv.view === "methods" ? "symbol" : "up"; iv.dir = iv.view === "methods" ? 1 : -1; }
-    var d = iv.list, rows = valueRows(), cols = valueColumns(), n = {}, low = rows.filter(function (r) { return r.confidence === "Low"; }).length;
+    var d = iv.list, rows = valueRows(), n = {}, low = rows.filter(function (r) { return r.confidence === "Low"; }).length;
     rows.forEach(function (r) { n[r.verdict] = (n[r.verdict] || 0) + 1; });
     var old = rows.filter(function (r) { return r.old_price; });
     var words = [["Undervalued", "undervalued"], ["Fairly valued", "fairly valued"], ["Overvalued", "overvalued"], ["Loss-making", "loss-making"], ["Not enough data", "without enough data"]]
@@ -522,117 +510,143 @@
       (low ? "Confidence is low for " + (low === rows.length ? "all of them" : low + " of them") + ", because the methods disagree widely. " : "") +
       "Click a company to see how its value is worked out.</p></div>" +
       (!rows.length ? "<p class='cf-empty'>No company has this verdict in this sector. Pick another verdict or sector.</p>" :
-        "<div class='yr-scroll iv-scroll' tabindex='0' role='region' aria-label='Intrinsic value of every company'><table class='yr-table iv-list" + (iv.view === "methods" ? " iv-wide" : "") + "'><thead><tr>" +
-        cols.map(function (c) {
+        "<div class='yr-scroll iv-scroll' tabindex='0' role='region' aria-label='Intrinsic value of every company'><table class='yr-table iv-list'><thead><tr>" +
+        COLUMNS.map(function (c) {
           var on = iv.sort === c[0];
           return "<th" + (/verdict|confidence|driver/.test(c[0]) ? " class='l'" : "") + " aria-sort='" + (on ? (iv.dir < 0 ? "descending" : "ascending") : "none") + "'><button type='button' class='so-sort' data-ivsort='" + c[0] + "'>" +
-            c[1] + (on ? (iv.dir < 0 ? " ▾" : " ▴") : "") + "</button></th>";
+            c[1] + (on ? (iv.dir < 0 ? "\u00a0▾" : "\u00a0▴") : "") + "</button></th>";
         }).join("") + "</tr></thead><tbody>" + rows.map(function (r) {
           var head = "<td><button type='button' class='nrb-pick' data-iv='" + esc(r.s) + "'>" + esc(r.s) + "</button> <small>" + esc(r.name) + "</small></td><td>" + fmt(r.price) + "</td><td class='v'>" + fmt(r.value) + "</td>";
-          return "<tr>" + head + (iv.view === "methods" ? r.values.map(function (v, i) { return "<td" + (d.weights[r.sector][i] ? "" : " class='off'") + ">" + fmt(v) + "</td>"; }).join("") :
-            "<td>" + sign(r.up) + "</td><td class='l'>" + esc(r.verdict) + "</td><td class='l'>" + (r.confidence || "–") + "</td><td>" +
-            (r.low === null ? "–" : commas(r.low, 0) + " to " + commas(r.high, 0)) + "</td><td class='l'>" + (r.driver ? esc(r.driver.name) : "") + "</td>") + "</tr>";
+          return "<tr>" + head + "<td>" + sign(r.up) + "</td><td class='l'>" + esc(r.verdict) + "</td><td class='l'>" + (r.confidence || "–") + "</td><td>" +
+            (r.low === null ? "–" : commas(r.low, 0) + " to " + commas(r.high, 0)) + "</td><td class='l'>" + (r.driver ? esc(r.driver.name) : "") + "</td></tr>";
         }).join("") + "</tbody></table></div>") +
-      "<p class='yr-foot'>" + (iv.view === "methods" ? "Rs a share. Grey figures are shown for information and are not part of the value. " :
-        "Rs a share. Undervalued: the price is at least 15% below the value. Overvalued: at least 15% above it. Loss-making: a loss over the last 12 months. A method is named in the last column when the value would move by a third or more, or the verdict would change, without it. ") +
+      "<p class='yr-foot'>Rs a share. Undervalued: the price is at least 15% below the value. Overvalued: at least 15% above it. Loss-making: a loss over the last 12 months. A method is named in the last column when the value would move by a third or more, or the verdict would change, without it. " +
       "In our three-year test the verdicts did not pick the better shares; a company's page shows the result. " +
       (old.length ? "Old prices, last traded: " + old.map(function (r) { return esc(r.s) + " " + esc(r.old_price); }).join(", ") + ". " : "") +
       (d.left_out.length ? "Not valued, no recent statements: " + d.left_out.map(function (x) { return esc(x.symbol); }).join(", ") + "." : "") + "</p></div>";
   }
 
-  function loadValue(sym, own) {
+  /* One company opens full screen over the list, so the list stays where the reader left it. It gets its
+   * own address: the browser's Back button returns to the list. ``quiet``: the address is already right. */
+  function loadValue(sym, own, quiet) {
     sym = (sym || "").trim().toUpperCase();
     if (!sym) return;
-    var ask = ++iv.asked, body = el("cf-iv-body"), box = body.querySelector(".iv-scroll"), same = sym === iv.sym;
-    if (box) iv.at = box.scrollTop;
-    el("cf-iv-input").value = sym;
+    var ask = ++iv.asked, box = el("cf-iv-window"), body = el("cf-iv-one"), same = sym === iv.sym && iv.one;
+    if (!same) {
+      iv.sym = sym; iv.one = null; el("cf-iv-onecsv").disabled = true;
+      el("cf-iv-title").textContent = sym; el("cf-iv-sub").textContent = el("cf-iv-group").textContent = "";
+      body.innerHTML = "<p class='cf-empty'>Loading…</p>";
+    }
+    el("cf-iv-input").value = "";
+    if (!box.open) {
+      box.showModal();
+      if (!quiet) history.pushState({ iv: sym }, "", "?tab=value&c=" + encodeURIComponent(sym));
+    }
+    if (!same) box.scrollTop = 0;
     body.setAttribute("aria-busy", "true");
     var url = CFG.value + "?symbol=" + encodeURIComponent(sym);
     if (own) url += "&r=" + encodeURIComponent(own.r) + "&g=" + encodeURIComponent(own.g);
     get(url).then(function (d) {
       if (ask !== iv.asked) return;
       body.removeAttribute("aria-busy");
-      if (!d.ok && own && same) { el("cf-iv-warn").textContent = d.error; return; }      // keep the page, say what to enter
-      iv.sym = sym; iv.one = d.ok ? d : null; el("cf-iv-csv").disabled = !d.ok;
-      if (!d.ok) { body.innerHTML = "<div class='yr calm iv'>" + BACK + "<p class='cf-empty'>" + esc(d.error) + "</p></div>"; return; }
+      if (!d.ok && same) { el("cf-iv-warn").textContent = d.error; return; }             // keep the figures, say what to enter
+      if (!d.ok) { body.innerHTML = "<p class='cf-empty'>" + esc(d.error) + "</p>"; return; }
+      iv.one = d; el("cf-iv-onecsv").disabled = false;
       drawValue();
-      if (own) return;
-      el("panel-value").scrollIntoView({ block: "start" });
     }).catch(function () {
       if (ask !== iv.asked) return;
       body.removeAttribute("aria-busy");
-      body.innerHTML = "<div class='yr calm iv'>" + BACK + "<p class='cf-empty'>Could not load " + esc(sym) + ". Check the connection and try again.</p></div>";
+      if (same) el("cf-iv-warn").textContent = "Could not work it out. Check the connection and try again.";
+      else body.innerHTML = "<p class='cf-empty'>Could not load " + esc(sym) + ". Check the connection and try again.</p>";
     });
   }
-  var BACK = "<div><button type='button' class='calm-back' data-ivback>All companies</button></div>";
+  function closedValue() {                                 // by the button, Esc or Back
+    if (el("cf-iv-window").open) return;                   // another company was opened meanwhile
+    iv.asked++; iv.sym = ""; iv.one = null;
+    if (history.state && history.state.iv) history.back();
+    else if (/[?&]c=/.test(location.search)) history.replaceState(null, "", "?tab=value");      // it was opened by a link
+  }
   function pc(v, d) { return minus(commas(v * 100, d === undefined ? 2 : d)) + "%"; }
   function more(title, html) { return "<details class='calm-more'><summary>" + title + "</summary>" + html + "</details>"; }
   function table(cls, head, rows) {
     return "<div class='yr-scroll'><table class='yr-table " + cls + "'>" + (head ? "<thead><tr>" + head.map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead>" : "") +
-      "<tbody>" + rows.map(function (r) { return "<tr" + (r.cls ? " class='" + r.cls + "'" : "") + ">" + r.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+      "<tbody>" + rows.map(function (r) { return typeof r === "string" ? r : "<tr" + (r.cls ? " class='" + r.cls + "'" : "") + ">" + r.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
   }
   function total(cells) { cells.cls = "total"; return cells; }
 
-  function verdictWords(d) {
-    if (d.verdict === "Loss-making") return "It made a loss over the last 12 months, so no verdict on its price is given.";
-    if (d.value === null) return "Fewer than three methods can be used, so there is no value for it.";
-    if (!d.price) return "There is no recent price to compare it with.";
-    var u = "Rs " + commas(d.under, 0), o = "Rs " + commas(d.over, 0);
-    return d.verdict === "Undervalued" ? "Undervalued because the price is below " + u + ", which is 15% under the value." :
-      d.verdict === "Overvalued" ? "Overvalued because the price is above " + o + ", which is 15% over the value." :
-      "Fairly valued because the price is between " + u + " and " + o + ", within 15% of the value.";
+  function panel(title, side, html) {
+    return "<section class='iv-panel'><header><h4>" + title + "</h4><small>" + side + "</small></header>" + html + "</section>";
   }
+  function signed(v) { return (v < 0 ? "− " : "+ ") + commas(Math.abs(v), 2); }        // "567.65 − 61.07"
+
   function drawValue() {
-    var d = iv.one, group = "", rows = [];
-    d.methods.forEach(function (m) {
-      if (m.group !== group) { group = m.group; rows.push("<tr class='grp'><th colspan='5' scope='colgroup'>" + esc(group) + "</th></tr>"); }
-      rows.push("<tr" + (m.used ? "" : " class='off'") + "><td>" + esc(m.name) + "</td><td class='l'>" + (m.why ? "Not used: " + esc(m.why) : esc(m.how)) + "</td><td>" + fmt(m.value) + "</td><td>" +
-        (m.used ? m.weight : "–") + "</td><td>" + (m.used ? commas(m.weight * m.value, 2) : "–") + "</td></tr>");
-    });
-    var sum = d.methods.reduce(function (t, m) { return t + (m.used ? m.weight * m.value : 0); }, 0);
-    if (d.value !== null) rows.push("<tr class='total'><td>Intrinsic value</td><td class='l'>" + commas(sum, 2) + " ÷ " + d.weight + "</td><td>" + fmt(d.value) + "</td><td>" + d.weight + "</td><td>" + commas(sum, 2) + "</td></tr>");
-    var warn = d.driver ? "<p class='iv-warn'><b>" + esc(d.driver.name) + " drives this value.</b> Without that one method it would be Rs " + commas(d.driver.without, 0) + " instead of Rs " + commas(d.value, 0) +
+    var d = iv.one, sum = 0, group = "", up = d.up === null ? "" : d.up < 0 ? " class='down'" : " class='up'";
+    var share = function (m) { return pc(m.weight / d.weight); };
+    d.methods.forEach(function (m) { if (m.used) sum += m.weight * m.value; });
+    var when = d.old_price ? "last traded " + esc(d.old_price) : day(d.price_date) + (d.price_bs ? " (" + esc(d.price_bs) + ")" : "");
+    el("cf-iv-group").textContent = d.sector;
+    el("cf-iv-title").innerHTML = esc(d.s) + " <small>" + esc(d.name) + "</small>";
+    el("cf-iv-sub").innerHTML = "Results of " + esc(d.period) + (d.behind ? ", older than most in its sector" : "") + ". " + (d.price ? "Price of " + when + ". " : "") +
+      "<button type='button' class='calm-back' data-ivco='" + esc(d.s) + "'>Open its fundamentals</button>";
+    var warn = d.driver ? "<p class='iv-warn'><b>" + esc(d.driver.name) + " drives this value.</b> Without that one method it would be Rs " + commas(d.driver.without, 2) + " instead of Rs " + fmt(d.value) +
       (d.driver.verdict !== d.verdict ? ", and the verdict would be " + d.driver.verdict.toLowerCase() : "") + ".</p>" : "";
-    var note = d.note ? "<p class='yr-foot'>" + esc(d.note) + "." + (/more shares listed/.test(d.note) ? " If those are right shares, the money paid for them is not in the book value yet, so the value reads low." : "") + "</p>" : "";
-    el("cf-iv-csv").disabled = false;
-    el("cf-iv-body").innerHTML = "<div class='yr calm iv'>" + BACK +
-      "<div><h3>" + esc(d.name) + " <small>" + esc(d.s) + "</small></h3><p>" + esc(d.sector) + ". Report of " + esc(d.period) + (d.behind ? ", older than most in its sector" : "") + "." +
-      (d.price ? " Price of " + (d.old_price ? esc(d.old_price) + ", when it last traded" : day(d.price_date)) + "." : "") +
-      " <button type='button' class='calm-back' data-ivco='" + esc(d.s) + "'>Open its fundamentals</button></p></div>" +
-      "<dl class='calm-facts'>" + [["Intrinsic value", d.value === null ? "–" : "Rs " + fmt(d.value)], ["Price", d.price ? "Rs " + fmt(d.price) : "–"], ["Upside", sign(d.up)], ["Verdict", d.verdict],
-        ["Confidence", d.confidence || "–"], ["Lowest to highest method", d.low === null ? "–" : "Rs " + commas(d.low, 0) + " to " + commas(d.high, 0)]]
-        .map(function (f) { return "<div><dt>" + f[0] + "</dt><dd>" + f[1] + "</dd></div>"; }).join("") + "</dl>" +
-      "<div><p>" + verdictWords(d) + "</p>" + warn + note + "</div>" +
-      "<form class='iv-own' novalidate><label>Return asked for, % a year <input id='cf-iv-r' class='dsx-select' type='number' min='3' max='40' step='0.1' value='" + +(d.r * 100).toFixed(2) + "'></label>" +
-      "<label>Growth limit, % a year <input id='cf-iv-g' class='dsx-select' type='number' min='0' max='20' step='0.1' value='" + +(d.g_limit * 100).toFixed(2) + "'></label>" +
-      "<button type='submit' class='dsx-csv'>Work out again</button>" + (d.own_rates ? "<button type='button' class='calm-back' data-ivreset>Back to the sector's own</button>" : "") + "<span id='cf-iv-warn' role='status'></span></form>" +
-      "<section class='yr-block'><h4>How the value is worked out</h4><div class='yr-scroll'><table class='yr-table iv-work'><thead><tr><th>Method</th><th class='l'>Calculation</th><th>Value, Rs</th><th>Weight</th><th>Weight × value</th></tr></thead><tbody>" + rows.join("") + "</tbody></table></div>" +
-      "<p class='yr-foot'>Grey rows are shown for information and are not part of the value: this sector gives them no weight, or the figure they need is missing.</p></section>" +
-      "<section class='yr-block'><h4>The figures behind it</h4>" + table("iv-in", ["Figure", "Value", "Where it comes from"], d.facts.map(function (f) { return f.map(esc); })) + "</section>" +
-      cashHtml(d) + residualHtml(d) + trustHtml(d) + howHtml() + "</div>";
+    var note = d.note ? "<p class='yr-foot'>" + esc(d.note) + "." + (/more shares listed/.test(d.note) ? " If those were paid for, the money is not in the book value yet, so the value reads a little low." : "") + "</p>" : "";
+    var cards = [
+      ["", "Price", d.price ? "Rs " + fmt(d.price) : "–", d.price ? when : "no recent price"],
+      [" class='main'", "Intrinsic value", d.value === null ? "–" : "Rs " + fmt(d.value), d.value === null ? "fewer than three methods can be used" : "the blend of " + count(d.n, "method", "methods")],
+      [up, "Upside", d.up === null ? "–" : (d.up > 0 ? "+" : "") + pc(d.up), "intrinsic value ÷ price − 1"],
+      ["", "Margin of safety", d.value && d.price ? pc(1 - d.price / d.value) : "–", "1 − price ÷ intrinsic value"],
+      ["", "Verdict", esc(d.verdict), d.verdict === "Loss-making" ? "a loss over the last twelve months" : d.under === null ? "" : "under at Rs " + fmt(d.under) + " or less, over at Rs " + fmt(d.over) + " or more"],
+      ["", "Confidence", d.confidence || "–", d.low === null ? "" : fmt(d.low) + " to " + fmt(d.high) + ": the highest is " + commas(d.high / d.low, 2) + "× the lowest"]];
+    var every = d.methods.map(function (m) {
+      var head = m.group === group ? "" : esc(m.group);
+      group = m.group;
+      return "<tr" + (m.used ? "" : " class='off'") + "><td class='g'>" + head + "</td><td>" + esc(m.name) + "</td><td class='l'>" + (m.why ? "Cannot be used: " + esc(m.why) : esc(m.how)) + "</td><td>" + fmt(m.value) + "</td><td>" +
+        (m.used ? share(m) : m.weight ? "left out" : "no weight") + "</td></tr>";
+    }).join("");
+    var blend = d.methods.filter(function (m) { return m.used; }).map(function (m) { return [esc(m.name), fmt(m.value), m.weight, share(m), commas(m.weight * m.value, 2)]; });
+    if (d.value !== null) blend.push(total(["Intrinsic value", fmt(d.value), d.weight, "100%", commas(sum, 2)]));
+    el("cf-iv-one").innerHTML = "<dl class='iv-cards'>" + cards.map(function (c) { return "<div" + c[0] + "><dt>" + c[1] + "</dt><dd>" + c[2] + "</dd><dd class='s'>" + c[3] + "</dd></div>"; }).join("") + "</dl>" +
+      (warn || note ? "<div>" + warn + note + "</div>" : "") +
+      "<div class='iv-two'>" +
+        panel("What it is worked from", "our own statements, prices and dividends", "<dl class='iv-from'>" + d.facts.map(function (f) { return "<div><dt>" + esc(f[0]) + " <small>" + esc(f[2]) + "</small></dt><dd>" + esc(f[1]) + "</dd></div>"; }).join("") + "</dl>") +
+        panel("The blend", "each method's weight is its sector's; a method with no value, or nil or below, drops out", table("iv-nums", ["Method", "Value (Rs)", "Weight", "Share", "Weight × value"], blend) +
+          "<p class='yr-foot'>" + (d.value === null ? "Fewer than three methods can be used, so there is no value for it. " :
+            "Intrinsic value = the total of weight × value ÷ the total weight = <b>Rs " + fmt(d.value) + "</b>. With a band of 15%: undervalued at a price of Rs " + fmt(d.under) + " or less, overvalued at Rs " + fmt(d.over) + " or more; " +
+            (d.price ? "the price is Rs " + fmt(d.price) : "there is no recent price") + ". ") +
+          "A loss over the last twelve months reads “Loss-making” whatever the value. Confidence: high with six or more methods and the highest at most twice the lowest; medium with four or more and at most three times; else low.</p>" +
+          "<form class='iv-own' novalidate><h4>Try your own rates</h4><label>Cost of equity, r, % a year <input id='cf-iv-r' class='dsx-select' type='number' min='3' max='40' step='0.1' value='" + +(d.r * 100).toFixed(2) + "'></label>" +
+          "<label>Growth limit, g, % a year <input id='cf-iv-g' class='dsx-select' type='number' min='0' max='20' step='0.1' value='" + +(d.g_limit * 100).toFixed(2) + "'></label>" +
+          "<button type='submit' class='dsx-csv'>Work out again</button>" + (d.own_rates ? "<button type='button' class='calm-back' data-ivreset>Back to the sector's own</button>" : "") + "<span id='cf-iv-warn' role='status'></span></form>") + "</div>" +
+      panel("Every method", "Rs a share, worked out with the company's own figures; grey rows are not part of the value",
+        "<div class='yr-scroll'><table class='yr-table iv-every'><thead><tr><th>Group</th><th class='l'>Method</th><th class='l'>Worked out</th><th>Value (Rs)</th><th>In the blend</th></tr></thead><tbody>" + every + "</tbody></table></div>") +
+      cashHtml(d) + residualHtml(d) + trustHtml(d) + howHtml();
   }
   function valueBy(d, key) { return d.methods.filter(function (m) { return m.key === key; })[0].value; }
+  function today(d, t) { return commas(1 / Math.pow(1 + d.r, t), 4); }                  // what Rs 1 in year t is worth now
   function cashHtml(d) {
-    var c = d.cash, value = valueBy(d, "fcfe");
-    if (!c) return "";
-    var lines = [["Net profit", "profit", 1], ["Depreciation, added back", "depreciation", 1], ["Spending on assets", "spending", -1], ["Rise in working capital", "working", -1], ["New borrowing, less repaid", "borrowing", 1]];
-    return more("Free cash flow, year by year", table("iv-nums", ["Rs crore"].concat(c.years.map(function (y) { return y.fy; })),
-      lines.map(function (l) { return [l[0]].concat(c.years.map(function (y) { return minus(commas(l[2] * y[l[1]] || 0, 2)); })); }).concat([
-        total(["Free cash flow"].concat(c.years.map(function (y) { return minus(commas(y.free, 2)); }))),
-        ["Rs a share"].concat(c.years.map(function (y) { return minus(commas(y.share, 2)); }))])) +
-      "<p>A minus is money going out. Spending on assets is the rise in fixed assets plus depreciation.</p>" +
-      (c.rows.length ? "<p>The average, Rs " + fmt(c.base) + " a share, grows " + pc(c.growth) + " a year for five years: what it can grow by from the profit it does not pay out in cash (" + pc(c.payout, 0) + " is paid out), held between its long-run growth and 10%.</p>" +
-        table("iv-nums", ["Year", "Cash flow, Rs", "Worth today, Rs"], c.rows.map(function (r) { return [r[0], fmt(r[1]), fmt(r[2])]; }).concat([
-          ["Every year after", "", fmt(c.after)], total(["Value a share", "", fmt(value)])])) :
-        "<p>The average is Rs " + fmt(c.base) + " a share" + (c.base !== null && c.base <= 0 ? ". Below zero, so this method is not used." : ".") + "</p>") +
-      (c.hydro ? "<p>A hydropower licence ends and the plant goes to the government, so counting every year after the fifth can make this value too high.</p>" : ""));
+    var c = d.cash, value = valueBy(d, "fcfe"), g = pc(d.g_used), cr = function (v) { return minus(commas(v || 0, 2)); };
+    if (!c) return panel("Free cash flow to equity", "", "<p>Cannot be worked out: " + esc(d.methods.filter(function (m) { return m.key === "fcfe"; })[0].why) + ".</p>");
+    return panel("Free cash flow to equity", "full years from the balance sheets, Rs crore; a share on today's listed shares",
+      table("iv-nums", ["Fiscal year", "Net profit", "Depreciation", "Capital spending", "Working capital up", "Net borrowing", "Free cash flow", "A share (Rs)"], c.years.map(function (y) {
+        return [y.fy, cr(y.profit), cr(y.depreciation), cr(y.spending), cr(y.working), cr(y.borrowing), cr(y.free), "<b>" + cr(y.share) + "</b>"];
+      })) +
+      "<p class='yr-foot'>Free cash flow = net profit + depreciation − capital spending − the rise in working capital + net new borrowing; capital spending = the change in net fixed assets + depreciation. " +
+      "Cash, fixed deposits and short-term investments are not working capital. " + (c.base === null ? "The newest of these years is too old to use." : "Base: average of " + count(c.years.length, "full year", "full years") + " = <b>" + fmt(c.base) + "</b> a share" +
+      (c.base <= 0 ? ", which is below zero, so this method is not used." : ".")) + (c.no_debt ? " No borrowings in its balance sheets." : "") + "</p>" +
+      (!c.rows.length ? "" : table("iv-nums", ["Year", "Free cash flow (Rs)", "Discount factor", "Present value (Rs)"], c.rows.map(function (r) { return [r[0], fmt(r[1]), today(d, r[0]), fmt(r[2])]; }).concat([
+          ["After year " + c.rows.length, fmt(c.after * Math.pow(1 + d.r, c.rows.length)), today(d, c.rows.length), fmt(c.after)], total(["Value", "", "", fmt(value)])])) +
+        "<p class='yr-foot'>Year t = base × (1 + " + pc(c.growth) + ")^t, discounted at r = " + pc(d.r) + "; after year 5 it grows at g = " + g + " for ever: year 5 × (1 + g) ÷ (r − g). " +
+        "The first five years grow by what the profit it does not pay out in cash can earn (" + pc(c.payout, 0) + " is paid out), held between g and 10%." +
+        (c.hydro ? " A hydro licence runs 30 to 35 years, so a value for ever overstates a hydro company." : "") + "</p>"));
   }
   function residualHtml(d) {
     if (!d.residual) return "";
-    var value = valueBy(d, "residual"), book = d.residual[0][2];
-    return more("Residual income, ten years", "<p>Only the profit above the " + pc(d.r) + " an investor asks for adds value. Its return on equity is taken to move in equal steps to " + pc(d.r) + " over ten years.</p>" +
-      table("iv-nums", ["Year", "Return on equity", "Book value, Rs", "Profit above the return, Rs", "Worth today, Rs"], d.residual.map(function (r) { return [r[0], pc(r[1]), fmt(r[2]), fmt(r[3]), fmt(r[4])]; }).concat([
-        ["Ten years together", "", "", "", fmt(value - book)], ["Book value now", "", "", "", fmt(book)], total(["Value a share", "", "", "", fmt(value)])])));
+    var value = valueBy(d, "residual"), book = d.residual[0][2], roe = d.roe;
+    return panel("Residual income", "return on equity (ROE) moves in a straight line from " + pc(roe) + " today to r = " + pc(d.r) + " over 10 years",
+      table("iv-nums iv-res", ["Year", "ROE", "Book value at the start", "Return above r", "Discount factor", "Present value"], d.residual.map(function (r) { return [r[0], pc(r[1]), fmt(r[2]), fmt(r[3]), today(d, r[0]), fmt(r[4])]; }).concat([
+        "<tr class='total'><td colspan='5'>Value = book value " + fmt(book) + " " + signed(value - book) + " present values + 0.00 after year 10</td><td>" + fmt(value) + "</td></tr>"])) +
+      "<p class='yr-foot'>Return above r = (ROE − r) × book value at the start; each year book value grows by the lower of g (" + pc(d.g_used) + ") and that year's ROE, so a loss shrinks it. ROE reaches r, so nothing is left above r after the last year.</p>");
   }
   function trustHtml(d) {
     var T = d.test;
@@ -650,18 +664,20 @@
       "<li>The return an investor asks for is the ten-year average of the 364-day Treasury bill plus the sector's risk premium. Long-run growth is the sector's limit, or the company's return on equity when that is lower.</li>" +
       "<li>The verdict compares the price with the value: 15% or more below is undervalued, 15% or more above is overvalued.</li>" +
       "<li>Confidence is high when six or more methods agree within 2 times, medium when four or more agree within 3 times, otherwise low.</li>" +
+      "<li>Moving a fixed deposit or a short-term investment is not cash earned, so it is not counted in free cash flow.</li>" +
       "<li>A year is left out of free cash flow when its working capital moved by more than the company's own equity: that is a change of headings in the report, not cash.</li></ol>" +
       "<p>Everything comes from our own data: filed statements, listed shares, closing prices, declared dividends, our projected profit and dividends, and Nepal Rastra Bank's Treasury bill auctions.</p>");
   }
 
-  function valueCsv() {
+  function oneCsv() {
     var d = iv.one;
     if (d) {
       download("Intrinsic_value_" + d.s + ".csv", [["Company", d.name], ["Symbol", d.s], ["Sector", d.sector], ["Report", d.period], ["Price", d.price], ["Intrinsic value", d.value], ["Verdict", d.verdict], ["Confidence", d.confidence], [],
         ["Method", "Calculation", "Value, Rs", "Weight", "Part of the value"]].concat(d.methods.map(function (m) { return [m.name, m.why ? "Not used: " + m.why : m.how, m.value, m.weight, m.used ? "yes" : "no"]; }))
         .concat([[], ["Figure", "Value", "Where it comes from"]], d.facts));
-      return;
     }
+  }
+  function valueCsv() {
     if (!iv.list) return;
     var L = iv.list;
     download("Intrinsic_value_" + (el("cf-iv-sector").value || "all_companies") + "_" + L.price_date + ".csv", [["Symbol", "Company", "Sector", "Price", "Intrinsic value", "Upside, %", "Verdict", "Confidence", "Methods used", "Lowest", "Highest",
@@ -684,10 +700,11 @@
     return companies;
   }
   function startValue() {
-    if (iv.asked) return;
+    if (iv.list || iv.loading) return;
     listCompanies().catch(function () {});
     var q = new URLSearchParams(location.search), want = q.get("tab") === "value" && q.get("c");
-    if (want) loadValue(want); else loadValues();
+    loadValues();
+    if (want) loadValue(want, null, true);
   }
   function startCompany() {
     listCompanies().catch(function () {});
@@ -722,12 +739,21 @@
     el("cf-se-csv").addEventListener("click", sectorCsv);
     el("cf-co-csv").addEventListener("click", companyCsv);
     el("cf-iv-csv").addEventListener("click", valueCsv);
-    onPick("ivview", function (v) { iv.view = v; pick("ivview", "data-val", v); showValues(); });
-    ["cf-iv-sector", "cf-iv-verdict"].forEach(function (id) { el(id).addEventListener("change", showValues); });
+    ["cf-iv-sector", "cf-iv-verdict"].forEach(function (id) { el(id).addEventListener("change", loadValues); });
     var ivInput = el("cf-iv-input");
     ivInput.addEventListener("focus", function () { ivInput.select(); });
-    ivInput.addEventListener("change", function () { if (ivInput.value.trim()) loadValue(ivInput.value); else showValues(); });
-    el("cf-iv-body").addEventListener("submit", function (e) {
+    ivInput.addEventListener("change", function () { loadValue(ivInput.value); });
+    var ivBox = el("cf-iv-window");
+    el("cf-iv-onecsv").addEventListener("click", oneCsv);
+    el("cf-iv-close").addEventListener("click", function () { ivBox.close(); });
+    ivBox.addEventListener("close", closedValue);
+    window.addEventListener("popstate", function (e) {
+      var sym = e.state && e.state.iv, tab = document.querySelector(".dsx-tab[data-tab='value']");
+      if (!sym) { if (ivBox.open) ivBox.close(); return; }
+      if (!tab.classList.contains("active")) tab.click();
+      loadValue(sym, null, true);
+    });
+    el("cf-iv-one").addEventListener("submit", function (e) {
       e.preventDefault();
       loadValue(iv.sym, { r: el("cf-iv-r").value, g: el("cf-iv-g").value });
     });
@@ -735,12 +761,11 @@
     input.addEventListener("focus", function () { input.select(); });
     input.addEventListener("change", function () { loadCompany(input.value); });
     document.addEventListener("click", function (e) {
-      var t = e.target.closest && e.target.closest("#panel-company [data-se],#panel-compare [data-co],#panel-compare [data-sort],#panel-value [data-iv],#panel-value [data-ivco],#panel-value [data-ivsort],#panel-value [data-ivback],#panel-value [data-ivreset]");
+      var t = e.target.closest && e.target.closest("#panel-company [data-se],#panel-compare [data-co],#panel-compare [data-sort],#panel-value [data-iv],#panel-value [data-ivco],#panel-value [data-ivsort],#panel-value [data-ivreset]");
       if (!t) return;
       if (t.hasAttribute("data-iv")) { loadValue(t.getAttribute("data-iv")); return; }
-      if (t.hasAttribute("data-ivback")) { showValues(); return; }
       if (t.hasAttribute("data-ivreset")) { loadValue(iv.sym); return; }
-      if (t.hasAttribute("data-ivco")) { openCompany(t.getAttribute("data-ivco")); return; }
+      if (t.hasAttribute("data-ivco")) { ivBox.close(); openCompany(t.getAttribute("data-ivco")); return; }
       if (t.hasAttribute("data-ivsort")) {
         var s = t.getAttribute("data-ivsort");
         iv.dir = iv.sort === s ? -iv.dir : s === "symbol" || s === "verdict" ? 1 : -1;
