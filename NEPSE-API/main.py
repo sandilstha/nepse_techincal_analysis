@@ -177,6 +177,12 @@ async def is_nepse_open():
     return await _call(nepse.isNepseOpen())
 
 
+@app.get("/Holidays", tags=["market"])
+async def holidays(year: int = Query(..., ge=2000, le=2100, description="AD year, e.g. 2026")):
+    """Days NEPSE lists as closed in one AD year."""
+    return await _call(nepse.requestGETAPI(url=f"/api/nots/holiday/list?year={year}"))
+
+
 @app.get("/Summary", tags=["market"])
 async def summary():
     return await _call(nepse.getSummary())

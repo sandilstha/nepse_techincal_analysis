@@ -20,12 +20,11 @@ from django.utils import timezone
 
 from .models import CompanyProfile, NepseDailyStockPrice, ProposedDividend
 from .services import expected_dividend
-from .services.morningstar import _par_value
+from .services.proposed_dividend import face_value
 
 SOON_DAYS = 7          # book closes within this many days are flagged "soon"
 YEARS_SHOWN = 5        # fiscal years sent to the page
 PRICED_YEARS = 2       # older dividends say nothing about today's price
-MF_PAR = 10.0          # mutual fund units are issued at Rs 10, not Rs 100
 
 
 def _asset_version():
@@ -63,7 +62,7 @@ def dividend_rows(today=None):
         bonus, cash, total = _f(d.bonus_percent) or 0.0, _f(d.cash_percent) or 0.0, _f(d.total_percent) or 0.0
         price = closes.get(d.symbol) or _f(d.ltp)
         sector = sectors.get(d.symbol) or ""
-        par = MF_PAR if sector == "Mutual Fund" else _par_value(d.symbol)
+        par = face_value(d.symbol, sector)
         cash_rs = cash / 100 * par
         priced = price if d.fiscal_year in current else None
         if d.bookclose_date and d.bookclose_date >= today:

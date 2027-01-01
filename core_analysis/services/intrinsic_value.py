@@ -20,13 +20,13 @@ import re
 import statistics as st
 import threading
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core.cache import cache
 
 from core_analysis.services import company_fundamentals as cf, saved_results, sector_grading as sg
 
-VERSION = 2
+VERSION = 5
 SAVED_KEY = "intrinsic|inputs"
 TBILL_364 = 61                       # NRB's id of the 364-day Treasury bill
 BAND = 0.15                          # a price this far from the value earns a verdict
@@ -55,15 +55,15 @@ SECTORS = {
 _OTHER = (0.085, 0.04, _COMPANY)
 
 METHODS = (
-    ("book", "Book value", "Balance sheet"), ("tangible", "Tangible book value", "Balance sheet"),
+    ("book", "Book value", "Balance sheet"), ("tangible", "Tangible book", "Balance sheet"),
     ("ncav", "Net current assets", "Balance sheet"),
     ("graham", "Graham number", "Earnings"), ("graham_growth", "Graham growth", "Earnings"), ("epv", "Earnings power", "Earnings"),
-    ("sector_pe", "Sector P/E", "Against the sector"), ("sector_pb", "Sector P/B", "Against the sector"),
-    ("sector_ps", "Sector P/S", "Against the sector"),
-    ("just_pe", "Justified P/E", "Justified by its return"), ("just_fwd", "Justified forward P/E", "Justified by its return"),
-    ("just_pb", "Justified P/B", "Justified by its return"),
-    ("ddm", "Dividend discount", "Dividends and cash"), ("fcfe", "Free cash flow", "Dividends and cash"),
-    ("residual", "Residual income", "Dividends and cash"),
+    ("sector_pe", "Sector P/E", "Relative, sector"), ("sector_pb", "Sector P/B", "Relative, sector"),
+    ("sector_ps", "Sector P/S", "Relative, sector"),
+    ("just_pe", "Justified P/E", "Relative, justified"), ("just_fwd", "Justified forward P/E", "Relative, justified"),
+    ("just_pb", "Justified P/B", "Relative, justified"),
+    ("ddm", "Dividend discount", "Dividends and cash flow"), ("fcfe", "Free cash flow", "Dividends and cash flow"),
+    ("residual", "Residual income", "Dividends and cash flow"),
 )
 
 # The page replayed at the end of December of three past years with only what was known then (run by hand, 29 Dec
@@ -99,9 +99,8 @@ def pct(v, d=2):
 
 
 def crore(v):
-    """Rs '000 -> 'Rs 1,234 crore'"""
-    v /= 1e4
-    return f"Rs {num(v, 0 if abs(v) >= 1000 else 2)} crore"
+    """Rs '000 -> 'Rs 1,234.00 crore'"""
+    return f"Rs {num(v / 1e4)} crore"
 
 
 # ------------------------------------------------------------------ balance sheets
@@ -119,8 +118,9 @@ def _sum(items, names):
 def balance(items, whole=False):
     """{fixed, current, cash, owed, short, debt} of one balance sheet, or None when a part is missing.
 
-    ``owed`` is what falls due within a year and ``short`` the loans inside it. ``whole`` takes a
-    manufacturer's fixed assets as all long-term assets less financial ones: some reports have no plant line.
+    ``cash`` includes short-term investments: moving a fixed deposit earns nothing. ``owed`` is what falls due
+    within a year and ``short`` the loans inside it. ``whole`` takes a manufacturer's fixed assets as all
+    long-term assets less financial ones: some reports have no plant line.
     """
     has = lambda *starts: any(v and c.startswith(starts) for c, v in items.items())
     if has("hp_bs_170", "hp_bs_250", "ot_eg_bs_170", "ot_eg_bs_250"):
@@ -144,13 +144,15 @@ def balance(items, whole=False):
         debt = _sum(items, ("borrowings", "secured_loan", "unsecured_loan"))
     elif has("ht_bs_"):
         fixed = _sum(items, ("net_fixed_assets", "capital_work_in_progress"))
-        current, cash = _line(items, "total_current_assets"), _line(items, "cash_and_bank")
+        current, cash = _line(items, "total_current_assets"), _sum(items, ("cash_and_bank", "211_investments"))
         owed, short = _line(items, "total_current_liabilities"), _line(items, "short_term_loans") or 0.0
         debt = (_sum(items, ("secured_loan", "unsecured_loan")) or _line(items, "medium_and_long_term_loans") or 0.0) + short
     else:
         fixed = _sum(items, ("property_plant_and_equipment", "120_property", "capital_work_in_progress", "intangible_assets"))
         current = _line(items, "total_current_assets") or _line(items, "total_current_asset")
         cash = _line(items, "cash_and_cash_equivalents") or _line(items, "cash_cash_equivalents")
+        if _line(items, "140_total_current_asset"):          # NTC's own layout; its newest report files them under 116
+            cash = (cash or 0.0) + (_line(items, "136_investments") or _line(items, "116_investments") or 0.0)
         owed = _line(items, "total_current_liabilities") or _line(items, "total_current_liabilities_and_provision")
         short = _line(items, "252_borrowings") or _line(items, "322_borrowings") or 0.0
         debt = (_line(items, "232_borrowings") or _line(items, "301_borrowings") or 0.0) + short
@@ -176,7 +178,7 @@ def cash_flow(now, before):
     dep = abs(next(filter(None, (_line(now, n) for n in _DEPRECIATION)), 0.0))
     working = lambda x: x["current"] - x["cash"] - (x["owed"] - x["short"])
     out = {"profit": profit, "depreciation": dep, "spending": a["fixed"] - b["fixed"] + dep,
-           "working": working(a) - working(b), "borrowing": a["debt"] - b["debt"]}
+           "working": working(a) - working(b), "borrowing": a["debt"] - b["debt"], "owes": bool(a["debt"] or b["debt"])}
     out["free"] = profit + dep - out["spending"] - out["working"] + out["borrowing"]
     return out
 
@@ -252,54 +254,54 @@ def methods(x, rf, med, r=None, g=None):
     no_roe = "" if roe is not None else "shareholders' money was below zero on average over the year"
     flat = no_roe or ("" if own_g is None or roe > own_g else "its return on equity is not above growth, so nothing is left to pay out")
     payout = 1 - own_g / roe if own_g is not None and roe > own_g else 0.0
-    out = {}
+    count, out = f"{num(shares * 1000, 0)} shares", {}
 
     def put(key, why, value=None, how=None):
         out[key] = (None, why, "") if why else (value(), "", how())
 
-    def multiple(key, name, per, label, why):
+    def multiple(key, name, per, why):
         found = m.get(key)
         why = why or ("" if found else "no company to compare with")
-        put(name, why, lambda: per * found[0], lambda: f"{label} {num(per)} × {num(found[0])}, the middle of "
-            f"{found[1]} {'companies in the whole market' if found[2] else 'companies in the sector'}")
+        put(name, why, lambda: per * found[0], lambda: f"{num(per)} × {num(found[0])} ({found[1]} companies{' of the whole market' if found[2] else ''})")
 
-    put("book", no_book, lambda: book, lambda: f"shareholders' money {crore(book * shares)} ÷ {num(shares / 1e4, 4)} crore shares")
+    put("book", no_book, lambda: book, lambda: f"{crore(book * shares)} ÷ {count}")
     put("tangible", no_book, lambda: book - x["intangible"] / shares,
-        lambda: f"({crore(book * shares)} − {crore(x['intangible'])} of goodwill and software) ÷ {num(shares / 1e4, 4)} crore shares")
+        lambda: f"({crore(book * shares)} − {crore(x['intangible'])}) ÷ {count}")
     put("ncav", industrial or ("" if x["current"] is not None and x["liabilities"] is not None else "no current assets or liabilities filed"),
         lambda: (x["current"] - x["liabilities"]) / shares,
-        lambda: f"(current assets {crore(x['current'])} − all liabilities {crore(x['liabilities'])}) ÷ {num(shares / 1e4, 4)} crore shares")
-    put("graham", loss or no_book, lambda: math.sqrt(22.5 * eps * book), lambda: f"√(22.5 × EPS {num(eps)} × book value {num(book)})")
+        lambda: f"({crore(x['current'])} − {crore(x['liabilities'])}) ÷ {count}")
+    put("graham", loss or no_book, lambda: math.sqrt(22.5 * eps * book), lambda: f"√(22.5 × {num(eps)} × {num(book)})")
     up = x["growth"]
     put("graham_growth", loss or ("" if up else "needs two profitable full years at least three years apart"),
         lambda: eps * (8.5 + 200 * up[0]) * 4.4 / (rf * 100),
-        lambda: f"EPS {num(eps)} × (8.5 + 2 × growth {num(up[0] * 100)}) × 4.4 ÷ {num(rf * 100)}")
+        lambda: f"{num(eps)} × (8.5 + 2 × {num(up[0] * 100)}) × 4.4 ÷ {num(rf * 100)}")
     avg = x["eps_avg"]
     put("epv", "no full-year results" if avg is None else "" if avg > 0 else "a loss on average over three years",
-        lambda: avg / r, lambda: f"average EPS of three years {num(avg)} ÷ {pct(r)}")
-    multiple("pe", "sector_pe", eps, "EPS", loss)
-    multiple("pb", "sector_pb", book, "book value", no_book)
-    multiple("ps", "sector_ps", x["sales"], "sales a share", "" if x["sales"] and x["sales"] > 0 else "no sales filed")
+        lambda: avg / r, lambda: f"{num(avg)} ÷ {pct(r)}")
+    multiple("pe", "sector_pe", eps, loss)
+    multiple("pb", "sector_pb", book, no_book)
+    multiple("ps", "sector_ps", x["sales"], "" if x["sales"] and x["sales"] > 0 else "no sales filed")
     why = loss or no_book or gap or flat
-    put("just_pe", why, lambda: eps * payout * (1 + g) / (r - g), lambda: f"EPS {num(eps)} × {pct(payout)} paid out × (1 + {pct(g)}) ÷ ({pct(r)} − {pct(g)})")
+    put("just_pe", why, lambda: eps * payout * (1 + g) / (r - g), lambda: f"{num(eps)} × {pct(payout)} × (1 + {pct(g)}) ÷ ({pct(r)} − {pct(g)})")
     fwd = x["forward"]
     put("just_fwd", why or ("no projection for this year" if fwd is None else "" if fwd > 0 else "a loss is projected this year"),
-        lambda: fwd * payout / (r - g), lambda: f"this year's projected EPS {num(fwd)} × {pct(payout)} paid out ÷ ({pct(r)} − {pct(g)})")
-    put("just_pb", why, lambda: book * (roe - g) / (r - g), lambda: f"book value {num(book)} × (return on equity {pct(roe)} − {pct(g)}) ÷ ({pct(r)} − {pct(g)})")
+        lambda: fwd * payout / (r - g), lambda: f"{num(fwd)} × {pct(payout)} ÷ ({pct(r)} − {pct(g)})")
+    put("just_pb", why, lambda: book * (roe - g) / (r - g), lambda: f"{num(book)} × ({pct(roe)} − {pct(g)}) ÷ ({pct(r)} − {pct(g)})")
     paid = x["dividend"]
     put("ddm", gap or ("no dividend is expected" if not paid else ""), lambda: paid / (r - g),
-        lambda: f"expected dividend Rs {num(paid)} ÷ ({pct(r)} − {pct(g)})")
-    cash, base = x["cash_flows"], cash_base(x)
-    put("fcfe", industrial or gap or ("no two full balance sheets in a row in the last two years" if base is None else
-                                      "" if base > 0 else "free cash flow is below zero: it spends more than it earns"),
-        lambda: sum(p for _, _, p in cash_projection(base, cash_growth(x, g), r, g)[0]) + cash_projection(base, cash_growth(x, g), r, g)[1],
-        lambda: f"average of {len(cash)} full {'year' if len(cash) == 1 else 'years'}, {num(base)} a share, growing {pct(cash_growth(x, g))} for five years, then {pct(g)}")
-    put("residual", no_book or no_roe,
-        lambda: book + sum(v for *_, v in residual_income(book, roe, r, g)),
-        lambda: f"book value {num(book)} {'+' if roe >= r else '−'} {num(abs(sum(v for *_, v in residual_income(book, roe, r, g))))}, "
-                f"its return {'above' if roe >= r else 'below'} {pct(r)} over ten years")
-    return [{"key": k, "name": name, "group": group, "weight": weights.get(k, 0), "value": out[k][0], "why": out[k][1], "how": out[k][2]}
-            for k, name, group in METHODS]
+        lambda: f"{num(paid)} ÷ ({pct(r)} − {pct(g)})")
+    base, growth = cash_base(x), cash_growth(x, g)
+    why = industrial or gap or ("no two full balance sheets in a row in the last two years" if base is None else
+                                "" if base > 0 else "free cash flow is below zero: it spends more than it earns")
+    years, after = ([], 0.0) if why else cash_projection(base, growth, r, g)
+    five = sum(p for _, _, p in years)
+    put("fcfe", why, lambda: five + after, lambda: f"the years below: {num(five)} + {num(after)} after year 5")
+    why = no_book or no_roe
+    extra = 0.0 if why else sum(v for *_, v in residual_income(book, roe, r, g))
+    put("residual", why, lambda: book + extra,
+        lambda: f"{num(book)} {'+' if extra >= 0 else '−'} {num(abs(extra))} return above r + 0.00 after year 10")
+    return [{"key": k, "name": name, "group": group, "weight": weights.get(k, 0), "value": out[k][0], "why": out[k][1],
+             "how": out[k][2] and f"{out[k][2]} = {num(out[k][0])}"} for k, name, group in METHODS]
 
 
 def cash_base(x):
@@ -386,13 +388,18 @@ def company_inputs(row, sector, kind, rep, dividends, forward, expected):
     t, shares, pref, pd = row["symbol"], row["shares"], row["pref"], row["pref_dividend"]
     y, q = int(row["period"][:4]) - 57, int(row["period"][-1])
     now, same, year = rep.get((t, y, q), {}), rep.get((t, y - 1, q), {}), rep.get((t, y - 1, 4), {})
-    ttm = row["ttm"]["eps"]
-    eps = row["ann"]["eps"] if ttm is None else ttm
-    equity, before = row["bvps"] * shares, cf.equity_of(same, kind) if same else None
+    # twelve months of a figure; without last year's same quarter, this year so far + the rest of last year pro rata
+    # (over 509 company-years the middle miss is Rs 2.0 a share; quarter x 4 misses by 8.6)
+    whole = lambda now_, year_: None if now_ is None or year_ is None else now_ + year_ * (1 - q / 4)
+    eps, basis = row["ttm"]["eps"], ""
+    if eps is None:
+        rest = whole(sg._pick(now, _NP), sg._pick(year, _NP))
+        eps, basis = (row["ann"]["eps"], "x4") if rest is None else ((rest - pd) / shares, "part")
+    equity, before = row["bvps"] * shares - row["raised"], cf.equity_of(same, kind) if same else None
     mean_equity = (equity + before - pref) / 2 if before else equity
     sales = cf.twelve_months(sg._pick(now, _SALES), q, sg._pick(year, _SALES), sg._pick(same, _SALES))
     if sales is None and sg._pick(now, _SALES) is not None:
-        sales = sg._pick(now, _SALES) * 4 / q
+        sales = whole(sg._pick(now, _SALES), sg._pick(year, _SALES)) or sg._pick(now, _SALES) * 4 / q
     newest = y if q == 4 else y - 1
     own = lambda k: None if sg._pick(rep.get((t, k, 4)) or {}, _NP) is None else sg._pick(rep[(t, k, 4)], _NP) - pd
     if own(newest) is None and own(newest - 1) is not None:
@@ -412,15 +419,21 @@ def company_inputs(row, sector, kind, rep, dividends, forward, expected):
     up = eps_growth(profits, newest)
     return {
         "s": t, "name": row["name"], "sector": sector, "period": row["period"], "behind": row["behind"], "shares": shares,
-        "face": row["face"], "note": row["share_note"], "financial": financial, "eps": eps, "x4": ttm is None, "bvps": row["bvps"],
-        "roe": eps * shares / mean_equity if row["bvps"] > 0 and mean_equity > 0 else None,
+        "face": row["face"], "note": row["share_note"], "financial": financial, "eps": eps, "eps_basis": basis, "bvps": row["bvps"],
+        "roe": eps * shares / mean_equity if equity > 0 and mean_equity > 0 else None,
         "sales": sales / shares if sales else None, "last_year": newest,
         "eps_years": [(k, profits[k] / shares) for k in last3], "eps_avg": st.mean(profits[k] for k in last3) / shares if last3 else None,
         "growth": up, "forward": forward, "dividend": expected[0], "dividend_from": expected[1],
-        "cash_payout": cash_payout(rep, dividends, t, last3), "intangible": _sum(now, _INTANGIBLE) or 0.0,
+        "last_cash": last_cash(dividends, t, row["face"]), "cash_payout": cash_payout(rep, dividends, t, last3), "intangible": _sum(now, _INTANGIBLE) or 0.0,
         "current": sheet["current"] if sheet and not financial else None,
         "liabilities": assets - total if assets and total is not None else None, "cash_flows": flows,
     }
+
+
+def last_cash(dividends, t, face):
+    """(AD start year, Rs a share) of the newest cash dividend declared, or None."""
+    years = [y for (s, y), (_, cash) in dividends.items() if s == t and cash > 0]
+    return (max(years), dividends[(t, max(years))][1] * face / 100) if years else None
 
 
 def expected_dividend(d, face, done, following):
@@ -525,8 +538,13 @@ def listing():
                      "r": _r(r, 6), "g": _r(g, 6), "driver": b["driver"] and {"name": b["driver"]["name"], "without": _r(b["driver"]["without"], 2)},
                      "mcap": x["price"] and _r(x["shares"] * x["price"] / 1e4, 2), "values": [_r(m["value"], 2) for m in ms]})
     return {"ok": True, "methods": [{"key": k, "name": n, "group": gr} for k, n, gr in METHODS], "rows": rows, "left_out": data["left_out"],
-            "weights": {s: [SECTORS.get(s, _OTHER)[2].get(k, 0) for k, _, _ in METHODS] for s in {x["sector"] for x in rows}},
             "price_date": data["price_date"], "rf": data["rf"], "band": BAND}
+
+
+def nepali_day(iso):
+    """'2026-12-29' -> '14 Poush 2083'"""
+    from core_analysis.services.market_calendar import bs_label
+    return bs_label(date.fromisoformat(iso)) if iso else ""
 
 
 def company(symbol, r=None, g=None):
@@ -544,29 +562,35 @@ def company(symbol, r=None, g=None):
     r_used, own_g, g_used = rates(x, rf["rate"], r, g)
     used = {m["key"] for m in ms if m["weight"] and m["value"] is not None and round(m["value"], 2) > 0}
     fy, last = cf.fy_bs, x["last_year"]
-    up, years = x["growth"], x["eps_years"]
+    up, years, paid, due = x["growth"], x["eps_years"], x["last_cash"], re.search(r"\d{4}/\d\d", x["dividend_from"])
     facts = [
-        ("EPS, last 12 months", num(x["eps"]), f"{x['period']} profit × 4 ÷ quarter: last year's reports are missing" if x["x4"] else
-         f"profit of the 12 months to {x['period']} ÷ {num(x['shares'] / 1e4, 4)} crore shares"),
-        ("EPS this year, projected", "–" if x["forward"] is None else num(x["forward"]), "from our projected P&L"),
-        ("EPS, average of three years", "–" if x["eps_avg"] is None else num(x["eps_avg"]),
+        ("EPS, last twelve months", num(x["eps"]), {
+            "x4": f"{x['period']} profit × 4 ÷ quarter: last year's reports are missing",
+            "part": f"{x['period']} profit + {pct(1 - int(x['period'][-1]) / 4, 0)} of last year's: last year's same quarter is missing",
+        }.get(x["eps_basis"]) or f"profit of the 12 months to {x['period']} ÷ {num(x['shares'] / 1e4, 4)} crore shares"),
+        ("Forward EPS", "–" if x["forward"] is None else num(x["forward"]), "this year, from our projected P&L"),
+        ("Average EPS, three years", "–" if x["eps_avg"] is None else num(x["eps_avg"]),
          ", ".join(f"{fy(k)} {num(v)}" for k, v in years) + ", on today's shares" if years else "no full-year results"),
-        ("EPS growth a year", pct(up[0]) if up else "–", f"{fy(up[2])} to {fy(last)}" + (f"; {pct(up[1])} held to {pct(up[0], 0)}" if abs(up[0] - up[1]) > 1e-9 else "")
+        ("EPS growth", pct(up[0]) if up else "–", f"a year, {fy(up[2])} to {fy(last)}" + (f"; {pct(up[1])} held to {pct(up[0], 0)}" if abs(up[0] - up[1]) > 1e-9 else "")
          if up else "needs two profitable full years at least three years apart"),
         ("Book value a share", num(x["bvps"]), "shareholders' money ÷ shares, preference capital left out"),
+        ("Tangible book a share", num(x["bvps"] - x["intangible"] / x["shares"]), "book value less goodwill and software"),
         ("Sales a share", "–" if x["sales"] is None else num(x["sales"]), "last 12 months"),
-        ("Dividend expected", "–" if x["dividend"] is None else num(x["dividend"]), f"Rs a share, cash and bonus at face value; {x['dividend_from']}"),
+        (f"Expected dividend, FY {due.group()}" if due else "Expected dividend", "–" if x["dividend"] is None else num(x["dividend"]), f"Rs a share, cash and bonus at face value; {x['dividend_from']}"),
+        (f"Last cash dividend, FY {fy(paid[0])}" if paid else "Last cash dividend", num(paid[1]) if paid else "–",
+         "Rs a share, declared" if paid else "no cash dividend in our records"),
         ("Return on equity", "–" if x["roe"] is None else pct(x["roe"]), "12 months' profit ÷ average shareholders' money of the year"),
-        ("Return asked for, r", pct(r_used), "your own figure" if r is not None else
+        ("Cost of equity, r", pct(r_used), "your own figure" if r is not None else
          f"364-day Treasury bill {pct(rf['rate'])} (average of {rf['auctions']} auctions in ten years) + {pct(premium, 1)} for the sector's risk"),
-        ("Growth for ever, g", pct(g_used), ("your own limit" if g is not None else f"the sector's limit of {pct(limit, 1)}") +
+        ("Growth, g", pct(g_used), ("your own limit" if g is not None else f"the sector's limit of {pct(limit, 1)}") +
          ("; its return on equity is lower, so that is used" if own_g is not None and own_g < (limit if g is None else g) else "")),
-        ("Share of profit it can pay out", pct(1 - own_g / x["roe"]) if own_g is not None else "–", "1 − g ÷ return on equity"),
+        ("Payout, 1 − g ÷ ROE", pct(1 - own_g / x["roe"]) if own_g is not None else "–", "the share of profit it can pay out and still grow by g"),
+        ("Bond yield, Graham", pct(rf["rate"]), "the same Treasury bill rate, used in the Graham growth formula"),
     ]
     out = {
         "ok": True, "s": x["s"], "name": x["name"], "sector": x["sector"], "period": x["period"], "behind": x["behind"], "price": x["price"],
-        "old_price": x["old_price"], "price_date": data["price_date"], "note": x["note"], "facts": facts, "r": _r(r_used, 6),
-        "g_limit": _r(limit if g is None else g, 6), "own_rates": r is not None or g is not None, "value": _r(b["value"], 2), "up": _r(b["up"]),
+        "old_price": x["old_price"], "price_date": data["price_date"], "price_bs": nepali_day(data["price_date"]), "note": x["note"], "facts": facts, "r": _r(r_used, 6), "roe": _r(x["roe"], 6),
+        "g_limit": _r(limit if g is None else g, 6), "g_used": _r(g_used, 6), "own_rates": r is not None or g is not None, "value": _r(b["value"], 2), "up": _r(b["up"]),
         "verdict": b["verdict"], "confidence": b["confidence"], "n": b["n"], "weight": b["weight"], "low": _r(b["low"], 2), "high": _r(b["high"], 2),
         "under": _r(b["value"] * (1 - BAND), 2) if b["value"] else None, "over": _r(b["value"] * (1 + BAND), 2) if b["value"] else None,
         "driver": b["driver"] and {**b["driver"], "without": _r(b["driver"]["without"], 2)},
@@ -578,7 +602,7 @@ def company(symbol, r=None, g=None):
         rows, after = cash_projection(base, growth, r_used, g_used) if base and base > 0 and r_used - g_used >= MIN_GAP else ([], None)
         out["cash"] = {"years": [{"fy": fy(c["year"]), **{k: _r(c[k] / 1e4) for k in ("profit", "depreciation", "spending", "working", "borrowing", "free")},
                                   "share": _r(c["free"] / x["shares"], 2)} for c in x["cash_flows"]],
-                       "base": _r(base, 2), "growth": _r(growth, 6), "payout": _r(x["cash_payout"], 6),
+                       "base": _r(base, 2), "no_debt": not any(c["owes"] for c in x["cash_flows"]), "growth": _r(growth, 6), "payout": _r(x["cash_payout"], 6),
                        "rows": [[t, _r(v, 2), _r(p, 2)] for t, v, p in rows], "after": _r(after, 2), "hydro": x["sector"] == "Hydro Power"}
     if x["roe"] is not None and x["bvps"] > 0:
         out["residual"] = [[t, _r(a, 6), _r(b_, 2), _r(e, 2), _r(v, 2)] for t, a, b_, e, v in residual_income(x["bvps"], x["roe"], r_used, g_used)]

@@ -220,6 +220,7 @@
       <a class="pf-help" href="{% url 'portfolio_sop' %}#pl-snapshot" title="Winners vs losers on unrealised P/L, and the best and worst holdings by percentage">?</a></div>
     <div class="pf-snapshot" id="pf-snapshot"></div>
   </div>
+  {% if dates.held %}{% include "core_analysis/_portfolio_dates.html" %}{% endif %}
 
   <!-- ══ Portfolio Summary ════════════════════════════════════════════ -->
   <div class="pf-section pf-broker-section"><span>Stock Holdings

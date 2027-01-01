@@ -50,6 +50,8 @@ PY
 if [ "${RUN_MIGRATIONS:-1}" = "1" ]; then
     echo "[entrypoint] applying database migrations ..."
     python manage.py migrate --noinput
+    echo "[entrypoint] loading the Nepali calendar if it is not there yet ..."
+    python manage.py import_nepali_calendar --if-empty
 else
     echo "[entrypoint] RUN_MIGRATIONS=0: skipping migrations"
 fi

@@ -1410,3 +1410,33 @@
 }
 .pf-rel-toggle:hover { color: var(--accent); border-color: var(--accent); }
 .pf-rel-details { border-top: 1px solid var(--line); }
+
+/* ── Dates for your shares (services/portfolio_dates) ──────────────────── */
+.pf-dates-card { margin-top: 10px; }
+.pf-dates-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pf-dates-link { font-size: 0.75rem; font-weight: 600; letter-spacing: 0; color: var(--accent); text-decoration: none; }
+.pf-dates-link:hover { text-decoration: underline; }
+.pf-dates-sum { margin: 0; padding: 11px 12px; font-size: 0.8125rem; line-height: 1.5; color: var(--ink-2); }
+.pf-dates-sum b { color: var(--ink-1); }
+.pf-dates { width: 100%; border-collapse: collapse; font-size: 0.8125rem; line-height: 1.4; color: var(--ink-1); }
+.pf-dates th { padding: 8px 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: 0.75rem; font-weight: 600; text-align: left; color: var(--ink-3); }
+.pf-dates td { width: 20%; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.pf-dates td:first-child { width: 14%; }
+.pf-dates td:last-child { width: 28%; }
+.pf-dates small { display: block; font-size: 0.75rem; color: var(--ink-3); }
+.pf-dates small a { color: var(--accent); }
+.pf-dates .pf-tkr { font-weight: 700; color: var(--accent); text-decoration: none; }
+.pf-dates .soon { padding: 1px 7px; margin-left: -7px; border-radius: 999px; background: var(--accent-soft); }
+.pf-dates .none, .pf-dates .done { color: var(--ink-3); }
+.pf-dates.short .extra { display: none; }
+.pf-dates-more { display: block; margin: 9px 12px; }
+.pf-dates-card .pf-note { border-top: 0; }
+@media (max-width: 720px) {
+  .pf-dates thead { display: none; }
+  .pf-dates tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding: 11px 12px; border-top: 1px solid var(--line-soft); }
+  .pf-dates td, .pf-dates td:first-child, .pf-dates td:last-child { width: auto; padding: 0; border: 0; }
+  .pf-dates td:first-child { grid-column: 1 / -1; }
+  .pf-dates .venue { display: none; }                      /* it is in the notice and on the calendar */
+  .pf-dates td:first-child small { display: inline; margin-left: 6px; }
+  .pf-dates td[data-label]::before { content: attr(data-label); display: block; font-size: 0.6875rem; color: var(--ink-3); }
+}

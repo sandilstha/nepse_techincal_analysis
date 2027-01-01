@@ -408,6 +408,10 @@ def looks_like_full_year(items, last_q4):
     return compared >= 5 and big > 0.7 * compared
 
 
+# Hotels whose reports give each quarter alone. Their reserves fall by exactly that much a quarter,
+# so the year to date is the sum (sector_grading.settle_hotel).
+QUARTER_ALONE = {"BANDIPUR", "HFIN"}
+
 # Kalash's "Reserves and Surplus" leaves out "Other Equity", which our hydro line holds.
 # Learned from the many hydros without other equity, it was wrong for those that have it.
 NOT_SAME_LINE = {"hp_bs_120_reserves"}
@@ -600,6 +604,8 @@ def apply(tickers=None, mapping=None, dry_run=False, details=None):
             if not problem and fs == "IS" and q == 1 and by_period.get(prev_key) \
                     and looks_like_full_year(items, by_period[prev_key]):
                 problem = "as large as the whole year before (should be three months)"
+            if not problem and fs == "IS" and q > 1 and t in QUARTER_ALONE:
+                problem = "one quarter alone (should be year-to-date)"
             if problem:
                 counts["statements refused"] += 1
             mine = ours.get((t, fy, q, fs), {})

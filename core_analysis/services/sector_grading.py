@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import defaultdict
+from datetime import date
 
 from django.core.cache import cache
 
@@ -214,6 +215,23 @@ def _is_aggregate(ticker):
 
 
 # ── Data loading ────────────────────────────────────────────────────────────
+def settle_hotel(items):
+    """A hotel's profit for the year to date and its equity, from the report's own lines.
+
+    Two hotels (BANDIPUR, HFIN) give the quarter alone as profit after tax, with the year to date only on the
+    before-tax line. One report (CGH, Q1 2083/84) kept the total equity of the quarter before.
+    """
+    get = lambda n: items.get("ht_" + n)
+    after, whole = get("is_420_net_profit_after_tax"), get("is_418_net_profit_loss_before_tax")
+    if after and whole and after == get("is_412_net_profit_loss_before_bonus_and_tax") and \
+            not get("is_419_provision_for_income_tax_deferred_tax"):
+        items["ht_is_420_net_profit_after_tax"] = whole
+    capital, reserves = get("bs_102_share_capital"), get("bs_103_reserve_and_surplus")
+    if capital and reserves and get("bs_101_capital_and_reserves"):
+        items["ht_bs_101_capital_and_reserves"] = capital + reserves
+    return items
+
+
 def _load_statements(sector):
     """{ticker: {(fy, q): {code: amount}}} for BS + IS, quarters 1–4."""
     from core_analysis.models import FinancialStatement
@@ -342,8 +360,44 @@ def _latest_prices(tickers):
 SHARE_TOLERANCE = 0.03    # a filed and a listed count this close are the same count
 
 
+def quarter_end(fy, quarter):
+    """Last day of a fiscal quarter, to within a day ('2026/27', 1 -> 17 Oct 2026)."""
+    y = int(str(fy)[:4])
+    return {1: date(y, 10, 17), 2: date(y + 1, 1, 14), 3: date(y + 1, 4, 13)}.get(quarter, date(y + 1, 7, 16))
+
+
+def share_events(tickers):
+    """{ticker: [(ex-date, bonus %, close before, close adjusted)]}: NEPSE's price adjustments, oldest first."""
+    from core_analysis.models import PriceAdjustmentEvent
+    out = defaultdict(list)
+    for t, day, bonus, before, after in PriceAdjustmentEvent.objects.filter(symbol__in=tickers).order_by("ex_date").values_list(
+            "symbol", "ex_date", "bonus_percent", "prior_close", "adjusted_prior_close"):
+        out[t].append((day, float(bonus or 0), float(before or 0), float(after or 0)))
+    return out
+
+
+def shares_now(filed, listed, face, events, since):
+    """(shares today, right shares among them) from the count in a report whose quarter ended on ``since``.
+
+    A bonus adds shares and no money. Right shares are paid for at face value, money a report from before
+    the issue cannot show. They count only when NEPSE's price adjustment and its listed shares give the
+    same ratio. A bonus counts from its ex-date even where the listed figure is unusable (NGPL)."""
+    bonus, right = 1.0, 0.0
+    for day, percent, before, after in events:
+        if day <= since:
+            continue
+        if percent:
+            bonus *= 1 + percent / 100
+        elif after > face:
+            right = (1 + right) * (1 + (before - after) / (after - face)) - 1
+    plain = filed * bonus
+    if listed and right > 0 and abs(listed / (plain * (1 + right)) - 1) <= 0.02:
+        return listed, listed - plain
+    return max(plain, listed or 0.0), 0.0
+
+
 def _share_basis(sector, chosen, data):
-    """{ticker: (shares '000, preference capital Rs '000, face value, note)}.
+    """{ticker: (shares '000, preference capital Rs '000, face value, note, right-share money Rs '000)}.
 
     The share count behind today's price, per company:
       * NEPSE's listed (ordinary) shares, from ``ListedShares`` (weekly sync) — or the
@@ -354,6 +408,8 @@ def _share_basis(sector, chosen, data):
       * The larger of listed and filed wins: a bonus listed after the quarter end
         raises the listed count (and the price has already fallen for it), while
         capital raised but not yet listed (KSBBL, Dec 2026) is only in the filing.
+      * Right shares issued after the quarter end (NICA 50%, MHL 66%, PRIN 43%, late 2026)
+        bring in Rs 100 each that the filing does not have: the last item, for book value.
     """
     from core_analysis.models import FinancialStatement, ListedShares
     from core_analysis.services.morningstar import _latest_nonzero_caps, _par_value
@@ -374,7 +430,7 @@ def _share_basis(sector, chosen, data):
         if amt and chosen.get(t) == (fy, q):
             ks_shares[t] = float(amt)
 
-    out = {}
+    out, events = {}, share_events(tickers)
     for t in tickers:
         face = _par_value(t)
         paidup = _pick(data[t][chosen[t]], _ROLE_PATTERNS["paidup"])
@@ -390,12 +446,17 @@ def _share_basis(sector, chosen, data):
                 pref = paidup - ks * face
                 filed = ks
                 notes.append(f"Rs {pref / 1e6:,.2f} bn preference capital excluded")
-        shares = max(filed, ls) if ls else filed
-        if ls and ls > filed * (1 + SHARE_TOLERANCE):
-            notes.append(f"{(ls / filed - 1) * 100:.0f}% more shares listed since the statement")
+        shares, right = shares_now(filed, ls, face, events[t], quarter_end(*chosen[t]))
+        if right:
+            notes.append(f"{right / (shares - right) * 100:.0f}% right shares at Rs {face:.0f} since the statement; "
+                         f"the Rs {right * face / 1e4:,.1f} crore they bring is added to book value")
+        elif shares > filed * (1 + SHARE_TOLERANCE):
+            more = shares / filed - 1
+            bonus = any(p and abs(p / 100 - more) < 0.01 for _, p, *_ in events[t][-2:])
+            notes.append(f"{more * 100:.0f}% {'bonus' if bonus else 'more'} shares listed since the statement")
         if face != 100.0:
             notes.append(f"Rs {face:.0f} face value")
-        out[t] = (shares, pref, face, "; ".join(notes))
+        out[t] = (shares, pref, face, "; ".join(notes), right * face)
     return out
 
 
@@ -408,7 +469,7 @@ def _ratio(num, den):
 
 def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
                    prior_annual=None, ttm=False, roe_on_par=False,
-                   shares=None, pref_capital=0.0, face=100.0):
+                   shares=None, pref_capital=0.0, face=100.0, raised=0.0):
     """Raw metric values for one company from its statement line items.
 
     Pure function (no DB) so it is unit-testable. Returns (metrics, inputs)
@@ -427,6 +488,8 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
       * ``pref_capital`` (Rs '000): preference capital inside paid-up (six commercial
         banks carry Rs 2-5 bn). It is not ordinary equity, so it leaves book value.
       * ``face``: SHL is Rs 10 and HATHY Rs 50 a share.
+      * ``raised`` (Rs '000): paid in for right shares after the quarter end. It is in the
+        book value behind today's shares, not in the equity the profit was earned on.
     Left at their defaults the function behaves as the workbook does (paid-up / 100).
     """
     paidup = _pick(items, _ROLE_PATTERNS["paidup"])
@@ -467,6 +530,7 @@ def company_inputs(items, prior_items, quarter, price, dps, npl, kind,
     eps = np_ann / shares
     bv = equity_ord / shares
     roe = (eps / max(bv, face) if roe_on_par else eps / bv) if bv > 0 else 0.0
+    bv += raised / shares
     dps_v = dps if dps is not None else 0.0       # % of face value
 
     m = {
@@ -590,7 +654,7 @@ def build_sector_grading(sector):
     config = SECTOR_CONFIG.get(sector)
     if not config:
         return {"ok": False, "error": f"No grading model for {sector}."}
-    ck = "sector_grading_v3_" + re.sub(r"\W+", "_", sector)
+    ck = "sector_grading_v4_" + re.sub(r"\W+", "_", sector)
     hit = cache.get(ck)
     if hit is not None:
         return hit
@@ -610,6 +674,8 @@ def _compute(sector, config):
     # Each company's latest quarter with BOTH a balance sheet and an income statement.
     chosen = {}
     for t, periods in data.items():
+        for items in periods.values():
+            settle_hotel(items)
         full = [p for p in periods if types[(t, p[0], p[1])] >= {"BS", "IS"}]
         if full:
             chosen[t] = max(full, key=lambda p: _qindex(*p))
@@ -643,7 +709,8 @@ def _compute(sector, config):
                                        roe_on_par=config.get("roe_on_par", False),
                                        shares=basis.get(t, (None,))[0],
                                        pref_capital=basis.get(t, (None, 0.0))[1],
-                                       face=basis.get(t, (None, 0.0, 100.0))[2])
+                                       face=basis.get(t, (None, 0.0, 100.0))[2],
+                                       raised=basis.get(t, (0.0,))[-1])
         if metrics is None:
             excluded.append({"ticker": t, "reason": info})
             continue

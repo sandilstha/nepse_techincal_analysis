@@ -18,6 +18,7 @@ Routes (wired in api_urls.py under /api/v1/):
     GET /api/v1/floorsheet/<id>/           one trade
     GET /api/v1/financials/                financial-stmt rows   (?ticker=, ?fiscal_year=, ?quarter=, ?fs_type=, ?sector=, ?data_source=, ?item_code=, ?search=)
     GET /api/v1/financials/<id>/           one statement line
+    GET /api/v1/calendar/                  Nepali-English calendar, in nepali_calendar_api.py
 """
 from __future__ import annotations
 

@@ -20,6 +20,7 @@
   function wrap(table) {
     var parent = table.parentNode;
     if (!parent || parent.classList.contains("rx-scroll")) return;
+    if (table.hasAttribute("data-no-scroll")) return;      // stacks its rows on a phone by itself
     // Respect containers that already solve this — floorsheet and the
     // fundamentals matrix ship their own scrolling wraps, and nesting a second
     // one would break their sticky headers.

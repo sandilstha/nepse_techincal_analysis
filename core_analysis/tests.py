@@ -5,6 +5,7 @@ import unittest
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -12,6 +13,7 @@ import pandas as pd
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.template.loader import render_to_string
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -1952,7 +1954,7 @@ class MarketCloseSyncIndexTests(SimpleTestCase):
                        verify=False, no_hf_push=True)   # never upload to Hugging Face from a test
 
         called = [c.args[1] for c in run.call_args_list]
-        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "build_saved_results"])
+        self.assertEqual(called, ["sync_nepse_data", "sync_market_cap", "sync_calendar", "build_saved_results"])
         self.assertEqual(run.call_args_list[0].kwargs["source"], "indices")
 
 
@@ -3148,6 +3150,38 @@ class ShareBasisTests(TestCase):
         bonus, _ = company_inputs(items, {}, 4, 200.0, 10.0, None, "general", shares=12000.0)
         self.assertAlmostEqual(bonus["eps"], 50000 / 12000)
 
+    def test_right_shares_bring_money_and_a_bonus_does_not(self):
+        from core_analysis.services import sector_grading as sg
+        since = sg.quarter_end("2026/27", 1)
+        self.assertEqual(since, date(2026, 10, 17))
+        right = [(date(2026, 11, 27), 0.0, 325.0, 250.0)]            # NICA: one for two at Rs 100
+        self.assertEqual(sg.shares_now(1000.0, 1500.0, 100.0, right, since), (1500.0, 500.0))
+        self.assertEqual(sg.shares_now(1000.0, 1000.0, 100.0, right, since), (1000.0, 0.0))      # not listed: leave it (CFCL)
+        self.assertEqual(sg.shares_now(1000.0, 1500.0, 100.0, right, date(2027, 1, 14)), (1500.0, 0.0))    # a later report has the money
+        bonus = [(date(2026, 12, 28), 4.75, 384.0, 366.59)]
+        self.assertEqual(sg.shares_now(1000.0, 1047.5, 100.0, bonus, since)[1], 0.0)
+        self.assertAlmostEqual(sg.shares_now(1000.0, 24.0, 100.0, bonus, since)[0], 1047.5)      # NGPL's listed figure is unusable
+        self.assertEqual(sg.shares_now(1100.0, 1000.0, 100.0, [], since), (1100.0, 0.0))         # filed but not listed yet
+        items = {"hp_bs_310_paid_up_capital": 100000.0, "hp_bs_320_reserves": 20000.0, "hp_is_490_net_profit": 6000.0}
+        old, _ = sg.company_inputs(items, {}, 4, 200.0, None, None, "general", shares=1500.0)
+        new, _ = sg.company_inputs(items, {}, 4, 200.0, None, None, "general", shares=1500.0, raised=50000.0)
+        self.assertAlmostEqual(old["bvps"], 80.0)
+        self.assertAlmostEqual(new["bvps"], 170000 / 1500)
+        self.assertEqual((new["eps"], new["roe"]), (old["eps"], old["roe"]))
+
+    def test_share_basis_reads_the_price_adjustment(self):
+        from core_analysis.models import ListedShares, PriceAdjustmentEvent
+        from core_analysis.services import sector_grading as sg
+        ListedShares.objects.create(symbol="RTX", listed_shares=1_500_000)
+        PriceAdjustmentEvent.objects.create(symbol="RTX", ex_date=date(2026, 11, 27), factor=0.77, prior_close=325, adjusted_prior_close=250,
+                                            reason="Rights / other")
+        data = {"RTX": {("2026/27", 1): {"hp_bs_100_paid_up_capital": 100000.0}}}
+        with patch("core_analysis.services.morningstar._par_value", return_value=100.0), patch("core_analysis.models.FinancialStatement.objects") as fs:
+            fs.filter.return_value.values_list.return_value = []         # not in the test database
+            shares, pref, face, note, raised = sg._share_basis("Hydro Power", {"RTX": ("2026/27", 1)}, data)["RTX"]
+        self.assertEqual((shares, pref, face, raised), (1500.0, 0.0, 100.0, 50000.0))
+        self.assertIn("50% right shares at Rs 100", note)
+
     def test_morningstar_restates_only_when_more_shares_are_listed(self):
         from types import SimpleNamespace
         from core_analysis.models import ListedShares
@@ -3166,6 +3200,12 @@ class ShareBasisTests(TestCase):
         self.assertIn("50% more shares", ts["UPX"].extra["share_note"])
         self.assertNotIn("share_scale", ts["SAMEX"].extra)             # inside the 3% tolerance
         self.assertNotIn("share_scale", ts["LOWX"].extra)              # never scaled up
+        from core_analysis.models import PriceAdjustmentEvent
+        PriceAdjustmentEvent.objects.create(symbol="UPX", ex_date=date(2026, 11, 27), factor=0.77, prior_close=325, adjusted_prior_close=250,
+                                            reason="Rights / other")
+        with patch.object(ms, "_par_value", return_value=100.0):
+            ms._attach_share_scale(ts, date(2026, 10, 17))
+        self.assertAlmostEqual(ts["UPX"].extra["right_money"], 500 * 100 / 1500)      # Rs 100 on each of the 500 new shares
 
 
 class ChecklistPrivateNumberTests(TestCase):
@@ -6168,6 +6208,24 @@ class CompanyFundamentalsTests(TestCase):
              "hp_bs_280_total_short_term_liabilities": 100.0, "hp_bs_290_application_of_funds": 1700.0,
              "hp_is_400_income_from_sale_of_energy": 400.0, "hp_is_490_net_profit": 60.0}
 
+    def test_a_hotels_quarter_alone_becomes_the_year_to_date(self):
+        from core_analysis.services import company_fundamentals as cf
+        report = lambda alone, whole, after, tax=0.0: {
+            "ht_is_412_net_profit_loss_before_bonus_and_tax": alone, "ht_is_418_net_profit_loss_before_tax": whole,
+            "ht_is_419_provision_for_income_tax_deferred_tax": tax, "ht_is_420_net_profit_after_tax": after,
+            "ht_bs_101_capital_and_reserves": 900.0, "ht_bs_102_share_capital": 800.0, "ht_bs_103_reserve_and_surplus": 120.0}
+        profit = lambda *a: cf.balance_reserves(report(*a))["ht_is_420_net_profit_after_tax"]
+        self.assertEqual(profit(-13.7, -55.3, -13.7), -55.3)         # BANDIPUR, Q4 2082/83
+        self.assertEqual(profit(134.1, 134.1, 82.5, 51.6), 82.5)     # an ordinary year
+        self.assertEqual(profit(28.3, 134.1, 28.3, 51.6), 28.3)      # CGH, Q1 2083/84: the before-tax line is last year's
+        self.assertEqual(cf.balance_reserves(report(1.0, 1.0, 1.0))["ht_bs_101_capital_and_reserves"], 920.0)
+
+    def test_a_hotels_assets_are_before_current_liabilities(self):
+        from core_analysis.services import company_fundamentals as cf
+        hotel = {"ht_bs_200_assets": 700.0, "ht_bs_205_total_non_current_assets": 600.0, "ht_bs_217_total_current_assets": 150.0}
+        self.assertEqual(cf.assets_of(hotel), 750.0)
+        self.assertEqual(cf.assets_of({"ht_bs_200_assets": 700.0}), 700.0)
+
     def test_hydro_reserves_come_from_the_balance(self):
         from core_analysis.services import company_fundamentals as cf
         items = cf.balance_reserves(dict(self.HYDRO))
@@ -6247,7 +6305,9 @@ class IntrinsicValueTests(SimpleTestCase):
             self.assertAlmostEqual(m[key]["value"], value, places=6, msg=key)
         self.assertIsNone(m["ncav"]["value"])                        # a bank has no current assets
         self.assertIsNone(m["fcfe"]["value"])
-        self.assertIn("68.00% paid out × (1 + 4.00%) ÷ (11.00% − 4.00%)", m["just_pe"]["how"])
+        self.assertEqual(m["just_pe"]["how"], "20.00 × 68.00% × (1 + 4.00%) ÷ (11.00% − 4.00%) = 202.06")
+        self.assertEqual(m["book"]["how"], "Rs 160.00 crore ÷ 1,00,00,000 shares = 160.00")
+        self.assertEqual(m["sector_pe"]["how"], "20.00 × 15.00 (19 companies) = 300.00")
         self.assertEqual({k: v["weight"] for k, v in m.items() if v["weight"]}["residual"], 3)
 
     def test_residual_income_fades_to_the_return_asked_for(self):
@@ -6310,6 +6370,15 @@ class IntrinsicValueTests(SimpleTestCase):
                  "ht_bs_305_total_current_liabilities": 70.0, "ht_bs_304_short_term_loans": 20.0, "ht_bs_104_medium_and_long_term_loans": 200.0,
                  "ht_bs_105_secured_loan": 200.0}
         self.assertEqual(balance(hotel)["debt"], 220.0)              # the heading and its line are the same loan
+        # short-term investments sit with cash, wherever the layout files them; long-term ones do not
+        self.assertEqual(balance({**hotel, "ht_bs_211_investments": 30.0, "ht_bs_203_investments": 7.0})["cash"], 40.0)
+        ntc = {"ot_te_bs_120_property": 500.0, "ot_te_bs_140_total_current_asset": 90.0, "ot_te_bs_134_cash_cash_equivalents": 10.0,
+               "ot_te_bs_320_total_current_liabilities_and_provision": 70.0, "ot_te_bs_122_investments": 8.0}
+        self.assertEqual(balance({**ntc, "ot_te_bs_136_investments": 30.0})["cash"], 40.0)
+        self.assertEqual(balance({**ntc, "ot_tr_bs_116_investments": 25.0})["cash"], 35.0)
+        trader = {"tr_bs_111_property_plant_and_equipment": 5.0, "tr_bs_150_total_current_assets": 50.0, "tr_bs_144_cash_and_cash_equivalents": 4.0,
+                  "tr_bs_260_total_current_liabilities": 20.0, "tr_bs_116_investments": 9.0, "tr_bs_146_other_receivables_other_financial_assets": 6.0}
+        self.assertEqual(balance(trader)["cash"], 4.0)
         self.assertIsNone(balance({"tr_bs_111_property_plant_and_equipment": 5.0}))
 
     def test_free_cash_flow_and_growth(self):
@@ -6330,7 +6399,7 @@ class IntrinsicValueTests(SimpleTestCase):
     def test_company_inputs(self):
         from core_analysis.services import intrinsic_value as iv
         row = {"symbol": "AAA", "name": "A Ltd", "shares": 1000.0, "pref": 0.0, "pref_dividend": 20.0, "period": "2083/84 Q1", "behind": False,
-               "ttm": {"eps": 0.10}, "ann": {"eps": 0.2}, "bvps": 1.0, "face": 100, "share_note": ""}
+               "ttm": {"eps": 0.10}, "ann": {"eps": 0.2}, "bvps": 1.0, "raised": 0.0, "face": 100, "share_note": ""}
         report = lambda current, profit, **more: {"hp_bs_170_net_fixed_assets": 900.0, "hp_bs_250_total_current_assets": current, "hp_bs_210_cash_at_hand": 10.0,
             "hp_bs_280_total_short_term_liabilities": 60.0, "hp_bs_120_reserves": 0.0, "hp_bs_110_paid_up_capital": 1000.0, "hp_is_490_net_profit": profit, **more}
         rep = {("AAA", 2026, 1): report(100.0, 30.0), ("AAA", 2025, 1): report(100.0, 30.0), ("AAA", 2025, 4): report(100.0, 120.0),
@@ -6342,6 +6411,22 @@ class IntrinsicValueTests(SimpleTestCase):
         self.assertFalse(x["financial"])
         fund = {k: {**v, "inv_bs_210_fund_deposits": 9000.0} for k, v in rep.items()}
         self.assertTrue(iv.company_inputs(row, "Investment", "company", fund, {}, None, (None, ""))["financial"])
+        # right-share money is in book value but not in the equity the profit was earned on
+        paid = iv.company_inputs({**row, "bvps": 1.5, "raised": 500.0}, "Hydro Power", "company", rep, {}, None, (None, ""))
+        self.assertEqual((paid["bvps"], paid["roe"]), (1.5, x["roe"]))
+
+    def test_twelve_months_without_last_years_quarter(self):
+        from core_analysis.services import intrinsic_value as iv
+        row = {"symbol": "AAA", "name": "A Ltd", "shares": 1000.0, "pref": 0.0, "pref_dividend": 0.0, "period": "2083/84 Q1", "behind": False,
+               "ttm": {"eps": None}, "ann": {"eps": 0.12}, "bvps": 1.0, "raised": 0.0, "face": 100, "share_note": ""}
+        report = lambda profit, sales: {"hp_is_490_net_profit": profit, "hp_is_400_income_from_sale_of_energy": sales, "hp_bs_100_paid_up_capital": 1000.0}
+        rep = {("AAA", 2026, 1): report(30.0, 100.0), ("AAA", 2025, 4): report(80.0, 200.0)}
+        x = iv.company_inputs(row, "Hydro Power", "company", rep, {}, None, (None, ""))
+        self.assertAlmostEqual(x["eps"], (30 + 80 * 0.75) / 1000)                              # this quarter + three quarters of last year
+        self.assertAlmostEqual(x["sales"], (100 + 200 * 0.75) / 1000)
+        self.assertEqual(x["eps_basis"], "part")
+        x = iv.company_inputs(row, "Hydro Power", "company", {k: v for k, v in rep.items() if k[1] == 2026}, {}, None, (None, ""))
+        self.assertEqual((x["eps"], x["eps_basis"]), (0.12, "x4"))
 
     def test_dividend_is_last_years_until_it_is_declared(self):
         from core_analysis.services.intrinsic_value import expected_dividend
@@ -6354,10 +6439,18 @@ class IntrinsicValueTests(SimpleTestCase):
         from core_analysis.services import intrinsic_value as iv
         self.assertEqual([iv.num(1234567.891), iv.num(-0.001), iv.num(-1234.5, 1), iv.num(999)], ["12,34,567.89", "0.00", "−1,234.5", "999.00"])
         self.assertEqual(iv.crore(15000.0), "Rs 1.50 crore")
+        self.assertEqual((iv.nepali_day("2026-12-29"), iv.nepali_day(None)), ("14 Poush 2083", ""))
+
+    def test_last_cash_dividend(self):
+        from core_analysis.services.intrinsic_value import last_cash
+        paid = {("AAA", 2023): (0.0, 30.0), ("AAA", 2025): (10.0, 0.0), ("AAA", 2024): (5.0, 12.0), ("BBB", 2025): (0.0, 50.0)}
+        self.assertEqual(last_cash(paid, "AAA", 100), (2024, 12.0))                            # a bonus alone is not cash
+        self.assertEqual(last_cash(paid, "BBB", 10), (2025, 5.0))
+        self.assertIsNone(last_cash(paid, "CCC", 100))
 
     def test_page_answers(self):
         from core_analysis.services import intrinsic_value as iv
-        x = self._x(name="A Bank", period="2083/84 Q1", behind=False, note="", x4=False, old_price="", face=100, eps_years=[[2025, 18.0]], dividend_from="our estimate")
+        x = self._x(name="A Bank", period="2083/84 Q1", behind=False, note="", eps_basis="", old_price="", face=100, eps_years=[[2025, 18.0]], dividend_from="our estimate", last_cash=[2024, 7.5])
         data = {"ok": True, "rf": {"rate": 0.045, "auctions": 233, "first": "", "last": ""}, "companies": [x], "medians": self.MED, "price_date": "2026-12-28",
                 "left_out": [{"symbol": "OLD", "why": "no recent statements", "sector": "Finance"}]}
         with patch.object(iv, "priced", return_value=data):
@@ -6367,6 +6460,9 @@ class IntrinsicValueTests(SimpleTestCase):
             used = [m for m in one["methods"] if m["used"]]
             self.assertAlmostEqual(sum(m["weight"] * m["value"] for m in used) / one["weight"], one["value"], places=1)
             self.assertEqual(len(one["residual"]), 10)
+            facts = {f[0]: f[1:] for f in one["facts"]}
+            self.assertEqual(facts["Last cash dividend, FY 2081/82"][0], "7.50")
+            self.assertEqual((facts["Tangible book a share"][0], facts["Bond yield, Graham"][0], one["price_bs"], one["roe"]), ("158.00", "4.50%", "13 Poush 2083", 0.125))
             self.assertTrue(all(len(g[1]) == len(one["test"]["starts"]) for g in one["test"]["groups"]))
             own = self.client.get("/fundamentals/intrinsic/?symbol=AAA&r=15&g=3").json()
             self.assertEqual((own["r"], own["g_limit"], own["own_rates"]), (0.15, 0.03, True))
@@ -6428,3 +6524,438 @@ class SectorOutlookTests(TestCase):
         from core_analysis.services import sector_outlook as so
         self.assertEqual([so.sureness(v) for v in (None, 25, 26, 51)], [None, "fair", "rough", "weak"])
         self.assertEqual(self.client.get("/nrb/api/outlook/?sector=Nope").status_code, 404)
+
+
+class CalendarNoticeTests(SimpleTestCase):
+    """Reading AGM dates out of the text companies file with NEPSE."""
+
+    def notice(self, meeting, book="", published="2026-12-20", title="AGM notice", **kw):
+        from core_analysis.services.market_calendar import parse_notice
+        body = (f"Annual General Meeting of ABC Fiscal Year: 2082-2083 AGM Type: {kw.get('kind', 'AGM')} "
+                f"AGM Date: {meeting} AGM No: 12" + (f" Book Close Date: {book}" if book else ""))
+        return parse_notice({"id": 1, "symbol": "ABC", "companyName": "Abc Ltd", "title": title, "body": body,
+                             "publishedAt": published + "T10:00:00", "filePath": "a b.pdf"})
+
+    def test_month_first(self):
+        n = self.notice("1/14/2027", "12/31/2026")
+        self.assertEqual((n["meeting_date"], n["bookclose_date"]), (date(2027, 1, 14), date(2026, 12, 31)))
+        self.assertEqual((n["label"], n["kind"], n["fiscal_year"]), ("12th AGM", "AGM", "2082-2083"))
+
+    def test_nepali_date_is_converted(self):
+        self.assertEqual(self.notice("9/30/2083")["meeting_date"], date(2027, 1, 14))
+
+    def test_day_first_when_month_first_makes_no_sense(self):
+        self.assertEqual(self.notice("14/01/2027", "03/01/2027")["bookclose_date"], date(2027, 1, 3))
+        # 8/10 could be 10 Aug or 8 Oct: a notice of 16 Sep announces the one still ahead.
+        self.assertEqual(self.notice("08/10/2026", published="2026-09-16")["meeting_date"], date(2026, 10, 8))
+
+    def test_minutes_are_about_a_past_meeting(self):
+        n = self.notice("8/10/2026", published="2026-09-16", title="Minutes of the AGM")
+        self.assertEqual((n["meeting_date"], n["is_minutes"]), (date(2026, 8, 10), True))
+
+    def test_book_close_before_the_notice_is_dropped(self):
+        self.assertIsNone(self.notice("1/8/2027", "12/1/2026", published="2026-12-16")["bookclose_date"])
+
+    def test_text_without_a_date_is_not_a_meeting(self):
+        from core_analysis.services.market_calendar import parse_notice
+        self.assertIsNone(parse_notice({"id": 2, "symbol": "ABC", "title": "Board change", "body": "",
+                                        "publishedAt": "2026-12-20T10:00:00"}))
+
+    def test_sharesansar_row(self):
+        from core_analysis.services.market_calendar import parse_sharesansar
+        r = parse_sharesansar({"symbol": "<a href='x'>SSHL</a>", "companyname": "<a>Shiva</a>", "agm": "9TH AND 10TH AGM",
+                               "venue_time": "<p>Kwality&nbsp;Banquet (11:00 AM)</p>", "bookclose_date": "2026-12-02 [Closed]",
+                               "meeting_date": "2026-12-31", "agenda": "<p>Auditor &amp; more</p>"}, "2082/2083")
+        self.assertEqual((r["symbol"], r["label"], r["venue"], r["agenda"], r["bookclose_date"]),
+                         ("SSHL", "9th and 10th AGM", "Kwality Banquet (11:00 AM)", "Auditor & more", date(2026, 12, 2)))
+
+
+class CalendarFestivalTests(TestCase):
+    """Tithi and festivals on the market calendar come from the Nepali calendar tables."""
+    TODAY = date(2026, 12, 30)
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import MarketHoliday
+        from core_analysis.services import nepali_calendar as nc
+        nc.load({k: v for k, v in nc.read_file().items() if k[0] == 2083})
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+
+    def test_month_has_the_tithi_and_the_full_festival_list(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2026-12", today=self.TODAY)
+        self.assertEqual({d["date"]: d["tithi"] for d in m["days"]}["2026-12-30"], "Saptami")
+        fest = {e["date"]: e for e in m["events"] if e["kind"] == "festival"}
+        self.assertEqual(fest["2026-12-24"]["text"], "Yomari Punhi:, Thinla Punhi:")
+        self.assertIn("Dhanya Purnima", fest["2026-12-24"]["all"])
+        self.assertEqual(fest["2026-12-30"]["text"], "Tamu Lhochar")
+        self.assertIn("Tamu Lhosar", fest["2026-12-30"]["find"])                        # NEPSE's spelling
+        self.assertTrue(m["tithi"])
+
+    def test_a_festival_does_not_close_the_market(self):
+        from core_analysis.services import market_calendar as mc
+        days = {d["date"]: d for d in mc.month("2027-01", today=self.TODAY)["days"]}
+        self.assertTrue(days["2027-01-15"]["open"])         # Maghe Sankranti, not on NEPSE's list in this test
+        self.assertFalse(days["2026-12-30"]["open"])
+
+    def test_a_month_without_a_list_says_so_and_still_opens(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2027-06", today=self.TODAY)
+        self.assertEqual((m["tithi"], {d["tithi"] for d in m["days"]}), (False, {""}))
+        self.assertIn("2026-12-31", [e["date"] for e in mc.coming(7, self.TODAY)["events"] if e["kind"] == "festival"])
+
+
+class CalendarTests(TestCase):
+    TODAY = date(2026, 12, 30)                              # Wednesday, a holiday
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import CompanyProfile, MarketHoliday, NepseMarketIndex, ProposedDividend
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+        CompanyProfile.objects.create(symbol="ABC", security_name="Abc Limited", sector_name="Finance")
+        for i, d in enumerate((date(2026, 12, 28), date(2026, 12, 29))):
+            NepseMarketIndex.objects.create(api_id=i + 1, business_date=d, sector_name="NEPSE Index",
+                                            open_index=1, high_index=1, low_index=1, close_index=1,
+                                            absolute_change=0, percentage_change=0, turnover_values=0,
+                                            turnover_volume=0, total_transaction=0, number_52_weeks_high=1,
+                                            number_52_weeks_low=1, created_at=datetime(2026, 12, 29, tzinfo=timezone.utc))
+        ProposedDividend.objects.create(source_id=1, symbol="ABC", company_name="Abc", fiscal_year="2082/2083",
+                                        bonus_percent=5, cash_percent=1, bookclose_date=date(2026, 12, 31))
+
+    def note(self, key, day, published=None, source="nepse", **kw):
+        from core_analysis.models import MeetingNotice
+        kw = {"symbol": "ABC", "kind": "AGM", "label": "12th AGM", "fiscal_year": "2082-2083", **kw}
+        return MeetingNotice.objects.create(source=source, source_key=str(key), meeting_date=day, published=published, **kw)
+
+    def one(self, kind, **kw):
+        from core_analysis.services import market_calendar as mc
+        got = [e for e in mc.events(date(2026, 12, 1), date(2027, 3, 31), self.TODAY) if e["kind"] == kind]
+        self.assertEqual(len(got), 1, got)
+        return got[0]
+
+    def test_last_day_to_buy_skips_holidays(self):
+        e = self.one("book")
+        self.assertEqual((e["date"], e["last_buy"], e["late"]), ("2026-12-31", "2026-12-29", True))
+        last = self.one("last")
+        self.assertEqual((last["date"], last["book"], last["bonus"]), ("2026-12-29", "2026-12-31", 5.0))
+
+    def test_last_day_shows_when_the_book_closes_after_the_shown_days(self):
+        from core_analysis.services import market_calendar as mc
+        got = mc.events(date(2026, 12, 27), date(2026, 12, 29), self.TODAY)
+        self.assertEqual([(e["kind"], e["date"]) for e in got], [("last", "2026-12-29")])
+
+    def test_dividend_without_its_own_date_uses_the_meeting_notice(self):
+        from core_analysis.models import ProposedDividend
+        ProposedDividend.objects.create(source_id=2, symbol="XYZ", fiscal_year="2082/2083", cash_percent=3)
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), symbol="XYZ", bookclose_date=date(2027, 1, 6))
+        from core_analysis.services import market_calendar as mc
+        got = {e["kind"]: e for e in mc.events(date(2027, 1, 1), date(2027, 1, 31), self.TODAY) if e["symbol"] == "XYZ"}
+        self.assertEqual((got["book"]["cash"], got["last"]["date"]), (3.0, "2027-01-05"))
+
+    def test_weekends_and_holidays_are_closed(self):
+        from core_analysis.services.market_calendar import Days
+        d = Days(date(2026, 12, 20), date(2027, 1, 10))
+        self.assertEqual([d.why_closed(x) for x in (self.TODAY, date(2026, 12, 31), date(2027, 1, 2), date(2027, 1, 3))],
+                         ["Tamu Lhosar", "", "Weekend", "Weekend"])
+        self.assertTrue(d.is_open(date(2026, 12, 29)))       # traded
+        self.assertFalse(d.is_open(date(2026, 12, 24)))      # past weekday without a session
+
+    def test_two_sources_make_one_meeting(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), file_path="a b.pdf")
+        self.note("x", date(2027, 1, 14), source="sharesansar", venue="Hall (11:00 AM)", agenda="Auditor")
+        e = self.one("agm")
+        self.assertEqual((e["name"], e["venue"], e["other_date"], e["listed"]), ("Abc Limited", "Hall (11:00 AM)", "", True))
+        self.assertTrue(e["pdf"].endswith("a%20b.pdf"))
+
+    def test_later_notice_moves_the_meeting_and_minutes_do_not(self):
+        self.note(1, date(2027, 1, 5), date(2026, 12, 10))
+        self.note(2, date(2027, 1, 14), date(2026, 12, 20))
+        self.note(3, date(2027, 1, 13), date(2027, 1, 20), is_minutes=True)
+        e = self.one("agm")
+        self.assertEqual((e["date"], e["moved_from"]), ("2027-01-14", "2027-01-05"))
+
+    def test_meeting_moved_by_months_is_not_shown_twice(self):
+        self.note(1, date(2027, 1, 5), date(2026, 12, 10))
+        self.note(2, date(2027, 3, 10), date(2026, 12, 28))
+        self.assertEqual(self.one("agm")["date"], "2027-03-10")
+
+    def test_disagreement_is_shown_with_nepse_first(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20))
+        self.note("x", date(2027, 1, 15), source="sharesansar")
+        e = self.one("agm")
+        self.assertEqual((e["date"], e["other_date"]), ("2027-01-14", "2027-01-15"))
+
+    def test_agm_and_sgm_stay_apart(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20))
+        self.note(2, date(2027, 1, 14), date(2026, 12, 20), kind="SGM", label="SGM")
+        self.assertEqual((self.one("agm")["label"], self.one("sgm")["label"]), ("12th AGM", "SGM"))
+
+    def test_book_close_is_listed_once(self):
+        self.note(1, date(2027, 1, 14), date(2026, 12, 20), bookclose_date=date(2027, 1, 1))
+        self.assertEqual((self.one("book")["date"], self.one("book")["meeting"]), ("2026-12-31", "2027-01-14"))
+
+    def test_month_views(self):
+        from core_analysis.services import market_calendar as mc
+        m = mc.month("2026-12", today=self.TODAY)
+        self.assertEqual((m["title"], m["sub"], m["prev"], m["next"]), ("December 2026", "Mangsir – Poush 2083", "2026-11", "2027-01"))
+        self.assertEqual((m["days"][0]["date"], len(m["days"]) % 7), ("2026-11-29", 0))
+        b = mc.month("2083-09", True, self.TODAY)
+        inside = [d for d in b["days"] if d["in"]]
+        self.assertEqual((b["title"], inside[0]["date"], inside[-1]["date"]), ("Poush 2083", "2026-12-16", "2027-01-14"))
+        self.assertEqual(mc.month("", True, self.TODAY, day=date(2026, 12, 5))["key"], "2083-08")
+        for bad in ("", "x", "2026-13", "1900-01", "9999-01"):
+            self.assertEqual(mc.month(bad, today=self.TODAY)["key"], "2026-12", bad)
+
+    def test_quarter_ends(self):
+        from core_analysis.services.market_calendar import quarter_ends
+        self.assertEqual(quarter_ends(date(2026, 7, 1), date(2027, 1, 31)), {
+            date(2026, 7, 16): "Fiscal year 2082/83 ends", date(2026, 10, 17): "Quarter 1 of 2083/84 ends",
+            date(2027, 1, 14): "Quarter 2 of 2083/84 ends"})
+
+    def test_empty_holiday_answer_keeps_the_old_list(self):
+        from core_analysis.models import MarketHoliday
+        from core_analysis.services.market_calendar import save_holidays
+        self.assertEqual(save_holidays([], 2026), 0)
+        self.assertEqual(MarketHoliday.objects.count(), 1)
+        save_holidays([{"holidayDate": "2026-12-25", "holidayDescription": "Christmas Day"}], 2026)
+        self.assertEqual(list(MarketHoliday.objects.values_list("name", flat=True)), ["Christmas Day"])
+
+    def test_pages(self):
+        r = self.client.get("/calendar/")
+        self.assertContains(r, "Market&nbsp;Calendar")
+        self.assertEqual(self.client.get("/calendar/api/month/?month=2083-09&cal=bs").json()["title"], "Poush 2083")
+        self.assertEqual(self.client.get("/calendar/api/month/?day=2026-02-31").status_code, 200)
+        self.assertEqual(self.client.get("/calendar/api/coming/?days=abc").status_code, 200)
+
+    def test_one_source_down_does_not_stop_the_rest(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        err, out = StringIO(), StringIO()
+        base = "core_analysis.services.market_calendar."
+        with patch(base + "_api", side_effect=OSError("down")), patch(base + "sync_sharesansar", return_value=3) as ss:
+            call_command("sync_calendar", force=True, stdout=out, stderr=err)
+        ss.assert_called_once()
+        self.assertIn("NEPSE notices failed", err.getvalue())
+        self.assertIn("ShareSansar AGM list: 3 rows", out.getvalue())
+
+
+class NepaliCalendarReaderTests(SimpleTestCase):
+    """services/nepali_calendar: reading one month page of the website, and the checks on the whole."""
+
+    @staticmethod
+    def page(start=date(2013, 6, 15), days=31, title="Asadh 2070", english="Jun/Jul 2013", listed="", red=(), shift=0):
+        """The website's grid: 35 cells, so days that need a sixth row are printed in the first."""
+        first, cells = (start.weekday() + 1) % 7, [""] * 35
+        for i in range(days):
+            d = start + timedelta(days=i)
+            cells[(first + i) % 35] = (
+                f'<div id="dashi"><font color=\'green\'>Saptami</font>&nbsp;</div><div id="nday"><font color='
+                f"'{'red' if i + 1 in red else 'black'}' >{i + 1}</font></div>"
+                f'<div id="eday"><br /><font>{(d + timedelta(days=shift)).day:02d}</font></div>'
+                f'<div id="fest"><font>{"Bishwokarma Puja" if i == 0 else ""}</font></div>')
+        return (f'<h1 id="yren" style="x"> {title} </h1><h2 id="entarikYr"> {english} </h2><div id="main">'
+                + "".join(f'<div class="cells"  id="Cell1" onClick="funct(id)" >{c}</div>' for c in cells)
+                + f'<!--end main--><div id="festivals"> Festivals: <br/>{listed}</div><!--end holi-->'
+                  '<div id="bibah"><b>Marriage Dates:</b> 4, 5 and 40</div><div id="bratabandha">No Bratabandha Dates</div>')
+
+    def read(self, **kw):
+        from core_analysis.services import nepali_calendar as nc
+        return nc.parse_month(self.page(**kw), 2070, 3)
+
+    def test_a_month_that_wraps_into_the_first_row_is_read_in_order(self):
+        m = self.read(red=(1, 2), listed="1 Bishwokarma Puja, Second name<br /> 5 Dutiya Shradda , 6 Tritiya Shradda")
+        self.assertEqual((m["start"], m["days"]), (date(2013, 6, 15), 31))
+        self.assertEqual(m["info"][1], {"tithi": "Saptami", "event": "Bishwokarma Puja",
+                                        "details": "Bishwokarma Puja, Second name"})        # red only as a Saturday
+        self.assertTrue(m["info"][2]["holiday"])
+        self.assertEqual((m["info"][5]["details"], m["info"][6]["details"]), ("Dutiya Shradda", "Tritiya Shradda"))
+        self.assertEqual([d for d, r in m["info"].items() if r.get("marriage")], [4, 5])
+
+    def test_the_weekday_decides_when_the_english_date_is_a_day_off(self):
+        for shift in (1, -1):
+            m = self.read(shift=shift)
+            self.assertEqual((m["start"], m["printed"]), (date(2013, 6, 15), date(2013, 6, 15 + shift)))
+
+    def test_a_page_that_contradicts_itself_is_refused(self):
+        for bad in ({"shift": 2}, {"title": "Asadh 2071"}, {"english": "Jun/Jul"}, {"days": 28}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                self.read(**bad)
+
+    def test_the_stored_calendar_is_unbroken_and_agrees_with_our_pages(self):
+        from core_analysis.services import nepali_calendar as nc
+        months = nc.read_file()
+        self.assertEqual((min(months), max(months), len(months)), ((1992, 1), (2100, 12), 109 * 12))
+        self.assertEqual(nc.check(months), [])
+        self.assertEqual(nc.check_against(months), [])
+        self.assertEqual(months[2083, 9]["start"], date(2026, 12, 16))
+        self.assertEqual(months[2000, 1]["start"], date(1943, 4, 14))
+        del months[2050, 5]
+        self.assertIn("missing", nc.check(months)[0])
+
+    def test_quarters_follow_the_fiscal_year(self):
+        from core_analysis.services import nepali_calendar as nc
+        self.assertEqual([nc.bs_quarter(2083, m) for m in (3, 4, 6, 7, 12)],
+                         [(2082, 4), (2083, 1), (2083, 1), (2083, 2), (2083, 3)])
+        self.assertEqual((nc.fiscal_year(2083), nc.fiscal_year(2099)), ("2083/84", "2099/00"))
+
+
+class NepaliCalendarApiTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.services import nepali_calendar as nc
+        nc.load({k: v for k, v in nc.read_file().items() if 2082 <= k[0] <= 2084})
+
+    def get(self, path, status=200):
+        r = self.client.get(f"/api/v1/calendar/{path}")
+        self.assertEqual(r.status_code, status, r.content[:300])
+        return r.json()
+
+    def test_convert_both_ways(self):
+        day = self.get("convert/?ad=2026-12-30")
+        self.assertEqual((day["bs"], day["weekday"], day["bs_quarter"], day["ad_quarter"], day["holiday"]),
+                         ("2083-09-15", "Wednesday", "2083/84 Q2", "2026 Q4", True))
+        self.assertEqual(day["bs_text_np"], "१५ पुस २०८३")
+        self.assertEqual(self.get("convert/?bs=2083-9-15"), day)
+        self.assertEqual(self.get("days/2026-12-30/"), day)
+
+    def test_wrong_dates_are_explained(self):
+        self.assertIn("no such day", self.get("convert/?ad=2026-02-31", 400)["ad"])
+        self.assertIn("Poush 2083 has 30 days", self.get("convert/?bs=2083-09-32", 400)["bs"])
+        self.assertIn("covers BS 2082 to 2084", self.get("convert/?bs=2150-01-01", 404)["detail"])
+        for path in ("convert/", "convert/?ad=2026-12-30&bs=2083-09-15", "convert/?ad=today", "month/?bs=2083-13",
+                     "quarter/?bs=2083", "quarter/?bs=2083&q=5", "quarter/?bs=2083/85&q=1", "year/?ad=x",
+                     "days/?date_from=x", "month/?ad=2026"):
+            self.get(path, 400)
+        self.get("days/2026-02-31/", 404)
+
+    def test_months_quarters_and_years_add_up(self):
+        m = self.get("month/?bs=2083-09")
+        self.assertEqual((m["label"], m["days"], len(m["dates"]), m["ad_from"], m["bs_to"]),
+                         ("Poush 2083", 30, 30, "2026-12-16", "2083-09-30"))
+        self.assertEqual(self.get("month/?ad=2026-02")["days"], 28)
+        q = self.get("quarter/?bs=2083/84&q=2")
+        self.assertEqual((q["label"], q["bs_from"], q["bs_to"]), ("2083/84 Q2", "2083-07-01", "2083-09-30"))
+        self.assertEqual([x["label"] for x in q["months"]], ["Kartik 2083", "Mangsir 2083", "Poush 2083"])
+        self.assertEqual(sum(x["days"] for x in q["months"]), len(q["dates"]))
+        self.assertEqual(self.get("quarter/?bs=2083&q=4")["bs_to"][:7], "2084-03")      # the year ends next Asadh
+        self.assertEqual([x["ad_from"] for x in self.get("quarter/?ad=2026&q=4")["months"]], ["2026-10-01", "2026-11-01", "2026-12-01"])
+        y = self.get("year/?bs=2083")
+        self.assertEqual((len(y["months"]), len(y["fiscal_quarters"]), y["days"]), (12, 4, 365))
+        self.assertEqual(self.get("year/?ad=2026")["days"], 365)
+
+    def test_a_part_of_a_month_or_quarter_is_not_shown_as_whole(self):
+        from core_analysis.models import NepaliCalendarPeriod as P
+        self.get("month/?ad=2025-04", 404)                                              # the data starts on 14 April
+        self.get("quarter/?ad=2025&q=2", 404)
+        self.assertEqual(P.objects.filter(kind=P.BS_QUARTER).order_by("starts").first().label, "2081/82 Q4")
+
+    def test_day_list_filters(self):
+        got = self.get("days/?date_from=2026-12-16&date_to=2027-01-14&holiday=1")
+        self.assertIn("2026-12-30", [d["ad"] for d in got["results"]])
+        self.assertTrue(all(d["holiday"] for d in got["results"]))
+        self.assertEqual(self.get("days/?date_from=2026-12-01&date_to=2026-12-31&search=lhochar")["count"], 1)
+
+    def test_today_and_front_page(self):
+        with patch("core_analysis.nepali_calendar_api.nepal_today", return_value=date(2026, 12, 30)):
+            self.assertEqual(self.get("today/")["bs"], "2083-09-15")
+        links = self.get("")
+        self.assertEqual((links["covers"]["bs_from"], links["covers"]["bs_to"][:7]), ("2082-01-01", "2084-12"))
+        for url in links["addresses"].values():
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_import_leaves_a_loaded_calendar_alone(self):
+        from core_analysis.models import NepaliCalendarDay
+        n, out = NepaliCalendarDay.objects.count(), StringIO()
+        call_command("import_nepali_calendar", "--if-empty", stdout=out)
+        self.assertIn("already loaded", out.getvalue())
+        self.assertEqual(NepaliCalendarDay.objects.count(), n)
+
+
+class PortfolioDatesTests(TestCase):
+    """services/portfolio_dates: what the shares in one portfolio have coming."""
+    TODAY = date(2026, 12, 30)                              # Wednesday, a holiday
+
+    @classmethod
+    def setUpTestData(cls):
+        from core_analysis.models import CompanyProfile, MarketHoliday
+        MarketHoliday.objects.create(date=cls.TODAY, name="Tamu Lhosar")
+        for symbol, sector in (("ABC", "Finance"), ("FUND", "Mutual Fund"), ("XYZ", "Finance")):
+            CompanyProfile.objects.create(symbol=symbol, security_name=f"{symbol} Limited", sector_name=sector)
+        cls.user = get_user_model().objects.create_user(username="holder", password="StrongPass123!")
+        cls.portfolio = Portfolio.objects.create(user=cls.user, name="Mine", is_default=True)
+        for symbol, n in (("ABC", 125), ("FUND", 1000)):
+            Holding.objects.create(portfolio=cls.portfolio, symbol=symbol, quantity=n)
+
+    def dividend(self, symbol="ABC", close=date(2027, 1, 4), bonus=10, cash=5, **kw):
+        from core_analysis.models import ProposedDividend
+        n = ProposedDividend.objects.count() + 1
+        return ProposedDividend.objects.create(source_id=n, symbol=symbol, company_name=symbol, bonus_percent=bonus,
+                                               cash_percent=cash, bookclose_date=close,
+                                               **{"fiscal_year": "2082/2083", "announcement_date": date(2026, 12, 20), **kw})
+
+    def meeting(self, day, symbol="ABC", book=None):
+        from core_analysis.models import MeetingNotice
+        return MeetingNotice.objects.create(source="nepse", source_key=str(day.toordinal()), symbol=symbol, kind="AGM", label="12th AGM",
+                                            fiscal_year="2082-2083", meeting_date=day, bookclose_date=book, published=date(2026, 12, 20))
+
+    def build(self):
+        from core_analysis.services import portfolio_dates
+        return portfolio_dates.build(self.portfolio, self.TODAY)
+
+    def test_one_row_joins_the_dividend_book_close_and_meeting(self):
+        self.dividend()
+        self.meeting(date(2027, 1, 14))
+        self.dividend("XYZ")                                # not held
+        got = self.build()
+        self.assertEqual(len(got["rows"]), 1)
+        r = got["rows"][0]
+        self.assertEqual((r["symbol"], r["keep"]["date"], r["keep"]["text"]), ("ABC", date(2027, 1, 1), "in 2 days"))   # Mon close: Friday
+        self.assertEqual((r["pays"]["shares"], r["pays"]["rupees"], r["pays"]["text"]), (12, 625.0, "10% bonus + 5% cash"))
+        self.assertEqual((r["book"]["date"], r["meeting"]["date"], r["next"]), (date(2027, 1, 4), date(2027, 1, 14), date(2027, 1, 1)))
+        self.assertEqual((got["keep"], got["shares"], got["rupees"]), (1, 12, 625.0))
+
+    def test_a_fund_unit_pays_on_ten_rupees(self):
+        self.dividend("FUND", bonus=None, cash=8)
+        self.assertEqual(self.build()["rows"][0]["pays"]["rupees"], 800.0)              # 1,000 units, 8% of Rs 10
+
+    def test_a_dividend_still_to_keep_comes_before_an_earlier_meeting(self):
+        self.meeting(date(2026, 12, 31), "FUND")
+        self.dividend()
+        self.assertEqual([r["symbol"] for r in self.build()["rows"]], ["ABC", "FUND"])
+
+    def test_after_the_last_day_it_is_no_longer_counted(self):
+        self.dividend(close=date(2026, 12, 29))
+        self.assertEqual(self.build()["rows"], [])                                      # over, and no meeting ahead
+        self.meeting(date(2027, 1, 10))
+        got = self.build()
+        self.assertEqual((got["rows"][0]["keep"]["date"], got["keep"], got["rupees"]), (date(2026, 12, 28), 0, 0))
+        self.assertEqual(got["rows"][0]["next"], date(2027, 1, 10))
+
+    def test_meeting_without_dividend_and_undated_dividend(self):
+        self.meeting(date(2027, 1, 10), book=date(2026, 12, 31))
+        self.dividend("FUND", close=None)
+        got = self.build()
+        self.assertEqual((got["rows"][0]["pays"], got["rows"][0]["keep"], got["rows"][0]["book"]["date"]), (None, None, date(2026, 12, 31)))
+        self.assertEqual([u["symbol"] for u in got["undated"]], ["FUND"])
+
+    def test_the_page_shows_only_the_owners_dates(self):
+        self.dividend()
+        self.client.force_login(self.user)
+        with patch("core_analysis.services.market_calendar.nepal_today", return_value=self.TODAY):
+            html = self.client.get(reverse("portfolio")).content.decode()
+            self.assertIn('id="pf-dates"', html)
+            self.assertIn("12 bonus shares", html)
+            other = get_user_model().objects.create_user(username="other", password="StrongPass123!")
+            Holding.objects.create(portfolio=Portfolio.objects.create(user=other, name="Theirs", is_default=True), symbol="XYZ", quantity=5)
+            self.client.force_login(other)
+            html = self.client.get(reverse("portfolio")).content.decode()
+        self.assertNotIn("12 bonus shares", html)
+        self.assertIn("No book close or meeting is announced", html)
+
+    def test_a_failure_never_stops_the_page(self):
+        self.client.force_login(self.user)
+        with patch("core_analysis.services.portfolio_dates.build", side_effect=RuntimeError), self.assertLogs(level="ERROR"):
+            r = self.client.get(reverse("portfolio"))
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('id="pf-dates"', r.content.decode())

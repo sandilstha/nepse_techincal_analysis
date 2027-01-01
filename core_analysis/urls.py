@@ -38,6 +38,7 @@ from .company_fundamentals_views import company_fundamentals_api, intrinsic_valu
 from .grading_views import sector_grading_api
 from .nrb_views import nrb_bank_api, nrb_forecast_statement_api, nrb_forecast_test_api, nrb_full_year_api, nrb_ranking_api, sector_outlook_api
 from .order_flow_views import order_flow_api, order_flow_stock_api, order_flow_view
+from .calendar_views import calendar_coming_api, calendar_month_api, calendar_view
 from .dividend_views import expected_dividends_view, proposed_dividends_view
 from .quant_views import quant_corr_api, quant_forecast_api, quant_forecast_excel, quant_desk_view, quant_profile_api, quant_screen_api
 from .hydro_views import (hydro_api, hydro_desk_view, hydro_disruption_cause_api, hydro_grid_api,
@@ -148,6 +149,9 @@ urlpatterns = [
     path('dividends/expected/', expected_dividends_view, name='expected_dividends'),
     path('order-flow/api/', order_flow_api, name='order_flow_api'),
     path('order-flow/api/stock/', order_flow_stock_api, name='order_flow_stock_api'),
+    path('calendar/', calendar_view, name='market_calendar'),
+    path('calendar/api/month/', calendar_month_api, name='calendar_month_api'),
+    path('calendar/api/coming/', calendar_coming_api, name='calendar_coming_api'),
     path('statistics/', quant_desk_view, name='quant_desk'),
     path('statistics/api/screen/', quant_screen_api, name='quant_screen_api'),
     path('statistics/api/profile/', quant_profile_api, name='quant_profile_api'),

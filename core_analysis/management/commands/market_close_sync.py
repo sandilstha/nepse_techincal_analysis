@@ -164,6 +164,7 @@ class Command(BaseCommand):
         if not do_price and not do_floor and not do_index:
             self.stdout.write(self.style.SUCCESS(
                 f"[{stamp}] {day}: already up to date — nothing to sync."))
+            self._run("calendar", "sync_calendar")
             self._run("saved results", "build_saved_results")
             # A Workbench sync may have brought the day in before any scheduled
             # pass, so the push must happen here too. Repeats are cheap: the
@@ -219,6 +220,8 @@ class Command(BaseCommand):
         #
         # Best-effort by design: a warming failure must never mark the sync bad.
         self._warm_caches()
+        # Holidays, AGM/SGM dates and book closures. Not part of `results` either.
+        self._run("calendar", "sync_calendar")
         # Slow desk results go to SQL, where every server reads them. Not part of
         # `results`: a failure here leaves the desks slower, not the sync bad.
         self._run("saved results", "build_saved_results")

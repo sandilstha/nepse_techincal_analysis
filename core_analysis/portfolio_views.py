@@ -647,6 +647,17 @@ def _portfolio_rows(user):
     return active, archived
 
 
+def _dates_for(portfolio):
+    """Coming dates of the shares held. Extra information: it must never stop the page from opening."""
+    from core_analysis.services import portfolio_dates
+
+    try:
+        return portfolio_dates.build(portfolio)
+    except Exception:  # pragma: no cover - defensive
+        logger.exception("portfolio dates failed for portfolio %s", portfolio.id)
+        return None
+
+
 def _is_approver(user):
     """Who may review account requests from the portfolio notification bell.
 
@@ -685,6 +696,7 @@ def portfolio_view(request):
             "active_portfolios": active_portfolios,
             "archived_portfolios": archived_portfolios,
             "has_holdings": portfolio.holdings.exists(),
+            "dates": _dates_for(portfolio),
             "ledger": ledger,
             "is_approver": is_approver,
             "pending_approvals": pending_count,

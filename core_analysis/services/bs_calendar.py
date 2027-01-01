@@ -44,3 +44,11 @@ def to_bs(day):
     if n < 0:
         return None
     return FIRST_YEAR + n // 12, n % 12 + 1, (ts - pd.Timestamp(_STARTS[n])).days + 1
+
+
+def to_ad(year, month, day=1):
+    """The AD date of a BS date, or None when there is no such day in the table."""
+    y = year - FIRST_YEAR
+    if not (0 <= y < len(MONTH_DAYS) and 1 <= month <= 12 and 1 <= day <= MONTH_DAYS[y][month - 1]):
+        return None
+    return _starts[y * 12 + month - 1] + timedelta(days=day - 1)

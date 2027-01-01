@@ -2082,3 +2082,104 @@ class BankSpreadSource(models.Model):
 
     def __str__(self):
         return self.symbol
+
+
+class MarketHoliday(models.Model):
+    """Days NEPSE lists as closed, from its own holiday list (sync_calendar)."""
+    date = models.DateField(primary_key=True)
+    name = models.CharField(max_length=120)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "market_holidays"
+        ordering = ["date"]
+
+    def __str__(self):
+        return f"{self.date} {self.name}"
+
+
+class MeetingNotice(models.Model):
+    """One announcement of an AGM or SGM, kept per source (sync_calendar).
+
+    ``nepse`` rows are the notices companies file with NEPSE; ``sharesansar`` rows add the
+    venue, time and agenda, and companies that file nothing with NEPSE. One meeting usually
+    has several rows: services/market_calendar puts them together when it reads them.
+    """
+    NEPSE, SHARESANSAR = "nepse", "sharesansar"
+
+    source = models.CharField(max_length=12)
+    source_key = models.CharField(max_length=80, help_text="NEPSE notice id, or symbol + meeting + year on ShareSansar")
+    symbol = models.CharField(max_length=20, db_index=True)
+    company_name = models.CharField(max_length=255, blank=True, default="")
+    kind = models.CharField(max_length=3, help_text="AGM or SGM")
+    label = models.CharField(max_length=60, blank=True, default="", help_text="e.g. 25th AGM")
+    fiscal_year = models.CharField(max_length=30, blank=True, default="")
+    meeting_date = models.DateField(db_index=True)
+    bookclose_date = models.DateField(null=True, blank=True)
+    venue = models.CharField(max_length=255, blank=True, default="")
+    agenda = models.TextField(blank=True, default="")
+    published = models.DateField(null=True, blank=True)
+    is_minutes = models.BooleanField(default=False, help_text="Filed after the meeting, so it cannot move the date")
+    file_path = models.CharField(max_length=400, blank=True, default="")
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "meeting_notices"
+        unique_together = (("source", "source_key"),)
+        ordering = ["-meeting_date", "symbol"]
+
+    def __str__(self):
+        return f"{self.symbol} {self.kind} {self.meeting_date}"
+
+
+class NepaliCalendarDay(models.Model):
+    """One day in both calendars, BS 1992 to 2100 (import_nepali_calendar)."""
+    ad_date = models.DateField(primary_key=True)
+    ad_year = models.PositiveSmallIntegerField()
+    ad_month = models.PositiveSmallIntegerField()
+    ad_quarter = models.PositiveSmallIntegerField(help_text="1 = January to March")
+    bs_year = models.PositiveSmallIntegerField()
+    bs_month = models.PositiveSmallIntegerField(help_text="1 = Baisakh")
+    bs_day = models.PositiveSmallIntegerField()
+    bs_fiscal_year = models.PositiveSmallIntegerField(help_text="First year of the fiscal year: 2083 = 2083/84")
+    bs_quarter = models.PositiveSmallIntegerField(help_text="Fiscal quarter: 1 = Shrawan to Ashwin")
+    weekday = models.PositiveSmallIntegerField(help_text="0 = Sunday")
+    tithi = models.CharField(max_length=40, blank=True, default="")
+    event = models.CharField(max_length=255, blank=True, default="", help_text="As printed on the calendar day")
+    details = models.TextField(blank=True, default="", help_text="The month's festival list, when it says more")
+    is_holiday = models.BooleanField(default=False, help_text="Marked as a holiday on the website; NEPSE's own days are in market_holidays")
+    is_marriage_date = models.BooleanField(default=False)
+    is_bratabandha_date = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "nepali_calendar_days"
+        ordering = ["ad_date"]
+        constraints = [models.UniqueConstraint(fields=["bs_year", "bs_month", "bs_day"], name="uniq_nepali_calendar_bs_date")]
+        indexes = [
+            models.Index(fields=["ad_year", "ad_quarter"], name="nepcal_ad_quarter"),
+            models.Index(fields=["bs_fiscal_year", "bs_quarter"], name="nepcal_bs_quarter"),
+        ]
+
+    def __str__(self):
+        return f"{self.bs_year}-{self.bs_month:02d}-{self.bs_day:02d} = {self.ad_date}"
+
+
+class NepaliCalendarPeriod(models.Model):
+    """Every whole month and quarter of both calendars, with its first and last day."""
+    BS_MONTH, BS_QUARTER, AD_MONTH, AD_QUARTER = "bs_month", "bs_quarter", "ad_month", "ad_quarter"
+
+    kind = models.CharField(max_length=10, choices=[(k, k) for k in (BS_MONTH, BS_QUARTER, AD_MONTH, AD_QUARTER)])
+    year = models.PositiveSmallIntegerField(help_text="For bs_quarter, the first year of the fiscal year")
+    number = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=30)
+    starts = models.DateField(db_index=True)
+    ends = models.DateField()
+    days = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "nepali_calendar_periods"
+        ordering = ["starts", "kind"]
+        constraints = [models.UniqueConstraint(fields=["kind", "year", "number"], name="uniq_nepali_calendar_period")]
+
+    def __str__(self):
+        return self.label

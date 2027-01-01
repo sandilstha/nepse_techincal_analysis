@@ -126,6 +126,7 @@ means the menu works wherever the nav is included, with no per-page wiring.
       <span class="mi-nav-caret" aria-hidden="true">▾</span>
     </button>
     <div class="mi-nav-menu" role="menu">
+      <a role="menuitem" href="{% url 'market_calendar' %}">Market Calendar</a>
       {% for s, title in nepse_data_menu %}
         <a role="menuitem" href="{% url 'nepse_data_report' s %}">{{ title }}</a>
       {% endfor %}
